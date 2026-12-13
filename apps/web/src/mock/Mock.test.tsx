@@ -288,6 +288,38 @@ describe('X4–X5 — секция', () => {
     // Время ответа — всё время на вопросе, а не до клика: при уходе с вопроса ответ ушёл заново с полным временем.
     expect(server.sent.answers.filter((a) => a.position === 0).at(-1)?.elapsedMs).toBe(stored?.elapsed['verbal1/0']);
   });
+  test('клавиши на сайте, как в тренировке: буква выбирает, Enter и стрелки листают; в Review и в шторке — нет', async () => {
+    const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
+    const server = mockServer(attempt);
+    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: server.handlers });
+    await expect.element(screen.getByRole('heading', { name: 'Question 1 of 12' })).toHaveFocus();
+    await userEvent.keyboard('b');
+    await expect.element(screen.getByRole('radio', { name: 'beta' })).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => server.sent.answers.at(-1)).toMatchObject({ position: 0, optionIds: ['B'] });
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByRole('heading', { name: 'Question 2 of 12' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowLeft}');
+    await expect.element(screen.getByRole('heading', { name: 'Question 1 of 12' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.element(screen.getByRole('heading', { name: 'Question 2 of 12' })).toHaveFocus();
+    // Кнопка в фокусе нажимается сама: Enter на Mark — отметка, а не переход.
+    screen.getByRole('button', { name: 'Mark' }).element().focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(screen.getByRole('button', { name: 'Mark' })).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(screen.getByRole('heading', { name: 'Question 2 of 12' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Review' }).click();
+    await expect.element(screen.getByRole('heading', { name: '1 of 12 answered' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.element(screen.getByRole('heading', { name: '1 of 12 answered' })).toBeVisible();
+    await screen.getByRole('button', { name: 'Return to question 2' }).click();
+    await screen.getByRole('button', { name: 'Close' }).click();
+    await expect.element(screen.getByRole('dialog')).toBeVisible();
+    await userEvent.keyboard('a');
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.element(screen.getByRole('dialog')).toBeVisible();
+    expect(server.sent.answers.filter((a) => a.position === 1 && a.optionIds.length)).toEqual([]);
+    expect((await mockRepository.get(ATTEMPT_ID))?.positions.verbal1).toBe(1);
+  });
   test('ответ с другого устройства после сверки — в выборе и в Review; свой незаписанный выбор остаётся', async () => {
     const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
     // На сервере уже ответы другого устройства; сверка при открытии ждёт, пока экран покажет копию устройства.

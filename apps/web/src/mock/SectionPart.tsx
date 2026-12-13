@@ -150,6 +150,41 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
     heading.current?.focus({ preventScroll: true });
   }, [position, review]);
   useBackButton(shell === 'telegram' && !sheet ? calculatorOpen ? () => setCalculatorOpen(false) : review ? () => setReview(false) : () => setSheet('leave') : null);
+  // Клавиши на сайте — как в тренировке (SessionScreen, решение Даши 09.10.2026: подсказок нет, клавиши работают): буква
+  // выбирает вариант, Enter и стрелка вправо — Next, стрелка влево — Back. В Review, в шторке и после конца времени —
+  // нет.
+  const keys = useRef({ review, sheet, expired, next: () => {}, back: () => {}, selectKey: (_key: string) => {} });
+  useLayoutEffect(() => {
+    keys.current = { review, sheet, expired,
+      next: () => position < total - 1 ? go(position + 1) : (flushDraft(), setReview(true)),
+      back: () => { if (position > 0) go(position - 1); },
+      selectKey: (key) => { const option = format?.selectKey?.(question, selection, key); if (option) select(option); } };
+  });
+  useEffect(() => {
+    if (shell !== 'site') return;
+    const key = (event: KeyboardEvent) => {
+      const k = keys.current;
+      // Модальные шторки забирают клавиши целиком; немодальный калькулятор — только свои (проверка цели ниже).
+      if (event.defaultPrevented || event.repeat || event.ctrlKey || event.altKey || event.metaKey || k.review || k.sheet || k.expired || document.querySelector('dialog[open]:not([data-calculator])')) return;
+      if (event.target instanceof Element) {
+        if (event.target.closest('input, textarea, select, [contenteditable="true"], a, [data-calculator]') || event.target.matches('[role="tab"]')) return;
+        if (event.target.matches('[role="tabpanel"]') && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+        // Стрелки внутри рисунка принадлежат прокрутке данных, а не смене вопроса.
+        if (event.target.closest('[data-figure-scroll][role="region"]') && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', ' '].includes(event.key)) return;
+        // Кнопка в фокусе (кроме вариантов ответа) нажимается сама: Enter — её действие, буквы и стрелки на ней — не
+        // команды вопроса (WCAG 2.1.1 и 3.2.2, как в тренировке).
+        if (event.target.closest('button:not([data-answer-option]), [role="button"], summary')) return;
+      }
+      if (/^[a-f]$/i.test(event.key)) {
+        // Буква — команда только из вопроса: без фокуса (голосовой ввод, диктовка) она ничего не выбирает (WCAG 2.1.4).
+        if (!(event.target instanceof Element && event.target.closest('[data-question-keys]'))) return;
+        event.preventDefault(); k.selectKey(event.key);
+      } else if (event.key === 'Enter' || event.key === 'ArrowRight') { event.preventDefault(); k.next(); }
+      else if (event.key === 'ArrowLeft') { event.preventDefault(); k.back(); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [shell]);
 
   const answeredCount = items.filter((row) => answered(row, answers[row.position])).length;
   const label = review ? <>{PART_NAMES[part.part]} · {text.reviewTitle}</> : <>{PART_NAMES[part.part]} · <span className={styles.num} aria-label={text.questionOf(position + 1, total)}>{text.position(position + 1, total)}</span></>;
@@ -167,7 +202,7 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
     </section>
   </div>;
   return <FocusLayout training wide session footer={footer}>
-    <div className={`${training.session} ${styles.screen} ${styles.part}`} data-section={measureOf(part.part)} lang="en" data-shell={shell}>
+    <div className={`${training.session} ${styles.screen} ${styles.part}`} data-section={measureOf(part.part)} lang="en" data-shell={shell} data-question-keys={review ? undefined : ''}>
       <ExamBar part={part.part} label={label} remaining={remaining} onClose={() => setSheet('leave')} />
       {review ? <section className={styles.review}>
         <div className={styles.screen}>
