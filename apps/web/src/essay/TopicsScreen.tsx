@@ -16,6 +16,7 @@ import { useBackButton } from '../telegram/hooks';
 import { useOnline } from '../useOnline';
 import { day, ESSAY_KEY, ESSAYS_KEY, useEssayError } from './hooks';
 import styles from './Essay.module.css';
+import { essayOnDevice } from './rules';
 import { useStillHere } from '../useStillHere';
 import { isOffline } from '../offline';
 import { startIntents } from '../startIntents';
@@ -53,7 +54,7 @@ export function TopicsScreen() {
     const body = { ...request, timed };
     // Повтор нажатия после обрыва — с тем же Idempotency-Key: второе эссе не создаётся и лимит не тратится (startIntents.ts).
     void startIntents.start(owner, 'essay', body, '', (key) => startEssay(body, { headers: { 'Idempotency-Key': key } })).then((essay) => {
-      client.setQueryData([ESSAY_KEY, owner, essay.id], essay);
+      client.setQueryData([ESSAY_KEY, owner, essay.id], essayOnDevice(essay, Date.now()));
       void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
       if (!here()) { setBusy(false); return; }
       // Кнопки ждут, пока откроется письмо: второе нажатие начало бы второе эссе.

@@ -218,6 +218,12 @@ describe('X9 — письмо', () => {
     await expect.poll(() => server.current().body).toBe('Streets are built to be used, monuments to be seen.');
     expect(JSON.parse(localStorage.getItem(draftKey(ESSAY_ID))!)).toMatchObject({ owner: user().id, body: 'Streets are built to be used, monuments to be seen.', sent: true });
   });
+  test('таймер — по часам сервера (#79): часы устройства спешат на 10 минут, а на таймере всё равно «29:…»', async () => {
+    const serverNow = Date.now() - 10 * 60_000;
+    const started = serverNow - 30_000;
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(essay({ startedAt: new Date(started).toISOString(), serverNow: new Date(serverNow).toISOString() })).handlers);
+    await expect.poll(() => screen.getByRole('timer').element().textContent).toMatch(/^29:\d\d$/);
+  });
   test('без таймера — часов нет', async () => {
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(essay({ timed: false })).handlers);
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toBeVisible();

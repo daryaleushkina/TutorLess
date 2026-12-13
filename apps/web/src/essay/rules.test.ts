@@ -1,6 +1,6 @@
-import type { EssayTip } from '@greprep/api-client';
+import { schemas, type Essay, type EssayTip } from '@greprep/api-client';
 import { describe, expect, it } from 'vitest';
-import { bandText, countWords, marks, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff } from './rules';
+import { bandText, countWords, essayOnDevice, marks, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff } from './rules';
 
 describe('абзацы как у сервера (essay.Paragraphs)', () => {
   it('непустые строки без пробелов по краям — тот же случай, что TestParagraphs в Go', () => {
@@ -92,6 +92,21 @@ describe('таймер 30 минут', () => {
     expect(secondsLeft(start, at(60.5))).toBe(1740);
     expect(secondsLeft(start, at(1800))).toBe(0);
     expect(secondsLeft(start, at(4000))).toBe(0);
+  });
+  // Фикстура браузерных тестов (test/essay) тянет vitest/browser — здесь своё минимальное эссе по схеме договора.
+  const essay = (over: Partial<Essay>): Essay => schemas.Essay.parse({ id: '00000000-0000-4000-8000-0000000000e1', kind: 'training', claim: 'c',
+    instructions: 'i', body: '', timed: true, startedAt: start, savedAt: start, words: 0, evaluating: false, rewrites: [], ...over });
+  it('начало — по часам устройства с поправкой serverNow (#79); без serverNow и повторно — как есть', () => {
+    // Часы устройства спешат на 5 минут: сервер начал эссе в 10:00 по своим часам и ответил в 10:01, устройство получило
+    // ответ в 10:06 по своим — начало по часам устройства 10:05, и таймер показывает 29 минут, а не 24.
+    const server = essay({ startedAt: start, serverNow: '2026-12-10T10:01:00.000Z' });
+    const device = essayOnDevice(server, Date.parse('2026-12-10T10:06:00.000Z'));
+    expect(device.startedAt).toBe('2026-12-10T10:05:00.000Z');
+    expect(device.serverNow).toBeUndefined();
+    expect(secondsLeft(device.startedAt, Date.parse('2026-12-10T10:06:00.000Z'))).toBe(1740);
+    expect(essayOnDevice(device, Date.parse('2026-12-10T11:00:00.000Z'))).toBe(device);
+    const old = essay({ startedAt: start });
+    expect(essayOnDevice(old, Date.parse('2026-12-10T10:06:00.000Z'))).toBe(old);
   });
   it('минуты письма — вверх, от нуля до суток', () => {
     expect(minutesSince(start, at(0))).toBe(0);

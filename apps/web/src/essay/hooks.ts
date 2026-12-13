@@ -12,6 +12,7 @@ import { useShell } from '../shellContext';
 import { bindTrainingSession, type DeviceRepository } from '../training/session';
 import { essayDrafts } from './drafts';
 import { deliverDrafts } from './save';
+import { essayOnDevice } from './rules';
 
 export const ESSAYS_KEY = 'essays';
 export const ESSAY_KEY = 'essay';
@@ -62,7 +63,7 @@ export function useEssays(enabled = true) {
 
 export function useEssay(id: string) {
   const owner = useAccount().id;
-  return useQuery({ queryKey: [ESSAY_KEY, owner, id], queryFn: ({ signal }) => getEssay(id, { signal }), staleTime: 0 });
+  return useQuery({ queryKey: [ESSAY_KEY, owner, id], queryFn: ({ signal }) => getEssay(id, { signal }).then((essay) => essayOnDevice(essay, Date.now())), staleTime: 0 });
 }
 
 /** День сброса лимита — «14 января». */
@@ -133,7 +134,7 @@ export function uncertainFailure(error: unknown): boolean {
  */
 /** Эссе с сервера сейчас, мимо кэша (и в кэш): решение «ждать или отправлять» — только по свежему ответу. */
 export const fetchEssay = (client: QueryClient, owner: string, id: string) =>
-  client.fetchQuery({ queryKey: [ESSAY_KEY, owner, id], queryFn: ({ signal }) => getEssay(id, { signal }), staleTime: 0, retry: false });
+  client.fetchQuery({ queryKey: [ESSAY_KEY, owner, id], queryFn: ({ signal }) => getEssay(id, { signal }).then((essay) => essayOnDevice(essay, Date.now())), staleTime: 0, retry: false });
 
 export function useEssayWait(id: string, active: boolean, onSettled: (essay: Essay | undefined) => void): void {
   const client = useQueryClient();

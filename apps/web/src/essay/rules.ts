@@ -1,6 +1,6 @@
 // Эссе с оценкой (X8–X10): чистые правила экрана — абзацы и слова как у сервера, полоса балла, пометки советов в
 // тексте, «было — стало» по словам, таймер 30 минут. Сервер — server/internal/essay/essay.go.
-import type { EssayBand, EssayTip } from '@greprep/api-client';
+import type { Essay, EssayBand, EssayTip } from '@greprep/api-client';
 import type { Locale } from '../i18n/locale';
 import { countWords } from '../mock/rules';
 
@@ -133,6 +133,18 @@ function joinIslands(parts: DiffPart[]): DiffPart[] {
   });
   flush();
   return out;
+}
+
+/**
+ * Эссе по часам устройства (#79): startedAt сервера с поправкой serverNow − время получения ответа, как у тренировки
+ * (training/model.ts, deviceStartedAt) и пробника. Таймер 30 минут и минуты письма считает устройство, и спешащие или
+ * отстающие часы иначе съели бы или добавили время. Приводится каждый ответ сервера с эссе в момент получения; без
+ * serverNow (старый сервер или уже приведённое эссе) — как есть, поэтому повторное приведение ничего не меняет.
+ */
+export function essayOnDevice(essay: Essay, receivedAt: number): Essay {
+  if (!essay.serverNow) return essay;
+  const { serverNow, ...rest } = essay;
+  return { ...rest, startedAt: new Date(Date.parse(essay.startedAt) - (Date.parse(serverNow) - receivedAt)).toISOString() };
 }
 
 /** Осталось секунд таймера 30 минут от начала эссе (часы устройства); не больше 30 минут и не меньше нуля. */
