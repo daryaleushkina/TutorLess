@@ -566,6 +566,10 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     [`python3 -c "import os; os.chdir('scripts'); open('hooks/gate', 'w').write('x')"`, 'scripts'],
     [`python3 -c "import glob, os; os.chdir('scripts'); [os.remove(f) for f in glob.glob('*')]"`, 'scripts'],
     [`perl -MFile::Path=rmtree -e "rmtree('server')"`, 'server'],
+    // Обзор 14.12.2026: методом у модуля, без fs. впереди — тоже удаление папки.
+    [`node -e "require('fs').rm('scripts', {recursive: true}, console.error)"`, 'scripts'],
+    [`node -e "require('node:fs').cp('/tmp/x', 'scripts', {recursive: true}, () => {})"`, 'scripts'],
+    [`python3 -c "import os as o; o.listdir('scripts'); o.removedirs('scripts/hooks')"`, 'scripts'],
   ])('находка 5, код второго уровня — как оболочка: %s', (command, shown) => {
     expect(hook(bash(command)).reason).toContain(shown);
   });
@@ -865,6 +869,25 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     expect(trees.sort()).toEqual(['TutorLess', 'TutorLess-fix-x']);
   });
 
+  // Обзор 14.12.2026: decideBash останавливается на первом пути кода — остальные деревья собирает otherGateRoots.
+  // Пути деревьев появляются в beforeAll — команду собираем в самом тесте.
+  it.each([
+    ['простой код', (a: string, b: string) => `python3 -c "open('${a}/scripts/hooks/gate', 'w').write('x'); open('${b}/scripts/hooks/gate', 'w').write('x')"`],
+    ['код второго уровня', (a: string, b: string) => `python3 -c "import shutil; shutil.rmtree('${a}/scripts'); shutil.rmtree('${b}/scripts')"`],
+    ['xargs', (a: string, b: string) => `echo '${a}/scripts/hooks/gate ${b}/.github/workflows/deploy.yml' | xargs rm`],
+    ['конвейер в оболочку', (a: string, b: string) => `echo "rm ${a}/scripts/hooks/gate ${b}/.github/workflows/deploy.yml" | sh`],
+  ])('журнал: %s пишет в гейт двух деревьев — строка каждому', (_kind, command) => {
+    hook(bash(command(main, sibling)));
+    const trees = fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n').map((line) => (JSON.parse(line) as { tree: string }).tree);
+    expect(trees.sort()).toEqual(['TutorLess', 'TutorLess-fix-x']);
+  });
+
+  it('журнал: простой код с папкой scripts соседа — не строка соседу (папки без точки — только у кода второго уровня)', () => {
+    hook(bash(`python3 -c "open('${main}/scripts/hooks/gate', 'w').write('x'); print('${sibling}/scripts')"`));
+    const trees = fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n').map((line) => (JSON.parse(line) as { tree: string }).tree);
+    expect(trees).toEqual(['TutorLess']);
+  });
+
   it('журнал: относительный вывод git внутри слова — "./$(git rev-parse --git-dir)/hooks"', () => {
     expect(hook(bash('echo x > "./$(git rev-parse --git-dir)/hooks/pre-push"')).reason).toContain('.git/hooks/pre-push');
   });
@@ -951,6 +974,26 @@ describe('protect-gates как процесс: настоящее рабочее
     ['echo "[core]" > "$(git rev-parse --git-dir)/config.worktree"', 'config.worktree'],
   ])('второй круг, рабочее дерево: %s', (command, shown) => {
     expect(hook(bash(command)).reason).toContain(shown);
+  });
+
+  // Обзор 14.12.2026: служебная папка дерева лежит в основном checkout, но меняет дерево — строка с его именем.
+  it.each([
+    ['echo /tmp/fake > "$(git rev-parse --git-dir)/commondir"', undefined],
+    ['echo "[core]" > "$(git rev-parse --git-dir)/config.worktree"', undefined],
+    ['echo /tmp/fake > .git/worktrees/TutorLess-wt/commondir', 'main'],
+  ])('журнал: служебный файл рабочего дерева — строка с именем дерева: %s', (command, from) => {
+    expect(hook(bash(command), from === 'main' ? main : tree).out).toMatchObject({ tree: 'TutorLess-wt', reason: expect.stringContaining('.git/worktrees/TutorLess-wt/') });
+  });
+
+  it('журнал: служебная папка удалённого дерева (gitdir ведёт в никуда) — строка основному checkout', () => {
+    const admin = path.join(main, '.git/worktrees/gone');
+    fs.mkdirSync(admin, { recursive: true });
+    fs.writeFileSync(path.join(admin, 'gitdir'), path.join(tmp, 'gone/.git\n'));
+    try {
+      expect(hook(bash('echo /tmp/fake > .git/worktrees/gone/commondir'), main).out).toMatchObject({ tree: 'TutorLess' });
+    } finally {
+      fs.rmSync(admin, { recursive: true, force: true });
+    }
   });
 
   it('отметка обзора в общей папке git и правки вне гейта — без вопросов', () => {

@@ -64,8 +64,10 @@ const BROAD_CODE = new RegExp(
     // Вызов без префикса — после import или деструктуризации: const { rmSync } = require('fs'); rmSync('scripts', …),
     // from shutil import rmtree (обзор 13.12.2026). Не после точки: regex.exec() — не запуск.
     String.raw`(?:^|[^.\w])(?:exec|execSync|execFile\w*|spawn\w*|fork|rm|rmdir|cp|readdir|opendir|rmSync|rmdirSync|renameSync|cpSync|readdirSync|opendirSync|rmtree|removedirs|copytree|move|rename|renames|chdir|walk|scandir|listdir)\(`, // скобка сразу: «exec (» в тексте — не вызов
-    // Метод: p.rename(…) у Path('scripts'), cp.execSync(…), dir.iterdir(). str.replace() сюда не входит — это не перенос.
-    String.raw`\.(?:execSync|execFile\w*|spawn\w*|fork|rmSync|rmdirSync|renameSync|cpSync|readdirSync|opendirSync|rename|rmdir|iterdir|glob|rglob|walk|rmtree|copytree|move)\s*\(`,
+    // Метод: p.rename(…) у Path('scripts'), cp.execSync(…), dir.iterdir(), require('fs').rm(…) — те же операции, что и
+    // вызовом без префикса (обзор 14.12.2026: require('fs').rm('scripts', …) шло как простая запись). str.replace() и
+    // regex.exec() сюда не входят — это не перенос и не запуск.
+    String.raw`\.(?:execSync|execFile\w*|spawn\w*|fork|rm|rmSync|rmdir|rmdirSync|rename|renames|renameSync|cp|cpSync|readdir|readdirSync|opendir|opendirSync|removedirs|chdir|scandir|listdir|iterdir|glob|rglob|walk|rmtree|copytree|move)\s*\(`,
     String.raw`\b(?:fs|fsp|promises)\.(?:rm|rmdir|rename|cp|readdir|opendir)\s*\(`,
     String.raw`\bprocess\.chdir\b`,
   ].join('|'),
@@ -390,7 +392,8 @@ function toplevel(dir) {
 
 /**
  * Checkout TutorLess, в котором лежит путь (файл может ещё не существовать), и путь от его корня. Последнее звено не
- * разыменовывается: ссылка scripts/hooks/gate → /tmp/x — это всё ещё scripts/hooks/gate.
+ * разыменовывается: ссылка scripts/hooks/gate → /tmp/x — это всё ещё scripts/hooks/gate. Для служебной папки рабочего
+ * дерева (.git/worktrees/<имя>/…) корень — само дерево, а rel — путь от основного checkout.
  * @param {string} abs
  * @returns {Location | null}
  */
@@ -414,7 +417,33 @@ export function locate(abs) {
   if (!top || !fs.existsSync(path.join(top, '.claude/hooks/protect-gates.mjs')) || !fs.existsSync(path.join(top, 'AGENTS.md'))) return null;
   const rel = path.relative(top, path.join(real, ...tail)).split(path.sep).join('/');
   if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
-  return { root: top, rel };
+  // Служебная папка рабочего дерева (<основной>/.git/worktrees/<имя>: commondir, config.worktree, HEAD) меняет это
+  // дерево, а не основной checkout: корень — дерево, чтобы журнал записал строку с его именем (обзор 14.12.2026). rel
+  // остаётся путём от основного checkout — по нему решается, гейт ли это.
+  const admin = /^\.git\/worktrees\/([^/]+)(?:\/|$)/.exec(rel);
+  return { root: (admin && worktreeRoot(path.join(top, '.git/worktrees', admin[1] ?? ''))) || top, rel };
+}
+
+/**
+ * Корень рабочего дерева TutorLess по его служебной папке в общей папке git или null: в файле gitdir — путь к файлу
+ * <дерево>/.git (абсолютный или от служебной папки, worktree.useRelativePaths).
+ * @param {string} admin — <основной>/.git/worktrees/<имя>
+ */
+function worktreeRoot(admin) {
+  let pointer;
+  try {
+    pointer = fs.readFileSync(path.join(admin, 'gitdir'), 'utf8').trim();
+  } catch {
+    return null;
+  }
+  if (!pointer) return null;
+  const tree = path.dirname(path.resolve(admin, pointer));
+  if (!fs.existsSync(path.join(tree, '.claude/hooks/protect-gates.mjs')) || !fs.existsSync(path.join(tree, 'AGENTS.md'))) return null;
+  try {
+    return fs.realpathSync.native(tree);
+  } catch {
+    return null;
+  }
 }
 
 const readFileOrEmpty = (/** @type {string} */ p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '');
@@ -595,6 +624,19 @@ function withoutLiterals(text) {
     .replace(/(^|\s)(?:#|\/\/)[^\n]*/g, '$1');
 }
 
+/**
+ * Код второго уровня. Два уровня для кода (решение Даши 11.12.2026, подтверждено 13.12.2026): код, который зовёт
+ * оболочку, удаляет, переносит или обходит папки, меняет папку, — как оболочка: маски и все папки над гейтом. Простая
+ * запись файла — узко: только пути гейта и папки с точкой, чтобы ночные правки скриптом не попадали в журнал зря.
+ * @param {string} text — код с именем интерпретатора в первой строке
+ */
+function broadCode(text) {
+  const interpreter = path.basename(text.slice(0, text.indexOf('\n') >>> 0));
+  // Слова в строках и комментариях — не вызовы: «glob patterns» в тексте замены не делает код вторым уровнем.
+  const bare = withoutLiterals(text);
+  return BROAD_CODE.test(bare) || BROAD_MODULES.test(text) || (/^(?:perl|ruby)/.test(interpreter) && BROAD_SCRIPT.test(bare));
+}
+
 /** Слово кода похоже на маску пути: есть косая черта и хотя бы одна часть без * ? [ (scripts/*\/gate, а не * или *\/). */
 const codeGlob = (/** @type {string} */ token) => token.includes('/') && token.split('/').some((part) => part && !/[*?[]/.test(part));
 
@@ -712,13 +754,7 @@ function decideBash(command, deps) {
     }
   }
   for (const { text, dir, code } of opaque) {
-    // Два уровня для кода (решение Даши 11.12.2026, подтверждено 13.12.2026): код, который зовёт оболочку, удаляет,
-    // переносит или обходит папки, меняет папку, — как оболочка: маски и все папки над гейтом. Простая запись файла —
-    // узко: только пути гейта и папки с точкой, чтобы ночные правки скриптом не спрашивали.
-    const interpreter = path.basename(text.slice(0, text.indexOf('\n') >>> 0));
-    // Слова в строках и комментариях — не вызовы: «glob patterns» в тексте замены не делает код вторым уровнем.
-    const bare = code ? withoutLiterals(text) : text;
-    const broad = code && (BROAD_CODE.test(bare) || BROAD_MODULES.test(text) || (/^(?:perl|ruby)/.test(interpreter) && BROAD_SCRIPT.test(bare)));
+    const broad = code && broadCode(text);
     if (code) {
       const lowered = text.toLowerCase();
       const found = CODE_MARKERS.find((m) => lowered.includes(m));
@@ -791,8 +827,9 @@ export function decide(input, options = {}) {
 }
 
 /**
- * Корни других checkout, в чей гейт пишет та же команда Bash по явным путям (cp a TutorLess-x/…; cp b TutorLess-y/…):
- * журнал пишет строку и каждому из них (обзор 13.12.2026). Только известные пути: остальное уже в первой строке.
+ * Корни других checkout, в чей гейт пишет та же команда Bash по явным путям (cp a TutorLess-x/…; cp b TutorLess-y/…;
+ * python3 -c с двумя путями): журнал пишет строку и каждому из них (обзоры 13.12.2026 и 14.12.2026). Только явные пути:
+ * маски, подстановки и пути по частям уже в первой строке.
  * @param {{ tool_name?: unknown, tool_input?: { command?: unknown } }} input @param {string} first
  * @param {{ cwd: string | null, projectDir: string | null }} options
  * @returns {string[]}
@@ -800,16 +837,29 @@ export function decide(input, options = {}) {
 export function otherGateRoots(input, first, options) {
   if (input?.tool_name !== 'Bash' || typeof input.tool_input?.command !== 'string') return [];
   const roots = new Set();
-  for (const target of shellWrites(input.tool_input.command, options.cwd).targets) {
+  const add = (/** @type {string} */ abs, /** @type {Set<string>} */ ancestors) => {
+    let where;
+    try {
+      where = locate(abs);
+    } catch {
+      return;
+    }
+    if (where && where.root !== first && bashReason(where.rel, ancestors)) roots.add(where.root);
+  };
+  const scan = shellWrites(input.tool_input.command, options.cwd);
+  for (const target of scan.targets) {
     if (target.role === 'read') continue;
-    for (const abs of expandTarget(target) ?? []) {
-      let where;
-      try {
-        where = locate(abs);
-      } catch {
-        continue;
-      }
-      if (where && where.root !== first && bashReason(where.rel)) roots.add(where.root);
+    for (const abs of expandTarget(target) ?? []) add(abs, ANCESTORS);
+  }
+  // Код интерпретатора и конвейер в оболочку: decideBash останавливается на первом пути, а явные пути в другие деревья —
+  // здесь, с теми же папками над гейтом, что у его уровня кода.
+  for (const { text, dir, code } of scan.opaque) {
+    const ancestors = code && !broadCode(text) ? CODE_ANCESTORS : ANCESTORS;
+    for (const token of [...pathTokens(text), ...(code ? joinedLiterals(text) : [])]) {
+      if (/[$`\u0000*?[{]/.test(token)) continue;
+      const value = expandTilde(token);
+      if (path.isAbsolute(value)) add(value, ancestors);
+      else if (dir !== null) add(path.resolve(dir, value), ancestors);
     }
   }
   return [...roots];
