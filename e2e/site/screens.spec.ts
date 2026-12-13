@@ -61,13 +61,18 @@ test('главная T2, пустые вкладки и настройки', asy
   await page.getByRole('button', { name: 'Крупнее', exact: true }).click();
   await checkScreen(page, 'profile-large');
   await page.getByRole('button', { name: 'Обычный', exact: true }).click();
-  // «Выйти» с неотправленным (решение Даши 11.12.2026): черновик эссе вне экрана эссе не отправляется — шторка всегда.
+  // «Выйти» с неотправленным (решение Даши 11.12.2026): «Выйти» сначала досылает черновик эссе (чтение эссе, затем
+  // запись текста), и шторка — только когда он не дошёл. Связь до этого эссе обрывается: без обрыва стенд ответил бы
+  // 404 (такого эссе нет), черновик стёрся бы как безнадёжный, и шторки бы не было.
+  const draftBody = (url: URL) => url.pathname.startsWith('/api/essays/00000000-0000-4000-8000-0000000000e1');
+  await page.route(draftBody, (route) => route.abort('internetdisconnected'));
   await page.evaluate((owner) => localStorage.setItem('greprep.essay-draft.00000000-0000-4000-8000-0000000000e1',
     JSON.stringify({ owner, body: 'Typed offline.', savedAt: '2026-12-11T09:00:00.000Z', sent: false })), me.user.id);
   await page.getByRole('button', { name: 'Выйти', exact: true }).click();
   await expect(page.getByRole('alertdialog', { name: 'Не всё отправлено' })).toBeVisible();
   await checkScreen(page, 'sign-out-unsent');
   await page.getByRole('alertdialog').getByRole('button', { name: 'Отмена', exact: true }).click();
+  await page.unroute(draftBody);
 
 });
 

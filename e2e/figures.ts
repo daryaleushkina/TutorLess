@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { gradeTrainingAnswer, schemas, type DataFigure, type GivenAnswer, type Question, type TrainingSession } from '../packages/api-client/src';
 import { checkScreen, expect, expectAccessible } from './fixtures';
@@ -72,8 +73,10 @@ export async function allTypesSession(page: Page, mode: 'practice' | 'check') {
   const delivered = new Map<number, GivenAnswer>();
   await page.route('**/api/trainings', async (route) => {
     const request = schemas.TrainingRequest.parse(route.request().postDataJSON());
+    // Два разных запроса — у каждого свой Idempotency-Key: с ключом нажатия и другим телом сервер ответил бы 422.
     const sessions = await Promise.all(['quant', 'verbal'].map(async (section) => {
-      const response = await route.fetch({ postData: { ...request, section, topicIds: [], count: 50, questionTypes: section === 'quant' ? QUANT_TYPES : VERBAL_TYPES } });
+      const headers = { ...route.request().headers(), 'idempotency-key': randomUUID() };
+      const response = await route.fetch({ headers, postData: { ...request, section, topicIds: [], count: 50, questionTypes: section === 'quant' ? QUANT_TYPES : VERBAL_TYPES } });
       expect(response.status()).toBe(201); return schemas.TrainingSession.parse(await response.json());
     }));
     const available = sessions.flatMap((s) => s.items.map((i) => i.question));
