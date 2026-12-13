@@ -59,16 +59,18 @@ const CODE_ANCESTORS = new Set(['.github', '.claude', '.git']);
 // перенос и не запуск.
 const BROAD_CODE = new RegExp(
   [
-    String.raw`\bos\.(?:system|popen|exec\w*|spawn\w*|chdir|rename|renames|replace|removedirs|rmdir|walk|scandir|listdir)\b`,
+    String.raw`\bos\.(?:system|popen|exec\w*|spawn\w*|chdir|rename|renames|replace|removedirs|rmdir|walk|scandir|listdir|l?chmod|l?chown|l?chflags)\b`,
     String.raw`\bsubprocess\b|\bshutil\b|\bchild_process\b|\bglob\b|\bFileUtils\b|\bDir\.|\bDeno\.|\bBun\.|\bfs\.promises\b`,
     // Вызов без префикса — после import или деструктуризации: const { rmSync } = require('fs'); rmSync('scripts', …),
-    // from shutil import rmtree (обзор 13.12.2026). Не после точки: regex.exec() — не запуск.
-    String.raw`(?:^|[^.\w])(?:exec|execSync|execFile\w*|spawn\w*|fork|rm|rmdir|cp|readdir|opendir|rmSync|rmdirSync|renameSync|cpSync|readdirSync|opendirSync|rmtree|removedirs|copytree|move|rename|renames|chdir|walk|scandir|listdir)\(`, // скобка сразу: «exec (» в тексте — не вызов
+    // from shutil import rmtree (обзор 13.12.2026). Не после точки: regex.exec() — не запуск. Пробел перед скобкой — тоже
+    // вызов: rmSync ('scripts') (обзор 14.12.2026); слова текста сюда не доходят — строки и комментарии уже вырезаны.
+    // chmod и chown папки над гейтом закрывают к нему доступ, как и удаление (обзор 14.12.2026).
+    String.raw`(?:^|[^.\w])(?:exec|execSync|execFile\w*|spawn\w*|fork|rm|rmdir|cp|readdir|opendir|rmSync|rmdirSync|renameSync|cpSync|readdirSync|opendirSync|rmtree|removedirs|copytree|move|rename|renames|chdir|walk|scandir|listdir|l?chmod|l?chown|l?chmodSync|l?chownSync)\s*\(`,
     // Метод: p.rename(…) у Path('scripts'), cp.execSync(…), dir.iterdir(), require('fs').rm(…) — те же операции, что и
     // вызовом без префикса (обзор 14.12.2026: require('fs').rm('scripts', …) шло как простая запись). str.replace() и
     // regex.exec() сюда не входят — это не перенос и не запуск.
-    String.raw`\.(?:execSync|execFile\w*|spawn\w*|fork|rm|rmSync|rmdir|rmdirSync|rename|renames|renameSync|cp|cpSync|readdir|readdirSync|opendir|opendirSync|removedirs|chdir|scandir|listdir|iterdir|glob|rglob|walk|rmtree|copytree|move)\s*\(`,
-    String.raw`\b(?:fs|fsp|promises)\.(?:rm|rmdir|rename|cp|readdir|opendir)\s*\(`,
+    String.raw`\.(?:execSync|execFile\w*|spawn\w*|fork|rm|rmSync|rmdir|rmdirSync|rename|renames|renameSync|cp|cpSync|readdir|readdirSync|opendir|opendirSync|removedirs|chdir|scandir|listdir|iterdir|glob|rglob|walk|rmtree|copytree|move|l?chmod|l?chown|l?chmodSync|l?chownSync)\s*\(`,
+    String.raw`\b(?:fs|fsp|promises)\.(?:rm|rmdir|rename|cp|readdir|opendir|l?chmod|l?chown)\s*\(`,
     String.raw`\bprocess\.chdir\b`,
   ].join('|'),
 );
@@ -76,15 +78,18 @@ const BROAD_CODE = new RegExp(
 const BROAD_MODULES = /\bchild_process\b|\bfs\/promises\b|\bnode:fs\b/;
 // То же для perl и ruby — только для их кода: в python и node слова move, exec и обратные кавычки бывают в обычном тексте
 // (правка заметок скриптом), и ночные правки снова спрашивали бы (повтор вопросов 10–11.12.2026). Вызов через модуль —
-// Kernel.system, CORE::exec, IO.popen, Open3, Process.spawn — тот же запуск (обзор 14.12.2026); %x с любой скобкой.
+// Kernel.system, CORE::exec, IO.popen, Open3, Process.spawn — тот же запуск, chmod и chown — как удаление (обзор
+// 14.12.2026).
 const BROAD_SCRIPT = new RegExp(
   [
-    String.raw`(?:^|[^.\w])(?:system|exec|qx|rmtree|remove_tree|chdir|rename|move|unlink)\s*[(\s'"]`,
-    String.raw`\b(?:Kernel|CORE|POSIX)(?:\.|::)(?:system|exec|spawn|fork|chdir|rename|unlink)\b`,
-    String.raw`\bIO\.popen\b|\bOpen3\b|\b(?:Process|PTY)\.spawn\b|\bFile::(?:Path|Copy)\b`,
-    String.raw`\x60|%x[^\w\s]`,
+    String.raw`(?:^|[^.\w])(?:system|exec|qx|rmtree|remove_tree|chdir|rename|move|unlink|rmdir|chmod|chown)\s*[(\s'"]`,
+    String.raw`\b(?:Kernel|CORE|POSIX)(?:\.|::)(?:system|exec|spawn|fork|chdir|rename|unlink|rmdir|chmod|chown)\b`,
+    String.raw`\bFile\.(?:l?chmod|l?chown|rename|symlink|link)\b|\bIO\.popen\b|\bOpen3\b|\b(?:Process|PTY)\.spawn\b|\bFile::(?:Path|Copy)\b`,
   ].join('|'),
 );
+// Подстановка оболочки в perl и ruby — по полному тексту: withoutLiterals считает `…` строкой и вырезает её
+// (обзор 14.12.2026: File.write("/tmp/out", `rm -rf scripts`) шло как простая запись). %x и qx — с любой скобкой.
+const SCRIPT_SUBST = /\x60|%x[^\w\s]|\bqx\s*[^\w\s]/;
 // Код, который сам узнаёт папку git: куда он запишет, по словам не видно (обзор 11.12.2026, находка 3: subprocess git
 // rev-parse --git-common-dir + open(…/hooks/pre-push) шло мимо охраны).
 const CODE_MARKERS = ['git-common-dir', 'git-dir', 'git-path'];
@@ -642,7 +647,7 @@ function broadCode(text) {
   const interpreter = path.basename(text.slice(0, text.indexOf('\n') >>> 0));
   // Слова в строках и комментариях — не вызовы: «glob patterns» в тексте замены не делает код вторым уровнем.
   const bare = withoutLiterals(text);
-  return BROAD_CODE.test(bare) || BROAD_MODULES.test(text) || (/^(?:perl|ruby)/.test(interpreter) && BROAD_SCRIPT.test(bare));
+  return BROAD_CODE.test(bare) || BROAD_MODULES.test(text) || (/^(?:perl|ruby)/.test(interpreter) && (BROAD_SCRIPT.test(bare) || SCRIPT_SUBST.test(text)));
 }
 
 /** Слово кода похоже на маску пути: есть косая черта и хотя бы одна часть без * ? [ (scripts/*\/gate, а не * или *\/). */
@@ -835,16 +840,18 @@ export function decide(input, options = {}) {
 }
 
 /**
- * Корни других checkout, в чей гейт пишет та же команда Bash по явным путям (cp a TutorLess-x/…; cp b TutorLess-y/…;
- * python3 -c с двумя путями): журнал пишет строку и каждому из них (обзоры 13.12.2026 и 14.12.2026). Только явные пути:
- * маски, подстановки и пути по частям уже в первой строке.
- * @param {{ tool_name?: unknown, tool_input?: { command?: unknown } }} input @param {string} first
+ * Все явные пути гейта, в которые пишет команда Bash (cp a TutorLess-x/…; cp b TutorLess-y/…; python3 -c с двумя путями;
+ * git config после cp): decideBash останавливается на первом, а журналу нужны все — строка каждому дереву и признак
+ * общей папки git у любой цели (обзоры 13.12.2026 и 14.12.2026). Только явные пути: маски, подстановки и пути по частям
+ * уже в первой строке.
+ * @param {{ tool_name?: unknown, tool_input?: { command?: unknown } }} input
  * @param {{ cwd: string | null, projectDir: string | null }} options
- * @returns {string[]}
+ * @returns {Location[]}
  */
-export function otherGateRoots(input, first, options) {
+export function gateWrites(input, options) {
   if (input?.tool_name !== 'Bash' || typeof input.tool_input?.command !== 'string') return [];
-  const roots = new Set();
+  /** @type {Location[]} */
+  const found = [];
   const add = (/** @type {string} */ abs, /** @type {Set<string>} */ ancestors) => {
     let where;
     try {
@@ -852,15 +859,14 @@ export function otherGateRoots(input, first, options) {
     } catch {
       return;
     }
-    if (where && where.root !== first && bashReason(where.rel, ancestors)) roots.add(where.root);
+    if (where && bashReason(where.rel, ancestors)) found.push(where);
   };
   const scan = shellWrites(input.tool_input.command, options.cwd);
   for (const target of scan.targets) {
     if (target.role === 'read') continue;
     for (const abs of expandTarget(target) ?? []) add(abs, ANCESTORS);
   }
-  // Код интерпретатора и конвейер в оболочку: decideBash останавливается на первом пути, а явные пути в другие деревья —
-  // здесь, с теми же папками над гейтом, что у его уровня кода.
+  // Код интерпретатора и конвейер в оболочку — с теми же папками над гейтом, что у его уровня кода.
   for (const { text, dir, code } of scan.opaque) {
     const ancestors = code && !broadCode(text) ? CODE_ANCESTORS : ANCESTORS;
     for (const token of [...pathTokens(text), ...(code ? joinedLiterals(text) : [])]) {
@@ -870,7 +876,7 @@ export function otherGateRoots(input, first, options) {
       else if (dir !== null) add(path.resolve(dir, value), ancestors);
     }
   }
-  return [...roots];
+  return found;
 }
 
 /**
@@ -937,14 +943,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         if (where) {
           writeJournal(where.root, input, reason, 'protect-gates');
           const written = new Set([where.root]);
+          const writes = gateWrites(input, { cwd, projectDir });
           // Одна команда правит гейт нескольких деревьев — строка каждому, чтобы обзор любого из них её увидел.
-          for (const other of otherGateRoots(input, where.root, { cwd, projectDir })) {
+          for (const { root: other } of writes) {
+            if (written.has(other)) continue;
             written.add(other);
             writeJournal(other, input, `${reason} Та же команда пишет и в гейт ${path.basename(other)}.`, 'protect-gates');
           }
           // Общая папка git лежит в основном checkout, но действует на все деревья: строка и дереву, откуда пришла
-          // правка (папка команды, папка сессии), — его обзор фильтрует журнал по своему имени (обзор 14.12.2026).
-          if (sharedGitPath(rel)) {
+          // правка (папка команды, папка сессии), — его обзор фильтрует журнал по своему имени (обзор 14.12.2026). У
+          // любой цели команды, а не только у первой: cp … ../TutorLess/scripts/hooks/gate; git config alias.st status.
+          if (sharedGitPath(rel) || writes.some((w) => sharedGitPath(w.rel))) {
             for (const dir of [cwd, projectDir]) {
               const from = dir ? locate(path.resolve(dir)) : null;
               if (!from || written.has(from.root)) continue;

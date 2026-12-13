@@ -118,9 +118,10 @@ const WRITE_API = new RegExp(
     String.raw`\bprint[^;\n]*>`, // awk: print > "file"
   ].join('|'),
 );
-// Запуск оболочки в perl и ruby без скобок вызова: обратные кавычки, qx{…}, %x(…), Open3, PTY.spawn (обзор 14.12.2026).
-// Только для их кода: в node обратные кавычки — шаблонные строки.
-const SCRIPT_RUN = /\x60|\bqx\s*[^\w\s]|%x[^\w\s]|\bOpen3\b|\bPTY\.spawn\b/;
+// Запись и запуск в perl и ruby без скобок вызова: обратные кавычки, qx{…}, %x(…), Open3, PTY.spawn и встроенные
+// вызовы без скобок — system "…", unlink '…', chmod 0600, '…' (обзор 14.12.2026). Только для их кода: в node обратные
+// кавычки — шаблонные строки. Не после точки и сигилов: $system, obj.exec — не вызов.
+const SCRIPT_WRITES = /\x60|\bqx\s*[^\w\s]|%x[^\w\s]|\bOpen3\b|\bPTY\.spawn\b|(?:^|[^.\w$@%&])(?:system|exec|unlink|rename|rmdir|chmod|chown|truncate|symlink|link|utime)\s+[^\s=,;)]/;
 
 // Команды, которые classify разбирает: после незнакомой опции обёртки ищем их дальше по словам.
 const KNOWN = new Set(['sed', 'gsed', 'yq', 'perl', 'ruby', 'tee', 'sponge', ...COPY, ...MOVE, ...DELETE, 'truncate', 'dd', 'sort', 'base64', 'tar', 'unzip', 'chmod', 'chown', 'chgrp', 'chflags', 'curl', 'wget', ...EDITORS, 'git', 'npm', 'pnpm', 'yarn', 'find', ...SHELLS, 'eval']);
@@ -1186,7 +1187,7 @@ function interpreterWrites(name, args, command, places, out, top) {
   // cat <<'EOF' | python3, echo '…' | node: код приходит из конвейера — смотрим весь текст команды (обзор 13.12.2026).
   if (!code.length && command.pipeFrom && !operands(args).some((w) => w.value !== '-')) code.push(top);
   const script = /^(?:perl|ruby)/.test(name);
-  if (!code.some((text) => WRITE_API.test(text) || (script && SCRIPT_RUN.test(text)))) return false;
+  if (!code.some((text) => WRITE_API.test(text) || (script && SCRIPT_WRITES.test(text)))) return false;
   const words = [name, ...args.map((w) => w.value), ...code].join('\n');
   for (const place of places) out.opaque.push({ text: words, dir: place.dir, code: true });
   return true;

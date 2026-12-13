@@ -577,6 +577,17 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     [`ruby -e "require 'open3'; Open3.capture2('rm -rf tools')"`, 'tools'],
     [`ruby -e "%x(rm -rf scripts)"`, 'scripts'],
     [`perl -e "CORE::system('rm -rf scripts')"`, 'scripts'],
+    // Третий круг 14.12.2026: права папки над гейтом, пробел перед скобкой, подстановка оболочки внутри строки кода,
+    // встроенные вызовы perl и ruby без скобок.
+    [`python3 -c "import os; os.chmod('scripts', 0o600)"`, 'scripts'],
+    [`python3 -c "from pathlib import Path; Path('server').chmod(0o600)"`, 'server'],
+    [`node -e "require('fs').chmodSync('scripts', 0o600)"`, 'scripts'],
+    [`node -e "const { rmSync } = require('fs'); rmSync ('scripts', {recursive:true})"`, 'scripts'],
+    ["ruby -e 'File.write(\"/tmp/out\", `rm -rf scripts`)'", 'scripts'],
+    [`ruby -e "File.chmod(0600, 'scripts')"`, 'scripts'],
+    [`ruby -e "system 'rm -rf scripts'"`, 'scripts'],
+    [`perl -e "chmod 0600, 'scripts'"`, 'scripts'],
+    [`perl -e "qx{rm -rf tools}"`, 'tools'],
   ])('находка 5, код второго уровня — как оболочка: %s', (command, shown) => {
     expect(hook(bash(command)).reason).toContain(shown);
   });
@@ -876,7 +887,7 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     expect(trees.sort()).toEqual(['TutorLess', 'TutorLess-fix-x']);
   });
 
-  // Обзор 14.12.2026: decideBash останавливается на первом пути кода — остальные деревья собирает otherGateRoots.
+  // Обзор 14.12.2026: decideBash останавливается на первом пути кода — остальные деревья собирает gateWrites.
   // Пути деревьев появляются в beforeAll — команду собираем в самом тесте.
   it.each([
     ['простой код', (a: string, b: string) => `python3 -c "open('${a}/scripts/hooks/gate', 'w').write('x'); open('${b}/scripts/hooks/gate', 'w').write('x')"`],
@@ -1001,6 +1012,8 @@ describe('protect-gates как процесс: настоящее рабочее
   it.each([
     ['git config alias.st status'],
     ['echo x > "$(git rev-parse --git-common-dir)/hooks/pre-push"'],
+    // Третий круг 14.12.2026: общая папка git — вторая цель команды, первая — гейт основного checkout.
+    ['cp /tmp/x ../TutorLess/scripts/hooks/gate; git config alias.st status'],
   ])('журнал: общая папка git из рабочего дерева — строка основному checkout и дереву: %s', (command) => {
     hook(bash(command));
     const entries = fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { tree: string; reason: string });
