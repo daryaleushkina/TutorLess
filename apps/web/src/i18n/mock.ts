@@ -23,6 +23,8 @@ export interface MockDict {
   replaceTitle: string; replaceText: string; replaceConfirm: string; replaceCancel: string;
   attemptScope: Record<'essay' | 'verbal' | 'quant', string>;
   estimate: string; noEstimate: string;
+  /** Пробник в «Прогрессе» и «Всей истории» (#65): карточка последней оценки и блок попыток. */
+  progressTitle: string; historyTitle: string;
   powerprep: string; loading: string; offlineText: string; failedTitle: string;
   likely: (n: number) => string;
   percentile: (low: number, high: number, windowStart: string, windowEnd: string) => string;
@@ -47,6 +49,7 @@ export const mockRu: MockDict = {
   replaceConfirm: 'Начать заново', replaceCancel: 'Отмена',
   attemptScope: { essay: 'эссе', verbal: 'Verbal', quant: 'Quant' },
   estimate: 'наша оценка', noEstimate: 'без оценки',
+  progressTitle: 'Пробный экзамен', historyTitle: 'Пробные экзамены',
   powerprep: 'Официальный пробник POWERPREP', loading: 'Загружаем пробники',
   offlineText: 'Пробники загрузятся, когда сеть вернётся.', failedTitle: 'Не получилось загрузить пробники',
   likely: (n) => `скорее всего ${n}`,
@@ -79,6 +82,7 @@ export const mockEn: MockDict = {
   replaceConfirm: 'Start again', replaceCancel: 'Cancel',
   attemptScope: { essay: 'essay', verbal: 'Verbal', quant: 'Quant' },
   estimate: 'our estimate', noEstimate: 'no estimate',
+  progressTitle: 'Practice test', historyTitle: 'Practice tests',
   powerprep: 'Official POWERPREP practice test', loading: 'Loading practice tests',
   offlineText: 'Practice tests will load once you’re back online.', failedTitle: 'Couldn’t load practice tests',
   likely: (n) => `most likely ${n}`,

@@ -2,7 +2,7 @@
 // оценкой — карточка с остатком лимита и «Мои эссе» (X8–X10). Без проверенных форм пробника — строка о том, что они
 // здесь будут (решение Даши 07.12.2026), а карточка эссе есть всегда: эссе от пробника не зависит. У TOEFL — прежняя
 // строка: эссе Issue — задание GRE.
-import { listMocks, type EssayQuota, type EssaySummary, type MockAttemptBrief, type MockForm, type MockScoreRange } from '@greprep/api-client';
+import { listMocks, type EssayQuota, type EssaySummary, type MockForm } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -21,6 +21,7 @@ import { useOnline } from '../../useOnline';
 import home from '../home/Home.module.css';
 import styles from '../screens.module.css';
 import { isOffline } from '../../offline';
+import { finishedAttempts, mockFormTitle, PastAttempt } from './PastAttempt';
 
 type Scope = 'full' | 'one';
 
@@ -41,16 +42,13 @@ export function ExamScreen() {
   // Незаконченная попытка — с сервера; без сети — с устройства, чтобы продолжить секцию и без него.
   const next = local?.attempt.parts.find((part) => !partClosed(local, part));
   const open = data ? data.openAttempt : local && next && { id: local.attempt.id, formId: local.attempt.formId, title: local.attempt.title, nextPart: next.part };
-  const formTitle = (formId: string, title: string) => {
-    const index = data?.forms.findIndex((form) => form.id === formId) ?? -1;
-    return index === -1 ? title : t.mock.formTitle(index + 1, title);
-  };
+  const formTitle = (formId: string, title: string) => mockFormTitle(data, formId, title, t);
   const start = (formId: string, scope: Scope) => {
     if (open) setReplacing({ formId, scope });
     else void navigate({ to: '/exam/start/$formId', params: { formId }, search: { scope } });
   };
   const primary = open ? -1 : Math.max(0, data?.forms.findIndex((form) => !data.attempts.some((a) => a.formId === form.id)) ?? 0);
-  const past = data?.attempts.filter((attempt) => attempt.finishedAt) ?? [];
+  const past = finishedAttempts(data);
   const mocks = data ? data.forms.length === 0 ? <p className={styles.lead}>{t.placeholder[exam === 'toefl' ? 'toefl' : 'exam']}</p>
     : data.forms.map((form, index) => <FormCard key={form.id} form={form} title={formTitle(form.id, form.title)} primary={index === primary} onStart={(scope) => start(form.id, scope)} />)
     : offline || catalog.isError ? <div className={home.state} role="status">
@@ -142,19 +140,6 @@ function FormCard({ form, title, primary, onStart }: { form: MockForm; title: st
       <button type="button" className={styles.mockSecondary} onClick={() => onStart('one')}>{t.mock.startOne}</button>
     </div>
   </article>;
-}
-
-const range = (score: MockScoreRange) => `${score.low}–${score.high}`;
-
-function PastAttempt({ attempt, title }: { attempt: MockAttemptBrief; title: string }) {
-  const { t, locale } = useI18n();
-  const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }).format(new Date(attempt.startedAt));
-  const scores = [attempt.verbal && `V ${range(attempt.verbal)}`, attempt.quant && `Q ${range(attempt.quant)}`].filter(Boolean).join(' · ');
-  return <Link to="/exam/mock/$attemptId/result" params={{ attemptId: attempt.id }} className={home.row}>
-    <span className={home.rowBody}><b>{title}</b><small>{[date, attempt.scope !== 'full' && t.mock.attemptScope[attempt.scope]].filter(Boolean).join(' · ')}</small></span>
-    <span className={`${home.stat} ${styles.examScore}`}>{scores ? <><b>{scores}</b><small>{t.mock.estimate}</small></> : <small>{t.mock.noEstimate}</small>}</span>
-    <ChevronRightIcon />
-  </Link>;
 }
 
 /** Новая попытка при незаконченной: у человека одна незаконченная попытка, сервер закончит прежнюю. */

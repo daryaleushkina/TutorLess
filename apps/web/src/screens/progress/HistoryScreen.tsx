@@ -1,7 +1,7 @@
 // «Вся история» (G7): все тренировки активного экзамена по дням, новые сверху, с фильтром по разделу. Старые
 // догружаются кнопкой «Показать ещё» по 20 (решение Даши 05.12.2026): лента без конца прятала бы конец списка, а
 // кнопка оставляет его видимым и управляемым. Строка ведёт туда же, куда на «Прогрессе» (G1).
-import { getTrainingHistory, type Section } from '@greprep/api-client';
+import { getTrainingHistory, listMocks, type Section } from '@greprep/api-client';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useId, useState } from 'react';
@@ -19,6 +19,8 @@ import { HistoryRow } from './HistoryRow';
 import { historyDays, historyFilters, historyRowMeta, sectionNameLang } from './progress';
 import { useToday } from './useToday';
 import { isOffline } from '../../offline';
+import { MOCKS_KEY } from '../../mock/hooks';
+import { finishedAttempts, mockFormTitle, PastAttempt } from '../exam/PastAttempt';
 
 /** Страница «Показать ещё» (решение Даши 05.12.2026). */
 export const HISTORY_PAGE = 20;
@@ -49,6 +51,11 @@ export function HistoryScreen() {
    
   });
   const offline = isOffline(online, history);
+  // Пробники (#65): законченные попытки — отдельным блоком над тренировками, только без фильтра раздела (попытка — не
+  // тренировка одного раздела). Из того же каталога, что вкладка «Экзамен»; список тренировок его не ждёт.
+  const gre = exam !== 'toefl';
+  const mocks = useQuery({ queryKey: [MOCKS_KEY, owner, exam], queryFn: ({ signal }) => listMocks({ exam }, { signal }), enabled: gre && !section });
+  const attempts = gre && !section ? finishedAttempts(mocks.data) : [];
   // Фильтр не появляется после списка: ждём каталог, пока он грузится с первой попытки. Отказал, повторяет из-за
   // сети или стоит на паузе — список его не ждёт (повторы занимают секунды).
   const ready = Boolean(history.data) && (!options.isPending || offline || options.failureCount > 0 || options.fetchStatus === 'paused');
@@ -72,6 +79,12 @@ export function HistoryScreen() {
     </div>}
     {/* Как на G1: без сети или после неудачного обновления загруженное остаётся, сверху — тихая строка. */}
     {ready && (offline || history.isRefetchError) && <p role="status" className={home.notice}>{offline ? <OfflineIcon /> : <AlertIcon />}{offline ? t.progress.staleOffline : t.progress.staleFailed}</p>}
+    {ready && attempts.length > 0 && <div className={styles.historyDay}>
+      <h2 id={`${heading}-mocks`}>{t.mock.historyTitle}</h2>
+      <ul className={styles.historyList} aria-labelledby={`${heading}-mocks`}>
+        {attempts.map((attempt) => <li key={attempt.id}><PastAttempt attempt={attempt} title={mockFormTitle(mocks.data, attempt.formId, attempt.title, t)} /></li>)}
+      </ul>
+    </div>}
     {ready ? items.length === 0 ? <p className={styles.lead}>{section ? <>{t.progress.historyEmptySection.before}<span lang={sectionNameLang(section)}>{t.sections[section]}</span>{t.progress.historyEmptySection.after}</>
       : t.progress.historyEmpty}</p> : <>
       {historyDays(items, today, locale, t).map((day) => <div key={day.key} className={styles.historyDay}>

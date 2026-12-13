@@ -1,6 +1,6 @@
 // «Прогресс» (G1 в стиле B): насколько человек готов (точность Verbal и Quant и её ход), где проседает (с
 // «Потренировать») и что занимается регулярно (календарь, короткая история). Примерного балла до пробников нет.
-import { getProgress, getProgressCalendar, getTrainingHistory, type Progress, type ProgressSection, type TrainingHistoryItem } from '@greprep/api-client';
+import { getProgress, getProgressCalendar, getTrainingHistory, listMocks, type MockAttemptBrief, type Progress, type ProgressSection, type TrainingHistoryItem } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useId } from 'react';
@@ -20,6 +20,8 @@ import { HistoryRow } from './HistoryRow';
 import { answeredSections, historyMeta, monthOf, sectionDelta, sectionNameLang } from './progress';
 import { useToday } from './useToday';
 import { isOffline } from '../../offline';
+import { MOCKS_KEY } from '../../mock/hooks';
+import { finishedAttempts, mockFormTitle, PastAttempt } from '../exam/PastAttempt';
 
 /** Короткая история G1; вся — экран G7 по ссылке «Вся история». */
 const HISTORY_LIMIT = 3;
@@ -40,6 +42,12 @@ export function ProgressScreen() {
     queryFn: ({ signal }) => getProgressCalendar({ exam, tz, month }, { signal }) });
   const history = useQuery({ queryKey: ['history', owner, exam, HISTORY_LIMIT],
     queryFn: ({ signal }) => getTrainingHistory({ exam, limit: HISTORY_LIMIT }, { signal }) });
+  // Пробник (#65): последняя законченная попытка с оценкой — из того же каталога, что вкладка «Экзамен» (общий кэш).
+  // Экран его не ждёт и без него не ломается: карточка появляется, когда каталог пришёл.
+  const gre = exam !== 'toefl';
+  const mocks = useQuery({ queryKey: [MOCKS_KEY, owner, exam], queryFn: ({ signal }) => listMocks({ exam }, { signal }), enabled: gre });
+  const lastMock = finishedAttempts(mocks.data).find((attempt) => attempt.verbal || attempt.quant);
+  const mockCard = gre && lastMock && <MockCard attempt={lastMock} title={mockFormTitle(mocks.data, lastMock.formId, lastMock.title, t)} />;
   const queries = [progress, calendar, history];
   const empty = progress.data !== undefined && answeredSections(progress.data.sections).length === 0;
   const offline = isOffline(online, ...queries);
@@ -49,9 +57,10 @@ export function ProgressScreen() {
   return <section className={`${styles.screen} ${styles.progress}`} aria-busy={!ready && !offline && !unavailable}>
     <h1 className={styles.title}>{t.tabs.progress}</h1>
     {ready && !empty && (offline || unavailable) && <p role="status" className={home.notice}>{offline ? <OfflineIcon /> : <AlertIcon />}{offline ? t.progress.staleOffline : t.progress.staleFailed}</p>}
-    {ready ? empty ? <ProgressEmpty /> : <div className={styles.progressGrid} data-two-columns>
+    {ready ? empty ? <><ProgressEmpty />{mockCard}</> : <div className={styles.progressGrid} data-two-columns>
       <div className={styles.progressColumn}><AccuracyCard progress={progress.data!} /></div>
       <div className={styles.progressColumn}>
+        {mockCard}
         {progress.data!.weakTopic && <WeakTopic topic={progress.data!.weakTopic} />}
         {/* Смена экзамена или месяца за полночь — календарь заново с текущего месяца, а не с пролистанного. */}
         <MonthCalendar key={`${exam}:${calendar.data!.month}`} owner={owner} exam={exam} tz={tz} today={today} current={calendar.data!} />
@@ -109,6 +118,16 @@ function WeakTopic({ topic }: { topic: NonNullable<Progress['weakTopic']> }) {
     {/* Тренировка по этой теме: конструктор выбирает её из topic (решение Даши 04.12.2026). */}
     <Link to="/training/new" search={{ section: topic.section, type: topic.questionType, topic: topic.topicId }} className={styles.progressAction}
       aria-describedby={heading}>{t.progress.practice}</Link>
+  </section>;
+}
+
+/** Пробный экзамен (#65, сводка Даше 07.12.2026): последний примерный балл с пометкой «наша оценка», строка ведёт к итогу X7. */
+function MockCard({ attempt, title }: { attempt: MockAttemptBrief; title: string }) {
+  const { t } = useI18n();
+  const heading = useId();
+  return <section className={`${styles.progressCard} ${styles.progressMock}`} aria-labelledby={heading}>
+    <h2 id={heading}>{t.mock.progressTitle}</h2>
+    <PastAttempt attempt={attempt} title={title} />
   </section>;
 }
 

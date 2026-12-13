@@ -361,3 +361,6 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .wordsListen:active, .wordsListenQuiet:active, .wordsSlow:active { transform: scale(var(--motion-press-scale)); }
 @media (hover: hover) and (pointer: fine) { .wordsSlow:hover, .wordsListenQuiet:hover { background: var(--color-surface-3); } }
 @media (prefers-reduced-motion: reduce) { .wordsListen, .wordsListenQuiet { transition: none; } .wordsListen:active, .wordsListenQuiet:active, .wordsSlow:active { transform: none; } }
+
+/* Пробник в «Прогрессе» (#65): карточка как соседние, внутри — та же строка попытки, что на вкладке «Экзамен». */
+.progressMock { gap: var(--space-8); }
