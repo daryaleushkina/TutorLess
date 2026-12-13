@@ -849,6 +849,22 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     expect(hook(bash('G=$(git rev-parse --git-dir); cd /tmp; echo x > "$G/hooks/pre-push"')).out).toBeNull();
   });
 
+  // Обзор 45bd8db9: флаги git как в команде; явный путь в коде — дерево этого пути; две цели — две строки.
+  it('журнал: --absolute-git-dir остаётся абсолютным после cd', () => {
+    expect(hook(bash('G=$(git rev-parse --absolute-git-dir); cd /tmp; echo x > "$G/config"')).reason).toContain('.git/config');
+    expect(hook(bash('G=$(git rev-parse --path-format=absolute --git-dir); cd /tmp; echo x > "$G/config"')).reason).toContain('.git/config');
+  });
+
+  it('журнал: явный путь в коде в соседнее дерево — строка с его именем', () => {
+    expect(hook(bash(`python3 -c "open('${sibling}/scripts/hooks/gate', 'w').write('x')"`)).out).toMatchObject({ tree: 'TutorLess-fix-x' });
+  });
+
+  it('журнал: одна команда пишет в гейт двух деревьев — строка каждому', () => {
+    hook(bash(`cp /tmp/x ${main}/scripts/hooks/gate; cp /tmp/x ${sibling}/scripts/hooks/gate`));
+    const trees = fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n').map((line) => (JSON.parse(line) as { tree: string }).tree);
+    expect(trees.sort()).toEqual(['TutorLess', 'TutorLess-fix-x']);
+  });
+
   it('журнал: относительный вывод git внутри слова — "./$(git rev-parse --git-dir)/hooks"', () => {
     expect(hook(bash('echo x > "./$(git rev-parse --git-dir)/hooks/pre-push"')).reason).toContain('.git/hooks/pre-push');
   });

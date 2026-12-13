@@ -728,7 +728,22 @@ function decideBash(command, deps) {
       // (обзоры 13.12.2026).
       for (const piece of [...pathTokens(text), ...joinedLiterals(text)]) {
         const named = byText(piece, 'код интерпретатора', CODE_PATH_MARKERS);
-        if (named) return named;
+        if (!named) continue;
+        // Явный путь — журналу дерево этого пути, а не папки сессии (обзор 13.12.2026).
+        const value = expandTilde(piece);
+        const candidates = /[$`]/.test(value) ? [] : [...(path.isAbsolute(value) ? [value] : []), ...(dir === null ? [] : [path.resolve(dir, value)])];
+        for (const candidate of candidates) {
+          try {
+            const where = deps.locate(candidate);
+            if (where?.rel) {
+              deps.found = where.root;
+              break;
+            }
+          } catch {
+            // путь не разобрать — дерево возьмёт main() по папке команды
+          }
+        }
+        return named;
       }
     }
     const op = code ? 'код интерпретатора' : 'запись неизвестно куда: xargs, конвейер в оболочку';
@@ -773,6 +788,31 @@ function decideBash(command, deps) {
  */
 export function decide(input, options = {}) {
   return decideEntry(input, options).reason;
+}
+
+/**
+ * Корни других checkout, в чей гейт пишет та же команда Bash по явным путям (cp a TutorLess-x/…; cp b TutorLess-y/…):
+ * журнал пишет строку и каждому из них (обзор 13.12.2026). Только известные пути: остальное уже в первой строке.
+ * @param {{ tool_name?: unknown, tool_input?: { command?: unknown } }} input @param {string} first
+ * @param {{ cwd: string | null, projectDir: string | null }} options
+ * @returns {string[]}
+ */
+export function otherGateRoots(input, first, options) {
+  if (input?.tool_name !== 'Bash' || typeof input.tool_input?.command !== 'string') return [];
+  const roots = new Set();
+  for (const target of shellWrites(input.tool_input.command, options.cwd).targets) {
+    if (target.role === 'read') continue;
+    for (const abs of expandTarget(target) ?? []) {
+      let where;
+      try {
+        where = locate(abs);
+      } catch {
+        continue;
+      }
+      if (where && where.root !== first && bashReason(where.rel)) roots.add(where.root);
+    }
+  }
+  return [...roots];
 }
 
 /**
@@ -825,7 +865,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         const own = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
         // Дерево изменённого файла; правка найдена по тексту — файл правки, папка команды, папка сессии, сам хук.
         const where = found ? { root: found } : [file, typeof input?.cwd === 'string' ? input.cwd : null, projectDir, own].map((dir) => (dir ? locate(path.resolve(dir)) : null)).find(Boolean);
-        if (where) writeJournal(where.root, input, reason, 'protect-gates');
+        if (where) {
+          writeJournal(where.root, input, reason, 'protect-gates');
+          // Одна команда правит гейт нескольких деревьев — строка каждому, чтобы обзор любого из них её увидел.
+          for (const other of otherGateRoots(input, where.root, { cwd: typeof input?.cwd === 'string' ? input.cwd : projectDir, projectDir })) {
+            writeJournal(other, input, `${reason} Та же команда пишет и в гейт ${path.basename(other)}.`, 'protect-gates');
+          }
+        }
         else process.stderr.write('protect-gates: checkout не найден — правка гейта не записана в журнал\n');
       } catch (error) {
         process.stderr.write(`protect-gates: журнал правок гейта не записан (${error instanceof Error ? error.message : String(error)})\n`);

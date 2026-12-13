@@ -192,7 +192,7 @@ const TEMP = path.join(os.tmpdir(), 'mktemp');
 // отметки обзора в "$(git rev-parse --git-common-dir)/agent-review/…" — это .git, а не гейт (ложные вопросы ночи
 // 11.12.2026), а в рабочем дереве --git-dir — это <основной>/.git/worktrees/<имя>, и "…/../../hooks" — хуки основного
 // checkout (обзор 11.12.2026, находка 2). --path-format и git -C <папка> — как в require-codex-review.sh.
-const GIT_LOCATION = /^\s*git\s+(?:-C\s+("[^"$`]*"|'[^']*'|[^\s"'$`;&|()]+)\s+)?rev-parse\s+(?:--path-format=(?:absolute|relative)\s+)?(--git-dir|--absolute-git-dir|--git-common-dir|--show-toplevel)\s*$/;
+const GIT_LOCATION = /^\s*git\s+(?:-C\s+("[^"$`]*"|'[^']*'|[^\s"'$`;&|()]+)\s+)?rev-parse\s+(?:(--path-format=(?:absolute|relative))\s+)?(--git-dir|--absolute-git-dir|--git-common-dir|--show-toplevel)\s*$/;
 // $(git rev-parse HEAD) — хеш, только если ревизия — HEAD, @, FETCH_HEAD… или сам хеш (с ^ и ~), либо есть --verify или
 // --short и ревизия — не опция. Иначе git печатает слово как есть: $(git rev-parse scripts/hooks/gate) — путь, а
 // $(git rev-parse --verify --git-common-dir) — папка git (находка 6 и обзор 13.12.2026).
@@ -206,14 +206,14 @@ const SHA = '0'.repeat(40);
 const gitLocations = new Map();
 
 /** Что печатает git rev-parse <флаг> в папке dir (как есть); '' — git отказал (не репозиторий); null — не запустился. */
-function gitLocation(dir, flag) {
-  const key = `${dir}\u0000${flag}`;
+function gitLocation(dir, ...flags) {
+  const key = `${dir}\u0000${flags.join(' ')}`;
   if (!gitLocations.has(key)) {
     const env = { ...process.env };
     delete env.GIT_DIR;
     delete env.GIT_WORK_TREE;
     delete env.GIT_COMMON_DIR;
-    const r = spawnSync('git', ['-C', dir, 'rev-parse', flag], { encoding: 'utf8', env, timeout: 3000 });
+    const r = spawnSync('git', ['-C', dir, 'rev-parse', ...flags], { encoding: 'utf8', env, timeout: 3000 });
     // Вывод как есть, как его получит оболочка: в основном checkout --git-dir — это «.git», и "./$(…)/hooks" — это
     // ./.git/hooks, а не ./<абсолютный путь> (обзор 13.12.2026). Относительный путь потом считается от папки команды.
     gitLocations.set(key, r.error || r.status === null ? null : r.status === 0 ? r.stdout.trim() : '');
@@ -234,7 +234,9 @@ function knownSubstitution(code, dir) {
   if (location) {
     if (gitEnvOverride || dir === null) return null;
     const at = location[1] ? path.resolve(dir, expandTilde(location[1].replace(/^(['"])(.*)\1$/, '$2'))) : dir;
-    const found = gitLocation(at, location[2] === '--absolute-git-dir' ? '--git-dir' : (location[2] ?? ''));
+    // Флаги как в команде: --absolute-git-dir и --path-format=absolute печатают абсолютный путь, --git-dir в корне — «.git»
+    // (обзор 13.12.2026: подмена --absolute-git-dir на --git-dir делала путь относительным).
+    const found = gitLocation(at, ...[location[2], location[3]].filter((flag) => typeof flag === 'string' && flag !== ''));
     return found === null ? null : [found, ''];
   }
   if (GIT_SHA.test(code) || (GIT_SHA_VERIFIED.test(code) && /\s--(?:verify|short)\b/.test(code))) return [SHA, ''];
