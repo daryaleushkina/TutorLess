@@ -448,16 +448,16 @@ struct SessionVerdict: View {
             }
             .frame(width: GPSpace.s32, height: GPSpace.s32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: GPSpace.s2) {
+                // Вердикт — текст-заголовок со своим идентификатором: диктор и сценарии находят его как строку.
                 Text(verbatim: title(kind, locale: locale)).gpText(\.h3)
                     .foregroundStyle(kind == .correct ? Color(.right) : kind == .wrong ? Color(.wrong) : Color(.text))
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("explanation.verdict")
                 if kind == .dontKnow {
                     Text(verbatim: String("Задание попадёт в «Повторить мои ошибки»", locale: locale)).gpText(\.meta)
                         .foregroundStyle(Color(.text3)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("explanation.verdict")
     }
 
     private func title(_ kind: Kind, locale: Locale) -> String {

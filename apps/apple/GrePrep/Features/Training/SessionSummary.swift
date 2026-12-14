@@ -160,7 +160,7 @@ struct SessionSummary: View {
                 }
                 .gpText(wide ? \.numLabelWide : \.numLabel).foregroundStyle(Color(.text2))
             }
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .combine)
             .accessibilityLabel(Text(verbatim: "\(result.correct) \(TrainingCopy.correctOf(result.total))"))
             FlowLayout(spacing: GPSpace.s8) {
                 ForEach(screen.training.session.items, id: \.position) { item in

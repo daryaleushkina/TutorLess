@@ -93,63 +93,6 @@ final class AppFlowTests: XCTestCase {
         try expectPixel(image, at: CGPoint(x: 4, y: image.size.height / 2), rgb: backgroundRGB("dark"))
     }
 
-    func testBuilderModeDoesNotOverlapStartWhileKeyboardIsOpen() {
-        let app = launch(reset: true)
-        signIn(app)
-        app.swipeUp()
-        app.buttons["home.configure"].tap()
-        let count = app.textFields["builder.count"]
-        XCTAssertTrue(count.waitForExistence(timeout: 10))
-        count.tap()
-        count.typeText(XCUIKeyboardKey.delete.rawValue + "3")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        let mode = app.segmentedControls["builder.mode"].buttons["Проверка"]
-        XCTAssertTrue(mode.exists)
-        let fits = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in
-                mode.frame.maxY <= app.buttons["builder.start"].frame.minY && mode.isHittable
-            }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [fits], timeout: 5), .completed)
-    }
-
-    /// Очищенное поле «Вопросов»: внутри — «10» серым (помещается в кружок, а прежняя подпись обрезалась), на кнопке —
-    /// чего не хватает, а не «Заданий пока нет» (#98).
-    func testBuilderEmptyCountShowsDefaultAndAsksForCount() throws {
-        let app = launch(reset: true)
-        signIn(app)
-        app.swipeUp()
-        app.buttons["home.configure"].tap()
-        let count = app.textFields["builder.count"]
-        XCTAssertTrue(count.waitForExistence(timeout: 10))
-        count.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        count.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue)
-        // Пустой UITextField сообщает nil либо пустую строку: «10» — свой слой поверх поля, а не его value.
-        let empty = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in (count.value as? String ?? "").isEmpty }, object: count)
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [empty], timeout: 5), .completed, "Очищенное поле: \(String(describing: count.value))")
-        expectValue(app.buttons["builder.start"], label: "Укажите число вопросов")
-        XCTAssertEqual(count.label, "Вопросов")
-        try capture("builder-empty")
-    }
-
-    func testTrainingStartsWhenCountKeyboardToolbarIsAbsent() {
-        let app = launch(reset: true)
-        startSession(
-            app,
-            beforeKeyboardDismissal: {
-                // Потеря фокуса убирает ту же панель, которой нет с аппаратной клавиатурой.
-                app.buttons["builder.topics"].tap()
-                XCTAssertTrue(app.buttons["builder.topics.done"].waitForExistence(timeout: 5))
-                app.buttons["builder.topics.done"].tap()
-                let absent = XCTNSPredicateExpectation(
-                    predicate: NSPredicate { _, _ in
-                        !app.buttons["builder.keyboardDone"].exists && !app.buttons["builder.topics.done"].exists
-                    }, object: nil)
-                XCTAssertEqual(XCTWaiter.wait(for: [absent], timeout: 5), .completed)
-            })
-    }
-
     private func backgroundRGB(_ theme: String) throws -> (Int, Int, Int) {
         // Проверяем пиксель приложения против источника цветов, без второй палитры в тестах.
         struct Asset: Decodable {
@@ -326,34 +269,25 @@ final class AppFlowTests: XCTestCase {
         let hiddenTabs = expectation(
             for: NSPredicate(format: "hittable == false"), evaluatedWith: app.tabBars.firstMatch)
         wait(for: [hiddenTabs], timeout: 5)
-        let count = app.textFields["builder.count"]
-        // Касание справа от числа ставит курсор в конец поля, как при обычном редактировании.
-        count.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        count.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "345")
-        let clipped = expectation(for: NSPredicate(format: "value == %@", "34"), evaluatedWith: count)
-        wait(for: [clipped], timeout: 5)
-        count.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        count.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "3")
-        let changed = expectation(for: NSPredicate(format: "value == %@", "3"), evaluatedWith: count)
-        wait(for: [changed], timeout: 5)
+        tapSegment(app.buttons["builder.count.5"])
         app.buttons["builder.topics"].tap()
         XCTAssertTrue(app.buttons["builder.topics.done"].waitForExistence(timeout: 5))
-        let topics = app.switches.matching(NSPredicate(format: "identifier BEGINSWITH %@", "builder.topic."))
+        let topics = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "builder.topic."))
         XCTAssertGreaterThan(topics.count, 1)
-        // В наборе для разработки здесь один средний вопрос; в остальных темах остаются ещё четыре.
-        app.switches["builder.topic.cause-effect"].tap()
-        app.segmentedControls["builder.difficulty"].buttons["Средняя"].tap()
+        // В наборе для разработки без «причины и следствия» средних заданий четыре: три контраста и одно сходство.
+        app.buttons["builder.topic.cause-effect"].tap()
+        tapSegment(app.buttons["builder.difficulty.Средняя"])
         app.buttons["builder.topics.done"].tap()
-        let retained = expectation(for: NSPredicate(format: "value == %@", "3"), evaluatedWith: count)
-        wait(for: [retained], timeout: 5)
-        XCTAssertTrue(app.buttons["builder.topics"].label.contains("Средняя"))
-        XCTAssertTrue(app.buttons["builder.topics"].label.contains("2 из 3"))
+        XCTAssertTrue(app.buttons["builder.count.5"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["builder.count.5"].isSelected, "число вопросов сохранилось после тем")
+        XCTAssertTrue(app.buttons["builder.topics"].label.contains("средняя"), app.buttons["builder.topics"].label)
+        XCTAssertTrue(app.buttons["builder.topics"].label.contains("2 из 3"), app.buttons["builder.topics"].label)
         app.buttons["builder.topics"].tap()
         XCTAssertTrue(app.buttons["builder.topics.done"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.switches["builder.topic.cause-effect"].value as? String, "0")
-        XCTAssertTrue(app.segmentedControls["builder.difficulty"].buttons["Средняя"].isSelected)
+        XCTAssertFalse(app.buttons["builder.topic.cause-effect"].isSelected)
+        XCTAssertTrue(app.buttons["builder.difficulty.Средняя"].isSelected)
         app.buttons["builder.topics.done"].tap()
-        XCTAssertTrue(app.buttons["builder.start"].label.contains("3 вопроса"))
+        XCTAssertTrue(app.buttons["builder.start"].label.contains("4 вопроса"), app.buttons["builder.start"].label)
         app.buttons["builder.start"].tap()
         XCTAssertTrue(app.otherElements["training.session"].waitForExistence(timeout: 10))
         app.terminate()
@@ -362,10 +296,11 @@ final class AppFlowTests: XCTestCase {
         let resume = again.buttons["home.continue"]
         XCTAssertTrue(resume.waitForExistence(timeout: 10), "тренировка должна пережить перезапуск без сети")
         XCTAssertTrue(
-            resume.label.replacingOccurrences(of: "\u{00A0}", with: " ").contains("Вопрос 1 из 3"), resume.label)
+            resume.label.replacingOccurrences(of: "\u{00A0}", with: " ").contains("Вопрос 1 из 4"), resume.label)
         resume.tap()
         XCTAssertTrue(again.otherElements["training.session"].waitForExistence(timeout: 5))
-        again.buttons["training.close"].tap()
+        // «Практика» закрывается ✕ шапки сразу, без подтверждения.
+        again.buttons["session.close"].tap()
         XCTAssertTrue(again.buttons["home.configure"].waitForExistence(timeout: 5))
     }
 
@@ -387,54 +322,37 @@ final class AppFlowTests: XCTestCase {
     /// quantTopics — раздел Quant (тип по умолчанию — сравнение величин) и только эти темы, по заданию на тему.
     private func startSession(
         _ app: XCUIApplication, check: Bool = false, threeBlanks: Bool = false, quantTopics: [String]? = nil,
-        verbalTopics: [String]? = nil, beforeKeyboardDismissal: () -> Void = {}
+        verbalTopics: [String]? = nil, difficulty: String? = nil
     ) {
         let topics = quantTopics ?? verbalTopics
         signIn(app)
         app.swipeUp()
         app.buttons["home.configure"].tap()
         XCTAssertTrue(app.buttons["builder.start"].waitForExistence(timeout: 10))
-        if quantTopics != nil {
-            let quant = app.segmentedControls["builder.section"].buttons["Quant"]
-            quant.tap()
-            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: quant)
-            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
-        }
-        let count = app.textFields["builder.count"]
-        count.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        let size = threeBlanks ? "1" : topics.map { String($0.count) } ?? "3"
-        count.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + size)
-        beforeKeyboardDismissal()
-        let done = app.buttons["builder.keyboardDone"]
-        if done.waitForExistence(timeout: 2), done.isHittable { done.tap() }
-        if check {
-            let mode = app.segmentedControls["builder.mode"].buttons["Проверка"]
-            XCTAssertTrue(mode.waitForExistence(timeout: 5))
-            mode.tap()
-            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: mode)
-            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
-        }
-        // Без экранной панели (аппаратная клавиатура) этот шаг также снимает фокус с количества.
+        if quantTopics != nil { tapSegment(app.buttons["builder.section.Quant"]) }
+        // Число вопросов — сегментами 5/10/15/20 (R1); размер сессии задают темы и сложность ниже, «Проверка» берёт
+        // длину секции, а сервер отдаёт не больше подходящих заданий.
+        tapSegment(app.buttons["builder.count.5"])
+        if check { tapSegment(app.buttons["builder.mode.Проверка"]) }
         app.buttons["builder.topics"].tap()
         XCTAssertTrue(app.buttons["builder.topics.done"].waitForExistence(timeout: 5))
-        if let topics {
-            // Сначала выбраны все темы раздела: лишние выключаются.
-            let prefix = "builder.topic."
-            let all = app.switches.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
-            for element in all.allElementsBoundByIndex where element.value as? String == "1" {
-                if !topics.contains(String(element.identifier.dropFirst(prefix.count))) { element.tap() }
-            }
-            // Иначе сессия молча взяла бы задание другой темы, и сценарий упал бы с непонятной причиной.
-            for element in all.allElementsBoundByIndex {
-                let wanted = topics.contains(String(element.identifier.dropFirst(prefix.count)))
-                XCTAssertEqual(element.value as? String, wanted ? "1" : "0", element.identifier)
-            }
-        } else {
-            // Контраст: в открытом наборе все ответы — A, у двух пропусков — A и D.
-            app.switches[threeBlanks ? "builder.topic.contrast-signals" : "builder.topic.similarity-signals"].tap()
-            app.switches["builder.topic.cause-effect"].tap()
+        let prefix = "builder.topic."
+        let all = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
+        // Контраст: в открытом наборе все ответы — A, средних заданий ровно три. Три пропуска — одно трудное задание
+        // сходства, у двух пропусков — A и D.
+        let wanted = topics ?? [threeBlanks ? "similarity-signals" : "contrast-signals"]
+        for element in all.allElementsBoundByIndex
+        where element.isSelected != wanted.contains(String(element.identifier.dropFirst(prefix.count))) {
+            element.tap()
         }
-        if threeBlanks { app.segmentedControls["builder.difficulty"].buttons["Трудная"].tap() }
+        // Иначе сессия молча взяла бы задание другой темы, и сценарий упал бы с непонятной причиной.
+        for element in all.allElementsBoundByIndex {
+            let expected = wanted.contains(String(element.identifier.dropFirst(prefix.count)))
+            XCTAssertEqual(element.isSelected, expected, element.identifier)
+        }
+        if let level = difficulty ?? (topics == nil ? (threeBlanks ? "Трудная" : "Средняя") : nil) {
+            tapSegment(app.buttons["builder.difficulty.\(level)"])
+        }
         app.buttons["builder.topics.done"].tap()
         let start = app.buttons["builder.start"]
         // На iOS 18 завершение события «Готово» не гарантирует, что шторка уже перестала перехватывать касание.
@@ -447,6 +365,14 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["session.progress"].waitForExistence(timeout: 10))
     }
 
+    /// Сегмент стиля B — кнопка с признаком «выбран»: нажали и дождались выбора.
+    private func tapSegment(_ segment: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(segment.waitForExistence(timeout: 5), segment.identifier, file: file, line: line)
+        segment.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: segment)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, file: file, line: line)
+    }
+
     /// Формулы Quant (#23) через интерфейс, на задании из набора для разработки: условие, величины и разбор приходят с
     /// сервера записью \( … \), а VoiceOver читает их словами — в разборе по-русски, с десятичной запятой «0{,}25».
     func testTrainingQuantFormulasAreSpokenInWords() throws {
@@ -456,7 +382,7 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(condition.waitForExistence(timeout: 10))
         XCTAssertEqual(condition.label, "0 is less than x is less than 1")
         // Подпись и значение величины VoiceOver читает одним элементом.
-        for quantity in ["Величина A, x squared", "Величина B, square root of x"] {
+        for quantity in ["Quantity A, x squared", "Quantity B, square root of x"] {
             let element = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", quantity))
             XCTAssertTrue(element.firstMatch.exists, quantity)
         }
@@ -485,7 +411,8 @@ final class AppFlowTests: XCTestCase {
     /// тем contrast-signals и geometry статья есть).
     func testTheoryFromExplanationAndSummaryToPractice() throws {
         let app = launch(reset: true)
-        startSession(app, verbalTopics: ["contrast-signals"])
+        // Лёгкое задание контраста в наборе одно — сессия из одного вопроса.
+        startSession(app, verbalTopics: ["contrast-signals"], difficulty: "Лёгкая")
         choose(app, correct: false)
         app.buttons["question.check"].tap()
         XCTAssertTrue(app.staticTexts["explanation.verdict"].waitForExistence(timeout: 5))
@@ -553,7 +480,7 @@ final class AppFlowTests: XCTestCase {
         start.tap()
         XCTAssertTrue(app.staticTexts["session.progress"].waitForExistence(timeout: 10))
         // Новая сессия — корень потока: страницы теории и прошлой сессии под ней нет.
-        XCTAssertTrue(app.buttons["training.close"].exists)
+        XCTAssertTrue(app.buttons["session.close"].exists)
         XCTAssertFalse(app.staticTexts["theory.title"].exists)
     }
 
@@ -751,20 +678,24 @@ final class AppFlowTests: XCTestCase {
         startSession(app, check: true)
         XCTAssertTrue(app.staticTexts["session.timer"].exists)
         app.buttons["question.flag"].tap()
-        app.buttons["question.skip"].tap()
+        // Без выбора главная кнопка «Проверки» — «Пропустить» (R14).
+        XCTAssertEqual(app.buttons["question.next"].label, "Пропустить")
+        app.buttons["question.next"].tap()
         choose(app, correct: true)
         app.buttons["question.next"].tap()
+        // Оставляем ошибку для проверки повтора: после трёх верных ответов повторять нечего.
+        choose(app, correct: false)
+        // На последнем вопросе — «К списку вопросов»: лист «Вопросы».
         app.buttons["question.next"].tap()
         XCTAssertTrue(app.buttons["overview.finish"].waitForExistence(timeout: 5))
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            XCTAssertTrue(app.buttons["question.flag"].exists)
-            // Оставляем ошибку для проверки повтора: после трёх верных ответов повторять нечего.
-            choose(app, correct: false)
-            XCTAssertTrue(app.buttons["option.C"].isSelected)
-        }
         try capture("overview")
         XCTAssertTrue(app.buttons["overview.question.0"].value as? String == "без ответа, отмечен")
         app.buttons["overview.question.0"].tap()
+        XCTAssertEqual(app.staticTexts["session.progress"].label, "Вопрос 1 из 3")
+        // «Назад» в «Проверке» — стрелка внизу: со второго вопроса на первый и обратно «Дальше».
+        app.buttons["question.next"].tap()
+        XCTAssertEqual(app.staticTexts["session.progress"].label, "Вопрос 2 из 3")
+        app.buttons["question.previous"].tap()
         XCTAssertEqual(app.staticTexts["session.progress"].label, "Вопрос 1 из 3")
         choose(app, correct: true)
         app.buttons["question.overview"].tap()
@@ -775,7 +706,7 @@ final class AppFlowTests: XCTestCase {
         app.buttons["summary.repeat"].tap()
         XCTAssertTrue(app.staticTexts["session.progress"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["session.timer"].exists)
-        app.buttons["training.close"].tap()
+        app.buttons["session.close"].tap()
         XCUIDevice.shared.orientation = .portrait
     }
 
@@ -790,7 +721,7 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["overview.status"].label, "Отвечено 0 из 1 · отмечено 0")
         XCTAssertEqual(app.buttons["overview.question.0"].value as? String, "без ответа")
         try capture("overview-partial")
-        if UIDevice.current.userInterfaceIdiom != .pad { app.buttons["overview.back"].tap() }
+        app.buttons["sheet.close"].tap()
         for id in ["D", "G"] {
             let option = app.buttons["option.\(id)"]
             if !option.isHittable { app.swipeUp() }
@@ -833,7 +764,7 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(online.staticTexts["session.progress"].waitForExistence(timeout: 5))
         XCTAssertFalse(online.descendants(matching: .any)["session.offline"].exists)
         online.buttons["question.overview"].tap()
-        online.buttons["overview.finish"].tap()
+        finishWithUnanswered(online)
         XCTAssertTrue(online.buttons["summary.repeat"].waitForExistence(timeout: 5))
     }
 
@@ -853,13 +784,13 @@ final class AppFlowTests: XCTestCase {
         choose(app, correct: false)
         app.buttons["question.next"].tap()
         app.buttons["question.next"].tap()
-        app.buttons["overview.finish"].tap()
+        finishWithUnanswered(app)
         XCTAssertTrue(app.buttons["summary.review"].waitForExistence(timeout: 5))
         try capture("summary")
         app.buttons["summary.review"].tap()
         XCTAssertTrue(app.buttons["review.item.0"].waitForExistence(timeout: 5))
         try capture("review")
-        app.segmentedControls["review.filter"].buttons["Ошибки · 2"].tap()
+        app.buttons["review.filter.mistakes"].tap()
         XCTAssertFalse(app.buttons["review.item.0"].exists)
         app.buttons["review.item.1"].tap()
         XCTAssertTrue(app.staticTexts["explanation.verdict"].waitForExistence(timeout: 5))
@@ -868,7 +799,8 @@ final class AppFlowTests: XCTestCase {
         app.buttons["explanation.whyNotToggle"].tap()
         XCTAssertTrue(app.staticTexts["explanation.whyNot"].firstMatch.waitForExistence(timeout: 5))
         try capture("review-question")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // Вопрос разбора — своя страница со шапкой R19: ✕ возвращает к списку.
+        app.buttons["session.close"].tap()
         XCTAssertTrue(app.buttons["review.item.1"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["summary.review"].waitForExistence(timeout: 5))
@@ -880,12 +812,14 @@ final class AppFlowTests: XCTestCase {
         app.swipeUp()
         app.buttons["home.configure"].tap()
         XCTAssertTrue(app.buttons["builder.start"].waitForExistence(timeout: 10))
-        // Для клавиш достаточно штатной проверки: этот путь не зависит от редактирования числа вопросов.
-        app.buttons["builder.preset.timed"].tap()
+        // Для клавиш достаточно штатной проверки: «Проверка» и «Все типы вперемешку».
+        tapSegment(app.buttons["builder.mode.Проверка"])
+        app.buttons["builder.type"].tap()
+        app.buttons["builder.type.mixed"].tap()
         app.buttons["builder.start"].tap()
         XCTAssertTrue(app.buttons["question.overview"].waitForExistence(timeout: 10))
         app.buttons["question.overview"].tap()
-        app.buttons["overview.finish"].tap()
+        finishWithUnanswered(app)
         XCTAssertTrue(app.buttons["summary.review"].waitForExistence(timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
         app.buttons["summary.review"].tap()
@@ -910,6 +844,15 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["summary.review"].waitForExistence(timeout: 5))
     }
 
+    /// «Завершить проверку» с вопросами без ответа: лист «Вопросы» спрашивает подтверждение (R14, как на вебе).
+    private func finishWithUnanswered(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["overview.finish"].waitForExistence(timeout: 5))
+        app.buttons["overview.finish"].tap()
+        let confirm = app.buttons["sheet.primary"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "нет подтверждения завершения без ответов")
+        confirm.tap()
+    }
+
     private func waitSelected(_ element: XCUIElement) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed)
@@ -919,7 +862,7 @@ final class AppFlowTests: XCTestCase {
         let app = launch(reset: true)
         startSession(app, check: true, threeBlanks: true)
         app.buttons["question.overview"].tap()
-        app.buttons["overview.finish"].tap()
+        finishWithUnanswered(app)
         XCTAssertTrue(app.buttons["summary.review"].waitForExistence(timeout: 5))
         app.buttons["summary.review"].tap()
         XCTAssertTrue(app.buttons["review.item.0"].waitForExistence(timeout: 5))
@@ -1009,7 +952,7 @@ final class AppFlowTests: XCTestCase {
         if let output {
             app.buttons["builder.start"].tap()
             XCTAssertTrue(app.otherElements["training.session"].waitForExistence(timeout: 10))
-            app.buttons["training.close"].tap()
+            app.buttons["session.close"].tap()
             app.swipeDown()
             XCTAssertTrue(app.buttons["home.continue"].waitForExistence(timeout: 5))
             for (orientation, name) in orientations {
@@ -1131,7 +1074,7 @@ final class AppFlowTests: XCTestCase {
         startSession(app)
         XCTAssertTrue(app.buttons["question.dontKnow"].waitForExistence(timeout: 5))
         app.buttons["question.dontKnow"].tap()
-        app.buttons["training.close"].tap()
+        app.buttons["session.close"].tap()
         let mistakes = app.buttons["home.mistakes"]
         XCTAssertTrue(mistakes.waitForExistence(timeout: 15))
         let week = app.descendants(matching: .any)["home.week"]
@@ -1150,7 +1093,7 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(app.otherElements["training.session"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.tabBars.firstMatch.exists == false || !app.tabBars.firstMatch.isHittable)
         try capture("mistakes-session")
-        app.buttons["training.close"].tap()
+        app.buttons["session.close"].tap()
         XCTAssertTrue(app.buttons["shell.profile"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["shell.profile"].firstMatch.tap()
         XCTAssertTrue(app.segmentedControls["settings.language"].waitForExistence(timeout: 5))
