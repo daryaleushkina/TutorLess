@@ -112,9 +112,9 @@ describe('настройки', () => {
   it('сайт: не ушло и перед выходом — окно с перечнем; «Отмена» оставляет всё и возвращает фокус на «Выйти» (решение Даши 11.12.2026)', async () => {
     const { screen, router, requests, signOut, dialog } = await stuck();
     await expect.element(dialog).toHaveAccessibleDescription('1 ответ и черновик эссе ещё не дошли до сервера. Сохраним на этом устройстве и отправим, когда вы снова войдёте. На чужом компьютере лучше удалить.');
-    // В окне есть «Выйти и удалить» — в фокусе самое безопасное, «Отмена» (WAI-ARIA APG, Alert Dialog): случайный Enter
-    // никуда не выводит. Отмена — последней (Apple HIG).
-    await expect.element(dialog.getByRole('button', { name: 'Отмена' })).toHaveFocus();
+    // Первым в фокусе — «Выйти и сохранить»: оно ничего не теряет, а «Выйти и удалить» стоит ниже (решение Даши 14.12.2026:
+    // на отмену фокус уходит, только если первое действие само стирает данные). Отмена — последней (Apple HIG).
+    await expect.element(dialog.getByRole('button', { name: 'Выйти и сохранить' })).toHaveFocus();
     await dialog.getByRole('button', { name: 'Отмена' }).click();
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument();
     await expect.element(signOut).toHaveFocus();

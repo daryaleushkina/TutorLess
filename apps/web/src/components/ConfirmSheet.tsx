@@ -1,7 +1,7 @@
 // Подтверждение действия, которого не отменить: начать пробник заново, выйти с неотправленным на устройстве, удалить
 // эссе. Нативный dialog держит фокус внутри и закрывает фон для клавиатуры и диктора; alertdialog — роль окна, которое
-// требует ответа (WAI-ARIA APG, «Alert and Message Dialogs»). Первым в фокусе — первое действие, а в окне с потерей данных
-// (destructive) — самое безопасное, отмена: случайный Enter не удалит (APG, «Alert Dialog»). Esc, щелчок мимо окна и
+// требует ответа (WAI-ARIA APG, «Alert and Message Dialogs»). Первым в фокусе — первое действие, а если оно само стирает
+// данные (destructive) — самое безопасное, отмена: случайный Enter не удалит (APG, «Alert Dialog»). Esc, щелчок мимо окна и
 // «Назад» Telegram — отмена. Два действия — в строку, больше — столбцом, отмена последней (Apple HIG, «Alerts»).
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -35,13 +35,15 @@ export function ConfirmSheet({ title, text, actions, onCancel, error }: Props): 
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const textId = useId();
-  // Отмена — последнее вторичное действие (Apple HIG): в окне с destructive фокус открывается на ней.
-  const safest = actions.some((action) => action.tone === 'destructive') ? actions.findLastIndex((action) => action.tone === 'secondary') : -1;
+  // Фокус не открывается на действии, которое стирает данные: если первое действие destructive, он переходит на отмену —
+  // последнее вторичное действие (Apple HIG). Иначе остаётся на первом, даже если destructive есть ниже: в окне «Выйти»
+  // первое «Выйти и сохранить» ничего не теряет (решение Даши 14.12.2026).
+  const safest = actions[0]?.tone === 'destructive' ? actions.findLastIndex((action) => action.tone === 'secondary') : -1;
   const initial = useRef<HTMLButtonElement>(null);
   useBackButton(shell === 'telegram' ? onCancel : null);
   // Закрыть — до того, как React уберёт окно из документа (layout, а не обычный эффект): тогда браузер сам вернёт фокус
   // туда, откуда окно открыли, а не в начало страницы (HTML, «dialog focusing steps»). showModal ставит фокус на первое
-  // действие; в окне с destructive он сразу переходит на отмену — возврат фокуса при закрытии от этого не меняется.
+  // действие; если оно destructive, фокус сразу переходит на отмену — возврат фокуса при закрытии от этого не меняется.
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
