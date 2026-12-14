@@ -294,13 +294,20 @@ func ClientIP(r *http.Request) string {
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+	// Тот же разбор адреса (netip), что у limitKey.
+	if addr, err := netip.ParseAddr(host); err == nil && addr.IsLoopback() {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			parts := strings.Split(xff, ",")
-			if last := strings.TrimSpace(parts[len(parts)-1]); net.ParseIP(last) != nil {
+			if last := strings.TrimSpace(parts[len(parts)-1]); validAddr(last) {
 				return last
 			}
 		}
 	}
 	return host
+}
+
+// validAddr — строка — адрес IPv4 или IPv6.
+func validAddr(s string) bool {
+	_, err := netip.ParseAddr(s)
+	return err == nil
 }
