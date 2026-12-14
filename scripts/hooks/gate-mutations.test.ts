@@ -254,11 +254,14 @@ function stubs() {
   const executable = (file: string, body: string) => fs.writeFileSync(path.join(dir, file), body, { mode: 0o755 });
   // Дата перехода считается по Москве: с TZ=Europe/Moscow — GP_TEST_TODAY, иначе — местная дата Мака (GP_TEST_TODAY_LOCAL).
   executable('bin/date', '#!/bin/sh\nif [ "$*" = "+%Y-%m-%d" ]; then if [ "${TZ:-}" = Europe/Moscow ]; then echo "$GP_TEST_TODAY"; else echo "${GP_TEST_TODAY_LOCAL:-$GP_TEST_TODAY}"; fi; else exec /bin/date "$@"; fi\n');
-  // go: только установка gremlins (ссылка на общую заглушку), остальное — ошибка теста.
+  // go: установка gremlins (ссылка на общую заглушку) и go run разбора пометок (gomarks.go — настоящим go), остальное —
+  // ошибка теста.
+  const realGo = spawnSync('sh', ['-c', 'command -v go'], { encoding: 'utf8' }).stdout.trim();
   executable('bin/go', `#!/bin/sh
 echo "go $*" >>"$GP_TEST_CALLS"
 case "$1 $2" in
   "install ${'github.com/go-gremlins/gremlins/cmd/gremlins@v0.8.0'}") mkdir -p "$GOBIN" && ln -f "$GP_TEST_STUBS/gremlins" "$GOBIN/gremlins" ;;
+  "run "*/gomarks.go) exec "${realGo}" "$@" ;;
   *) echo "неожиданный go $*" >&2; exit 2 ;;
 esac
 `);
@@ -342,6 +345,16 @@ const dryWith = (mutants: { id: string; line: number; column: number; type: stri
 const boundary = { id: 'internal/calc/calc.go:Min:CONDITIONALS_BOUNDARY#1', line: 4, column: 7, type: 'CONDITIONALS_BOUNDARY' };
 
 describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
+  it('запуск через путь со ссылкой — та же команда, а не молчаливый код 0', () => {
+    const { repo } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'README.md': 'другое\n' });
+    const link = path.join(path.dirname(repo), 'linked-gate-mutations.ts');
+    fs.symlinkSync(path.join(HOOKS, 'gate-mutations.ts'), link);
+    const outer = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GATE_|GITHUB_)/.test(name)));
+    const r = spawnSync(process.execPath, [link, 'touched'], { cwd: repo, encoding: 'utf8', timeout: PROCESS_TIMEOUT_MS, env: { ...outer, GATE_MUTATIONS_BASE: 'HEAD~1' } });
+    expect(r.status, r.stderr).toBe(3);
+    expect(r.stdout).toContain('в пуше нет правок кода Go и TypeScript');
+  });
+
   it('нет правок кода — пропуск, ни gremlins, ни Stryker не зовутся', () => {
     const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'README.md': 'другое\n', 'server/internal/calc/notes.txt': 'x\n' });
     const r = run();
@@ -439,6 +452,20 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     expect(good.status, good.stderr).toBe(0);
     expect(good.stderr).toContain('новые пометки-глушилки (1):');
     expect(good.stderr).not.toContain('красный');
+  });
+
+  // gremlins привязывает пометку в конце строки ещё и к самой внешней инструкции, которая на ней кончается: на «}()» это
+  // всё тело горутины. Такая пометка глушит больше своей строки — красный, как и другие формы шире строки.
+  it('пометка в конце «}()» глушит всю инструкцию выше — красный и в режиме предупреждения; на строке с оператором — нет', () => {
+    const wide = `\tgo func() {\n\t\t_ = a < b\n\t}() //nomutant:conditionals-boundary time\n`;
+    const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile(wide) });
+    const r = run();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('server/internal/calc/calc.go:6');
+    expect(r.stderr).toContain('пометка глушит всю инструкцию со строки 4 по эту');
+    const narrow = `\tgo func() {\n\t\t_ = a < b //nomutant:conditionals-boundary time\n\t}()\n`;
+    const ok = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile(narrow) }).run();
+    expect(ok.stderr).not.toContain('пометка глушит всю инструкцию');
   });
 
   it('выживший мутант: по 2026-12-24 — предупреждение и код 0, с 2026-12-25 — красный; GATE_MUTATIONS главнее даты', () => {

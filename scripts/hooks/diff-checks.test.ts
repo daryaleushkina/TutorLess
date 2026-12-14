@@ -131,6 +131,14 @@ describe('newClonesSince: новая копия — та, которой не б
     expect(newClonesSince(base, head, files)).toEqual(['a.test.ts:15-17 ↔ b.test.ts:1-5 (120 токенов, 3 строк)']);
   });
 
+  it('старая пара, выросшая за прежние границы в обоих файлах, — новая копия; сдвиг края на 2 строки — нет', () => {
+    const base = report(clone(['same.test.ts', 4, 9], ['other.test.ts', 4, 9], 'было'));
+    const grown = report(clone(['same.test.ts', 4, 40], ['other.test.ts', 4, 40], 'выросло'));
+    expect(newClonesSince(base, grown, files)).toEqual(['same.test.ts:4-40 ↔ other.test.ts:4-40 (120 токенов, 37 строк)']);
+    const jitter = report(clone(['same.test.ts', 3, 11], ['other.test.ts', 2, 9], 'край сдвинулся'));
+    expect(newClonesSince(base, jitter, files)).toEqual([]);
+  });
+
   it('третий экземпляр старого куска — новая копия, хотя текст тот же', () => {
     const base = report(clone(['b.test.ts', 1, 5], ['c.test.ts', 1, 5]));
     const head = report(clone(['b.test.ts', 1, 5], ['c.test.ts', 1, 5]), clone(['b.test.ts', 1, 5], ['d.test.ts', 7, 11]));

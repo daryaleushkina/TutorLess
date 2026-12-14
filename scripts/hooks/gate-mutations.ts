@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import strykerConfig from '../../stryker.config.mjs';
+import { isEntry } from './entry.ts';
 
 /** Первый день, когда выжившие мутанты останавливают пуш. До него — только предупреждение: решение Даши 10.12.2026
  *  «две недели только показываем, потом пуш останавливается». День — по Москве (вход gate-mutations передаёт дату с
@@ -195,6 +196,28 @@ export function findMarks(changes: Changes): Mark[] {
     }
   }
   return marks.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+/** Пометки Go, которые по разбору gremlins глушат больше своей строки: в конце «}()», «}, nil)» или многострочного
+ *  вызова пометка достаётся всей инструкции выше (gomarks.go рядом — тот же разбор, что у gremlins v0.8.0). Такие —
+ *  красные, как и другие формы, которые глушат больше нужного. Разбор не удался — тоже красный: не проверено. */
+export function checkGoMarkScopes(root: string, marks: Mark[], env: NodeJS.ProcessEnv): void {
+  const go = marks.filter((m) => isGoSource(m.file) && m.problem === undefined);
+  if (go.length === 0) return;
+  const r = run('go', ['run', path.join(path.dirname(fileURLToPath(import.meta.url)), 'gomarks.go'), ...go.map((m) => `${m.file}:${m.line}`)], { cwd: root, env });
+  if (r.status !== 0) {
+    for (const m of go) m.problem = `не проверить, что глушит пометка: go run gomarks.go — код ${r.status}${r.stderr.trim() ? `, ${oneLine(r.stderr.trim(), 200)}` : ''}`;
+    return;
+  }
+  const wide = new Map<string, number>();
+  for (const line of r.stdout.split('\n').filter(Boolean)) {
+    const m = /^(.*):(\d+):(\d+)$/.exec(line);
+    if (m) wide.set(`${m[1]}:${m[2]}`, Number(m[3]));
+  }
+  for (const m of go) {
+    const start = wide.get(`${m.file}:${m.line}`);
+    if (start !== undefined) m.problem = `пометка глушит всю инструкцию со строки ${start} по эту (так её привязывает gremlins) — ставь её на строку с оператором`;
+  }
 }
 
 // ─── Отбор: не больше одного на строку и LIMIT на пуш, детерминированно по хешу ───
@@ -949,6 +972,7 @@ export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   say(`база ${base.slice(0, 12)} (${why}), режим: ${modeText}${env.GATE_MUTATIONS ? ' (GATE_MUTATIONS)' : ''}`);
 
   const marks = findMarks(changes);
+  checkGoMarkScopes(root, marks, env);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tutorless-mutations-'));
   const ctx: Context = { root, base, changes, work, env };
   // По очереди, а не разом: под нагрузкой Stryker прогон тестов с базой ловит чужие сроки — ложное «убит».
@@ -1092,7 +1116,9 @@ async function main(argv: string[]): Promise<number> {
   throw new Error('gate-mutations.ts gate --today ГГГГ-ММ-ДД | plan … | summary …');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Запуск командой, а не загрузка тестом: пути — после разыменования ссылок (entry.ts). Простое сравнение путей через
+// ссылку давало «не точка входа», и гейт мутаций молча выходил с кодом 0.
+if (isEntry(import.meta.url)) {
   main(process.argv.slice(2)).then(
     (code) => (process.exitCode = code),
     (error: unknown) => {

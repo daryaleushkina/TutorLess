@@ -137,13 +137,19 @@ export function mapRange(files: DiffFiles, file: string, start: number, end: num
 }
 
 const overlaps = (a: JscpdFragment, b: JscpdFragment) => a.name === b.name && a.start <= b.end && b.start <= a.end;
+/** Сколько строк границы копии могут сдвинуться у jscpd без роста самой копии: правка соседней строки меняет токены у
+ *  края окна. Дальше — копия выросла, и прибавка — новое дублирование. */
+const CLONE_EDGE_LINES = 2;
+const within = (inner: JscpdFragment, outer: JscpdFragment) =>
+  inner.name === outer.name && inner.start >= outer.start - CLONE_EDGE_LINES && inner.end <= outer.end + CLONE_EDGE_LINES;
 const where = (f: JscpdFragment) => `${f.name}:${f.start}-${f.end}`;
 
 /**
  * Новые копии против базы, по строке на копию: «файл:строки ↔ файл:строки (N токенов)». Копия старая, если обе её
  * части стоят там же, где части копии на базе (пути и строки — через разницу git): правка внутри старой пары меняет
  * содержимое, но не делает её новой. Иначе — старая, если такой же текст был копией на базе и его там не меньше:
- * так узнаётся старая копия, переехавшая в другое место; третий экземпляр старого куска — новый. Пара базы оправдывает
+ * так узнаётся старая копия, переехавшая в другое место; третий экземпляр старого куска — новый. На месте — значит, внутри
+ * прежних границ (с допуском CLONE_EDGE_LINES): старая пара, выросшая за них, — новое дублирование. Пара базы оправдывает
  * одну пару HEAD: вставка нового экземпляра внутрь старой копии растягивает её место на всю правку, и с ним
  * пересекались бы обе пары. Пары сводятся по наибольшему числу общих строк.
  */
@@ -152,10 +158,10 @@ export function newClonesSince(base: JscpdReport, head: JscpdReport, diff: DiffF
     .map((clone) => [mapRange(diff, clone.firstFile.name, clone.firstFile.start, clone.firstFile.end), mapRange(diff, clone.secondFile.name, clone.secondFile.start, clone.secondFile.end)] as const)
     .filter((pair): pair is readonly [JscpdFragment, JscpdFragment] => pair[0] !== null && pair[1] !== null);
   const shared = (a: JscpdFragment, b: JscpdFragment) => (overlaps(a, b) ? Math.min(a.end, b.end) - Math.max(a.start, b.start) + 1 : 0);
-  // Общих строк у пары HEAD с местом пары базы; 0 — не на месте (одна из частей не пересекается).
+  // Общих строк у пары HEAD с местом пары базы; 0 — не на месте (одна из частей вышла за прежние границы).
   const fit = (clone: JscpdClone, [a, b]: readonly [JscpdFragment, JscpdFragment]) => {
-    const straight = overlaps(clone.firstFile, a) && overlaps(clone.secondFile, b) ? shared(clone.firstFile, a) + shared(clone.secondFile, b) : 0;
-    const crossed = overlaps(clone.firstFile, b) && overlaps(clone.secondFile, a) ? shared(clone.firstFile, b) + shared(clone.secondFile, a) : 0;
+    const straight = within(clone.firstFile, a) && within(clone.secondFile, b) ? shared(clone.firstFile, a) + shared(clone.secondFile, b) : 0;
+    const crossed = within(clone.firstFile, b) && within(clone.secondFile, a) ? shared(clone.firstFile, b) + shared(clone.secondFile, a) : 0;
     return Math.max(straight, crossed);
   };
   const candidates = head.duplicates
