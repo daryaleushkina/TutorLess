@@ -79,4 +79,5 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#103](https://github.com/daryaleushkina/TutorLess/issues/103) setup-bot.mjs ставит веб-хук на путь Worker из LifeCommit, которого нет в сервере
 - [#107](https://github.com/daryaleushkina/TutorLess/issues/107) Эссе: черновик, целиком дошедший до сервера, остаётся на устройстве после удаления с другого устройства
 - [#109](https://github.com/daryaleushkina/TutorLess/issues/109) Apple: ошибки старта на главной тренировки не объявляются диктору
-- [#110](https://github.com/daryaleushkina/TutorLess/issues/110) Веб: экран ошибки без данных («Вся история», «Прогресс») мигает и пересоздаёт «Попробовать снова» при фоновом перезапросе
+- [#111](https://github.com/daryaleushkina/TutorLess/issues/111) Выбор экзамена: при отказе каталога «Не получилось сохранить выбор» и «Загружаем тренировку» разом; кнопка повтора без стиля проекта
+- [#112](https://github.com/daryaleushkina/TutorLess/issues/112) Кнопка повтора в конструкторе тренировки — «Повторить», на остальных экранах отказа — «Попробовать снова»
