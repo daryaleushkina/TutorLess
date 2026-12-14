@@ -123,6 +123,14 @@ describe('newClonesSince: новая копия — та, которой не б
     expect(newClonesSince(base, head, files)).toEqual([]);
   });
 
+  // Вставка внутрь старой копии растягивает её место на всю правку (mapRange): с ним пересекаются и старая пара, и
+  // новый экземпляр. Одна пара базы оправдывает одну пару HEAD — ту, у которой с её местом больше общих строк.
+  it('новый экземпляр, вставленный внутрь старой копии, — новая копия, а старая пара — нет', () => {
+    const base = report(clone(['a.test.ts', 8, 14], ['b.test.ts', 1, 5], 'было'));
+    const head = report(clone(['a.test.ts', 15, 17], ['b.test.ts', 1, 5], 'вставка'), clone(['a.test.ts', 10, 14], ['b.test.ts', 1, 5], 'стало'));
+    expect(newClonesSince(base, head, files)).toEqual(['a.test.ts:15-17 ↔ b.test.ts:1-5 (120 токенов, 3 строк)']);
+  });
+
   it('третий экземпляр старого куска — новая копия, хотя текст тот же', () => {
     const base = report(clone(['b.test.ts', 1, 5], ['c.test.ts', 1, 5]));
     const head = report(clone(['b.test.ts', 1, 5], ['c.test.ts', 1, 5]), clone(['b.test.ts', 1, 5], ['d.test.ts', 7, 11]));

@@ -613,7 +613,12 @@ async function goPart(ctx: Context): Promise<PartResult | undefined> {
       // Ложное «убит» прячет дыру, поэтому всё, что не «выжил» и не «не собрался», перепроверяется одним воркером.
       const recheck = workers > 1 ? round.filter((m) => ['KILLED', 'TIMED OUT', 'ERRORED'].includes(status.get(m.id) ?? '')) : [];
       if (recheck.length > 0) {
-        for (const m of mutants(recheck, 1, GO_MUTANT_TIMEOUT, 'go-recheck.json') ?? []) {
+        // Вердикт здесь — только перепроверки: без отчёта или без мутанта в нём прежнее «убит» не остаётся, мутант — без
+        // вердикта, а сбой — ошибка части.
+        for (const m of recheck) status.set(m.id, 'MISSING');
+        const again = mutants(recheck, 1, GO_MUTANT_TIMEOUT, 'go-recheck.json');
+        if (!again) errors.push(`Go: перепроверка одним воркером не дала отчёта, журнал ${log}:\n${tail(log)}`);
+        for (const m of again ?? []) {
           if (m.status === 'LIVED') parallelOnly.add(m.id);
           status.set(m.id, m.status);
         }
@@ -622,7 +627,13 @@ async function goPart(ctx: Context): Promise<PartResult | undefined> {
     // TIMED OUT засчитывается как «убит» (мутант зациклил код), но под нагрузкой соседних частей «завис» бывает и просто
     // медленным прогоном: такие — ещё раз, по одному и с двойным сроком.
     const slow = lines.map(current).filter((m): m is GoMutant => m !== undefined && status.get(m.id) === 'TIMED OUT');
-    if (slow.length > 0) for (const m of mutants(slow, 1, GO_RECHECK_TIMEOUT, 'go-slow.json') ?? []) status.set(m.id, m.status);
+    if (slow.length > 0) {
+      // Так же: «завис» без подтверждения повтором — без вердикта, а не «убит».
+      for (const m of slow) status.set(m.id, 'MISSING');
+      const again = mutants(slow, 1, GO_RECHECK_TIMEOUT, 'go-slow.json');
+      if (!again) errors.push(`Go: перепроверка зависших мутантов не дала отчёта, журнал ${log}:\n${tail(log)}`);
+      for (const m of again ?? []) status.set(m.id, m.status);
+    }
     for (const m of lines.map(current)) {
       if (!m) continue;
       const verdict = status.get(m.id) ?? 'MISSING';
@@ -714,6 +725,36 @@ export function testImports(root: string, testFile: string): string[] {
   return [...found];
 }
 
+/** Изменённые строки TS, где у Stryker есть мутант, который пойдёт в прогон: однострочный (диапазон --mutate строит
+ *  выбранные строки), не исключённый настройкой и не выключенный пометкой. Предел LIMIT — по ним: комментарии, пустые
+ *  строки и типы мутантов не дают, и строка с оператором не должна уступать им место. Строки инструментатор считает
+ *  от нуля. Файл, который он не разобрал, — все изменённые строки, как раньше, и заметка: Stryker покажет ошибку сам. */
+export async function tsMutableLines(root: string, changes: Changes, files: string[], notes: string[]): Promise<Map<string, Set<number>>> {
+  const { Instrumenter } = await import('@stryker-mutator/instrumenter');
+  const quiet = () => {};
+  const logger = {
+    trace: quiet, debug: quiet, info: quiet, warn: quiet, error: quiet, fatal: quiet,
+    isTraceEnabled: () => false, isDebugEnabled: () => false, isInfoEnabled: () => false, isWarnEnabled: () => false, isErrorEnabled: () => false, isFatalEnabled: () => false,
+  };
+  const excludedMutations = (strykerConfig as { mutator?: { excludedMutations?: string[] } }).mutator?.excludedMutations ?? [];
+  const out = new Map<string, Set<number>>();
+  for (const file of files) {
+    const changed = changes.get(file);
+    if (!changed) continue;
+    try {
+      const content = fs.readFileSync(path.join(root, file), 'utf8');
+      const instrumenter = new Instrumenter(logger as unknown as ConstructorParameters<typeof Instrumenter>[0]);
+      const { mutants } = await instrumenter.instrument([{ name: file, content, mutate: true }], { plugins: null, excludedMutations, ignorers: [] });
+      const lines = new Set(mutants.filter((m) => m.status !== 'Ignored' && m.location.start.line === m.location.end.line).map((m) => m.location.start.line + 1).filter((n) => changed.has(n)));
+      if (lines.size > 0) out.set(file, lines);
+    } catch (error) {
+      notes.push(`TS: ${file} — мутанты не перечислились (${error instanceof Error ? error.message : String(error)}): в выбор идут все изменённые строки`);
+      out.set(file, new Set(changed.keys()));
+    }
+  }
+  return out;
+}
+
 function ranges(lines: Iterable<number>): [number, number][] {
   const sorted = [...lines].sort((a, b) => a - b);
   const out: [number, number][] = [];
@@ -734,10 +775,19 @@ async function tsPart(ctx: Context): Promise<PartResult | undefined> {
   const errors: string[] = [];
   const result: PartResult = { survivors: [], duplicates: [], checked: 0, unjudged: 0, errors, notes: [], took: '' };
 
-  // Что мутировать — с пределом до прогона, а не только на показ: изменённые строки — не больше LIMIT (по хешу, как в
-  // Go), файлы из импортов изменённых тестов (их мутанты нужны проверке на дубль) — не больше TS_IMPORT_FILES.
+  // В Actions гейт идёт раньше части веба, которая ставит зависимости: Stryker ставим сами. На Маке — уже стоит.
+  const installed = path.join(ctx.root, 'node_modules/@stryker-mutator/core/package.json');
+  const version = fs.existsSync(installed) ? (JSON.parse(fs.readFileSync(installed, 'utf8')) as { version?: string }).version : undefined;
+  if (version !== STRYKER_VERSION && run('pnpm', ['install', '--frozen-lockfile', '--silent'], { cwd: ctx.root, env: ctx.env, log }).status !== 0) {
+    errors.push(`TS: зависимости не поставились, журнал ${log}:\n${tail(log)}`);
+    return { ...result, took: elapsed(started) };
+  }
+
+  // Что мутировать — с пределом до прогона, а не только на показ: изменённые строки с мутантами — не больше LIMIT (по
+  // хешу, как в Go), файлы из импортов изменённых тестов (их мутанты нужны проверке на дубль) — не больше TS_IMPORT_FILES.
   const targets = new Map<string, Set<number> | 'all'>();
-  for (const [line] of pickLines(sources.flatMap((file) => [...(ctx.changes.get(file)?.keys() ?? [])].map((n) => ({ file, line: n, key: `${file}:${n}` }))))) {
+  const mutable = await tsMutableLines(ctx.root, ctx.changes, sources, result.notes);
+  for (const [line] of pickLines([...mutable].flatMap(([file, lines]) => [...lines].map((n) => ({ file, line: n, key: `${file}:${n}` }))))) {
     if (line) targets.set(line.file, (targets.get(line.file) as Set<number> | undefined ?? new Set<number>()).add(line.line));
   }
   const imported = [...new Set(tests.flatMap((test) => testImports(ctx.root, test)))];
@@ -755,13 +805,6 @@ async function tsPart(ctx: Context): Promise<PartResult | undefined> {
     return [[file, new Map([...changed].filter(([n]) => lines === 'all' || lines.has(n)))] as const];
   }));
 
-  // В Actions гейт идёт раньше части веба, которая ставит зависимости: Stryker ставим сами. На Маке — уже стоит.
-  const installed = path.join(ctx.root, 'node_modules/@stryker-mutator/core/package.json');
-  const version = fs.existsSync(installed) ? (JSON.parse(fs.readFileSync(installed, 'utf8')) as { version?: string }).version : undefined;
-  if (version !== STRYKER_VERSION && run('pnpm', ['install', '--frozen-lockfile', '--silent'], { cwd: ctx.root, env: ctx.env, log }).status !== 0) {
-    errors.push(`TS: зависимости не поставились, журнал ${log}:\n${tail(log)}`);
-    return { ...result, took: elapsed(started) };
-  }
   const report = path.join(ctx.work, 'stryker.json');
   // Без --incremental: вердикты прошлого пуша Stryker берёт, пока не менялись сам файл и его тесты, а правку помощника
   // тестов, конфига, зависимости или модуля, который файл импортирует, он не видит — вердикт устаревает молча.

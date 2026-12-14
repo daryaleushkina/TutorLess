@@ -24,6 +24,7 @@
     "@axe-core/playwright": "^4.13.0",
     "@playwright/test": "1.63.0",
     "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/instrumenter": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "^24.19.1",
     "@vitejs/plugin-react": "^6.1.1",

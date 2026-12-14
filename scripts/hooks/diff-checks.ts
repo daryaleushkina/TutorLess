@@ -143,19 +143,37 @@ const where = (f: JscpdFragment) => `${f.name}:${f.start}-${f.end}`;
  * Новые копии против базы, по строке на копию: «файл:строки ↔ файл:строки (N токенов)». Копия старая, если обе её
  * части стоят там же, где части копии на базе (пути и строки — через разницу git): правка внутри старой пары меняет
  * содержимое, но не делает её новой. Иначе — старая, если такой же текст был копией на базе и его там не меньше:
- * так узнаётся старая копия, переехавшая в другое место; третий экземпляр старого куска — новый.
+ * так узнаётся старая копия, переехавшая в другое место; третий экземпляр старого куска — новый. Пара базы оправдывает
+ * одну пару HEAD: вставка нового экземпляра внутрь старой копии растягивает её место на всю правку, и с ним
+ * пересекались бы обе пары. Пары сводятся по наибольшему числу общих строк.
  */
 export function newClonesSince(base: JscpdReport, head: JscpdReport, diff: DiffFiles): string[] {
   const moved = base.duplicates
     .map((clone) => [mapRange(diff, clone.firstFile.name, clone.firstFile.start, clone.firstFile.end), mapRange(diff, clone.secondFile.name, clone.secondFile.start, clone.secondFile.end)] as const)
     .filter((pair): pair is readonly [JscpdFragment, JscpdFragment] => pair[0] !== null && pair[1] !== null);
-  const inPlace = (clone: JscpdClone) =>
-    moved.some(([a, b]) => (overlaps(clone.firstFile, a) && overlaps(clone.secondFile, b)) || (overlaps(clone.firstFile, b) && overlaps(clone.secondFile, a)));
+  const shared = (a: JscpdFragment, b: JscpdFragment) => (overlaps(a, b) ? Math.min(a.end, b.end) - Math.max(a.start, b.start) + 1 : 0);
+  // Общих строк у пары HEAD с местом пары базы; 0 — не на месте (одна из частей не пересекается).
+  const fit = (clone: JscpdClone, [a, b]: readonly [JscpdFragment, JscpdFragment]) => {
+    const straight = overlaps(clone.firstFile, a) && overlaps(clone.secondFile, b) ? shared(clone.firstFile, a) + shared(clone.secondFile, b) : 0;
+    const crossed = overlaps(clone.firstFile, b) && overlaps(clone.secondFile, a) ? shared(clone.firstFile, b) + shared(clone.secondFile, a) : 0;
+    return Math.max(straight, crossed);
+  };
+  const candidates = head.duplicates
+    .flatMap((clone, h) => moved.map((pair, b) => ({ h, b, score: fit(clone, pair) })))
+    .filter((c) => c.score > 0)
+    .sort((x, y) => y.score - x.score || x.h - y.h || x.b - y.b);
+  const inPlace = new Set<number>();
+  const used = new Set<number>();
+  for (const c of candidates) {
+    if (inPlace.has(c.h) || used.has(c.b)) continue;
+    inPlace.add(c.h);
+    used.add(c.b);
+  }
   const budget = new Map<string, number>();
   for (const clone of base.duplicates) if (clone.fragment !== undefined) budget.set(clone.fragment, (budget.get(clone.fragment) ?? 0) + 1);
   const pending: JscpdClone[] = [];
-  for (const clone of head.duplicates) {
-    if (!inPlace(clone)) pending.push(clone);
+  for (const [h, clone] of head.duplicates.entries()) {
+    if (!inPlace.has(h)) pending.push(clone);
     else if (clone.fragment !== undefined) budget.set(clone.fragment, (budget.get(clone.fragment) ?? 0) - 1);
   }
   const fresh: JscpdClone[] = [];

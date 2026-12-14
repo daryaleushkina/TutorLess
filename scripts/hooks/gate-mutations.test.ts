@@ -267,6 +267,7 @@ if (args.includes('--mutant')) {
   // Вердикты — по числу воркеров, а со сроком «воркеры:срок» — для прогона с этим сроком; MISSING — мутанта нет в отчёте.
   const all = JSON.parse(process.env.GP_TEST_VERDICTS);
   const verdicts = all[value('--workers') + ':' + value('--timeout-min')] ?? all[value('--workers')] ?? {};
+  if (verdicts === 'none') process.exit(1);
   report = { files: dry.files.map((f) => ({ ...f, mutations: f.mutations.filter((m) => ids.includes(m.id)).map((m) => ({ ...m, status: verdicts[m.id] ?? verdicts['*'] })).filter((m) => m.status !== 'MISSING') })) };
 }
 fs.writeFileSync(value('--output'), JSON.stringify(report));
@@ -516,6 +517,28 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     expect(warn.stderr).toContain('без вердикта — 2 из 3');
   });
 
+  // «Убит» при нескольких воркерах бывает ложным, поэтому вердикт — только перепроверки одним воркером: она не дала
+  // отчёта или потеряла мутанта — без вердикта, а не прежнее «убит».
+  it('перепроверка одним воркером не подтвердила «убит» — мутант без вердикта; не дала отчёта — ещё и ошибка части', () => {
+    const body = Array.from({ length: 2 }, (_, i) => `\tif a < b+${i} {\n\t\treturn a\n\t}\n`).join('');
+    const mutants = Array.from({ length: 2 }, (_, i) => ({ id: `internal/calc/calc.go:Min:CONDITIONALS_BOUNDARY#${i + 1}`, line: 4 + 3 * i, column: 7, type: 'CONDITIONALS_BOUNDARY' }));
+    const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile(body) });
+    const lost = run({ GP_TEST_DRY: dryWith(mutants), GP_TEST_VERDICTS: JSON.stringify({ 2: { '*': 'KILLED' }, 1: { '*': 'MISSING' } }), GATE_MUTATIONS_GO_WORKERS: '2', GATE_MUTATIONS: 'block' });
+    expect(lost.status, lost.stderr).toBe(1);
+    expect(lost.stderr).toContain('без вердикта — 2 из 2');
+    const none = run({ GP_TEST_DRY: dryWith(mutants), GP_TEST_VERDICTS: JSON.stringify({ 2: { '*': 'KILLED' }, 1: 'none' }), GATE_MUTATIONS_GO_WORKERS: '2', GATE_MUTATIONS: 'block' });
+    expect(none.status, none.stderr).toBe(1);
+    expect(none.stderr).toContain('Go: перепроверка одним воркером не дала отчёта');
+  });
+
+  it('зависший мутант, чья перепроверка не дала отчёта, — без вердикта и ошибка, а не «убит»', () => {
+    const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
+    const r = run({ GP_TEST_DRY: dryWith([boundary]), GP_TEST_VERDICTS: JSON.stringify({ 1: { '*': 'TIMED OUT' }, '1:4m': 'none' }), GATE_MUTATIONS: 'block' });
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toContain('Go: перепроверка зависших мутантов не дала отчёта');
+    expect(r.stderr).toContain('без вердикта — 1 из 1');
+  });
+
   it('TIMED OUT перепроверяется в одиночку с двойным сроком: под нагрузкой «завис» бывает просто медленным прогоном', () => {
     const { run } = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
     const r = run({ GP_TEST_DRY: dryWith([boundary]), GP_TEST_VERDICTS: JSON.stringify({ 1: { '*': 'TIMED OUT' }, '1:4m': { '*': 'LIVED' } }) });
@@ -523,6 +546,24 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     expect(runs).toHaveLength(2);
     expect(runs[1]).toContain('--timeout-min 4m');
     expect(r.stderr).toContain('server/internal/calc/calc.go:4  `<` → `<=`  (conditionals-boundary)');
+  });
+
+  // Предел 20 строк — по строкам, где у Stryker есть мутант: комментарии, пустые строки и типы мутантов не дают. Имя
+  // файла подобрано так, что прежний отбор по всем изменённым строкам строку 40 с оператором не брал.
+  it('TS: предел 20 строк — по строкам с мутантами, комментарии и типы места у оператора не отнимают', () => {
+    const lines = Array.from({ length: 50 }, (_, i) => (i % 2 === 0 ? `// заметка ${i + 1}` : `export type T${i + 1} = { a: number };`));
+    lines[39] = 'export const big = (a: number) => a > 1;';
+    const { run } = fixture({ 'apps/web/src/calc/remarks.ts': 'export {};\n' }, { 'apps/web/src/calc/remarks.ts': `${lines.join('\n')}\n` });
+    const r = run();
+    expect(r.status, r.stderr).toBe(0);
+    expect(/--mutate (\S+)/.exec(r.calls)?.[1]).toBe('apps/web/src/calc/remarks.ts:40-40');
+  });
+
+  it('TS: файл, который Stryker не разобрал, — в выбор идут все изменённые строки, с заметкой', () => {
+    const { run } = fixture({ 'apps/web/src/calc/broken.ts': 'export {};\n' }, { 'apps/web/src/calc/broken.ts': 'export const x = (a: number => a > 1;\n' });
+    const r = run();
+    expect(r.stderr).toContain('TS: apps/web/src/calc/broken.ts — мутанты не перечислились');
+    expect(/--mutate (\S+)/.exec(r.calls)?.[1]).toBe('apps/web/src/calc/broken.ts:1-1');
   });
 
   it('TS: в прогон Stryker идут не больше 20 изменённых строк и не больше 3 файлов из импортов изменённых тестов', () => {
