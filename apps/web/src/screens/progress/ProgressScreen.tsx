@@ -20,7 +20,7 @@ import { HistoryRow } from './HistoryRow';
 import { answeredSections, historyMeta, monthOf, sectionDelta, sectionNameLang } from './progress';
 import { useToday } from './useToday';
 import { isOffline } from '../../offline';
-import { isRetrying, useHeldError } from '../../heldError';
+import { isRetryingAll, useHeldError } from '../../heldError';
 import { RetryButton } from '../../components/RetryButton';
 import { MOCKS_KEY } from '../../mock/hooks';
 import { finishedAttempts, mockFormTitle, PastAttempt } from '../exam/PastAttempt';
@@ -73,7 +73,7 @@ export function ProgressScreen() {
       <span className={home.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span>
       <h2>{offline ? t.home.offlineTitle : t.progress.failedTitle}</h2>
       <p>{offline ? t.progress.offlineText : t.home.failedText}</p>
-      <RetryButton className={home.retry} retrying={queries.some(isRetrying)} onRetry={retry} />
+      <RetryButton className={home.retry} retrying={isRetryingAll(queries)} onRetry={retry} />
     </div> : <ProgressSkeleton />}
   </section>;
 }

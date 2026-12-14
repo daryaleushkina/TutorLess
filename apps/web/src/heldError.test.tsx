@@ -3,7 +3,7 @@ import { keepPreviousData, onlineManager, QueryClient, QueryClientProvider, useQ
 import { afterEach, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
-import { isRetrying, useHeldError } from './heldError';
+import { isRetrying, isRetryingAll, useHeldError } from './heldError';
 import { isOffline } from './offline';
 
 // #110: отказ без данных — до ответа перезапроса. Экраны поверх этого проверяют свои тесты (история, главная); здесь —
@@ -96,4 +96,29 @@ test('автоматический повтор после сетевого сб
   // Первая попытка не дошла, вторая ждёт своей задержки: «Нет сети» уже видно, а запрос ещё в работе.
   await expect.element(page.getByText('pending - retrying offline fetching')).toBeVisible();
   client.clear();
+});
+
+test('без данных ждал сети на паузе — сеть вернулась: «Нет сети» и «идёт снова» до ответа, не pending', async () => {
+  onlineManager.setOnline(false);
+  const next = deferred();
+  await mount(() => next.promise);
+  await expect.element(page.getByText('pending - idle offline paused')).toBeVisible();
+  onlineManager.setOnline(true);
+  await expect.element(page.getByText('error request resumed after waiting for the network retrying offline fetching')).toBeVisible();
+  next.resolve('ok');
+  await expect.element(page.getByText('success - idle online idle')).toBeVisible();
+});
+
+test('одна кнопка на несколько запросов занята, только пока идут все, кого она повторила бы', () => {
+  const failed = { isError: true, failureReason: null, fetchStatus: 'idle' as const, data: undefined };
+  const retrying = { isError: true, failureReason: null, fetchStatus: 'fetching' as const, data: undefined };
+  const autoRetry = { isError: false, failureReason: new Error('network'), fetchStatus: 'fetching' as const, data: undefined };
+  const loaded = { isError: false, failureReason: null, fetchStatus: 'idle' as const, data: 'ok' };
+  const firstLoad = { isError: false, failureReason: null, fetchStatus: 'fetching' as const, data: undefined };
+  expect(isRetryingAll([failed, autoRetry])).toBe(false);
+  expect(isRetryingAll([retrying, autoRetry, loaded])).toBe(true);
+  expect(isRetryingAll([retrying, firstLoad])).toBe(true);
+  expect(isRetryingAll([firstLoad, loaded])).toBe(false);
+  expect(isRetryingAll([loaded])).toBe(false);
+  expect(isRetrying(autoRetry)).toBe(true);
 });

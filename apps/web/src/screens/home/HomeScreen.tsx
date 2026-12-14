@@ -14,7 +14,7 @@ import { accuracyPercent, homeActive, homeStart, SECTION_DESCRIPTIONS } from './
 import styles from './Home.module.css';
 import { useStillHere } from '../../useStillHere';
 import { isOffline } from '../../offline';
-import { isRetrying, useHeldError } from '../../heldError';
+import { isRetryingAll, useHeldError } from '../../heldError';
 import { RetryButton } from '../../components/RetryButton';
 import { takeEarlyHome, takeEarlyOptions, timeZone } from './earlyHome';
 
@@ -104,7 +104,7 @@ export function HomeScreen() {
         {stats.weakSpot && <li><Link className={styles.row} to="/training/new" search={{ section: stats.weakSpot.section, type: stats.weakSpot.questionType }}><span className={styles.rowIcon}><TargetIcon /></span><span className={styles.rowBody}><b>{t.home.weakSpot}: {TYPE_LABELS[stats.weakSpot.questionType]}</b><small>{t.sections[stats.weakSpot.section]} · {Math.round(stats.weakSpot.accuracy)} % {t.home.correct}</small></span><ChevronRightIcon /></Link></li>}
       </ul>}
       {stats.week.answers > 0 && <section className={styles.week}><p>{t.home.week}</p><b>{t.home.days(stats.week.days)} · {t.home.duration(stats.week.minutes)}</b><small>{t.home.answers(stats.week.answers)}</small></section>}
-    </aside>}</div> : offline || unavailable ? <div className={styles.state} role="status"><span className={styles.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span><h2>{offline ? t.home.offlineTitle : t.home.failedTitle}</h2><p>{offline ? t.home.offlineText : t.home.failedText}</p><RetryButton className={styles.retry} retrying={[options, home, exams].some(isRetrying)} onRetry={() => { void options.refetch(); void home.refetch(); void exams.refetch(); }} /></div> : <HomeSkeleton sections={exams.data?.exams.find((entry) => entry.id === exam)?.sections.length ?? (exam === 'toefl' ? 4 : 3)} />}
+    </aside>}</div> : offline || unavailable ? <div className={styles.state} role="status"><span className={styles.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span><h2>{offline ? t.home.offlineTitle : t.home.failedTitle}</h2><p>{offline ? t.home.offlineText : t.home.failedText}</p><RetryButton className={styles.retry} retrying={isRetryingAll([options, home, exams])} onRetry={() => { void options.refetch(); void home.refetch(); void exams.refetch(); }} /></div> : <HomeSkeleton sections={exams.data?.exams.find((entry) => entry.id === exam)?.sections.length ?? (exam === 'toefl' ? 4 : 3)} />}
   </section>;
 }
 
