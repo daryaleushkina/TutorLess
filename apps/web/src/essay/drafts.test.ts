@@ -122,6 +122,26 @@ describe('черновики эссе на устройстве', () => {
     expect(second.get('u1', 'e1')).toMatchObject({ body: 'Typed in both tabs. More.', sent: false });
     expect(second.acceptedRevision('u1', 'e1')).toBeUndefined();
   });
+  it('отметка «принято» — время, версия и отпечаток FNV-1a; тот же текст другого времени правки «принятым» не считается', () => {
+    const shared = memory();
+    const drafts = new EssayDrafts(() => shared);
+    drafts.save('u1', 'e1', draft('a', 1));
+    drafts.sent('u1', 'e1', draft('a', 1), 3);
+    // Эталон FNV-1a: «a» → e40c292c.
+    expect(JSON.parse(shared.getItem(draftKey('e1'))!)).toEqual({ owner: 'u1', accepted: { savedAt: draft('a', 1).savedAt, digest: 'e40c292c', revision: 3 } });
+    drafts.save('u1', 'e2', draft('Retyped the same.', 2));
+    drafts.sent('u1', 'e2', draft('Retyped the same.', 1), 4);
+    expect(drafts.get('u1', 'e2')).toMatchObject({ body: 'Retyped the same.', sent: false });
+    expect(drafts.acceptedRevision('u1', 'e2')).toBeUndefined();
+  });
+  it('отпечатки двух разных текстов совпали (32 бита) — новее набранный всё равно пишется: сверяется и время', () => {
+    const shared = memory();
+    const drafts = new EssayDrafts(() => shared);
+    drafts.save('u1', 'e1', draft('XmBSkAwk', 1));
+    drafts.sent('u1', 'e1', draft('XmBSkAwk', 1), 2);
+    drafts.save('u1', 'e1', draft('dnMDOHDF', 2));
+    expect(drafts.get('u1', 'e1')).toMatchObject({ body: 'dnMDOHDF', sent: false });
+  });
   it('поверх отметки «принято» не ложится текст старше принятого; другой текст той же секунды — ложится', () => {
     const shared = memory();
     const drafts = new EssayDrafts(() => shared);
@@ -146,6 +166,20 @@ describe('черновики эссе на устройстве', () => {
     drafts.sent('u1', 'e1', draft('Typed in another tab.', 2), 6);
     drafts.forgetAccepted('u1', 'e1', 6);
     expect(drafts.acceptedRevision('u1', 'e1')).toBeUndefined();
+  });
+  it('при переполнении отметка «принято» уходит раньше черновиков, даже самая свежая; нечитаемая запись — тоже', () => {
+    const shared = memory();
+    const report = vi.fn();
+    const drafts = new EssayDrafts(() => shared, report);
+    shared.setItem(draftKey('broken'), '{');
+    for (let minute = 0; minute < 10; minute++) drafts.save('u1', `e${minute}`, draft(`Text ${minute}.`, minute));
+    expect(shared.getItem(draftKey('broken'))).toBeNull();
+    expect(report).toHaveBeenCalled();
+    drafts.save('u1', 'accepted', draft('Accepted.', 20));
+    drafts.sent('u1', 'accepted', draft('Accepted.', 20), 1);
+    drafts.save('u1', 'e10', draft('Text 10.', 21));
+    expect(drafts.acceptedRevision('u1', 'accepted')).toBeUndefined();
+    expect(drafts.get('u1', 'e1')).toBeDefined();
   });
   it('отметку «принято» стирают удаление эссе и выход; при переполнении она уходит первой', async () => {
     const shared = memory();
@@ -393,16 +427,6 @@ describe('версия черновика (ревью s2b п. 4)', () => {
     // Свой набор вкладка переносит на новую версию: он набран поверх неё.
     tabB.sent('u1', 'e1', draft('Earlier text of tab B.', 1), 2);
     expect(tabB.get('u1', 'e1')).toMatchObject({ body: 'Text of tab B.', sent: false, base: 2 });
-  });
-  it('ответ сохранения: отправленный черновик стёрт, набранному после — новая версия как основа', () => {
-    const storage = memory();
-    const drafts = new EssayDrafts(() => storage);
-    drafts.save('u1', 'e1', { ...draft('Sent.', 1), base: 3 });
-    drafts.sent('u1', 'e1', draft('Sent.', 1), 4);
-    expect(drafts.get('u1', 'e1')).toBeUndefined();
-    drafts.save('u1', 'e1', { ...draft('Typed while sending.', 2), base: 3 });
-    drafts.sent('u1', 'e1', draft('Sent.', 1), 4);
-    expect(drafts.get('u1', 'e1')).toMatchObject({ body: 'Typed while sending.', sent: false, base: 4 });
   });
   it.each([
     ['черновика нет', undefined, 'server'],

@@ -164,6 +164,7 @@ export class EssayDrafts {
     // Этот текст сервер уже принял (сохранила соседняя вкладка, а здесь отправка не удалась) или принял новее (вкладка
     // без сети закрылась со старым): на устройство он не возвращается — ни копией, ни в «не отправлено», и ложного выбора
     // версии при открытии не будет (внешнее ревью #107). Другой текст с той же отметкой — пишется, как у черновиков.
+    // Время сверяется вместе с отпечатком: 32 бита совпадают и у разных текстов, а в одну секунду такое невероятно.
     const accepted = this.acceptedEntry(owner, id);
     if (accepted && (Date.parse(accepted.savedAt) > Date.parse(draft.savedAt)
       || accepted.savedAt === draft.savedAt && accepted.digest === digest(draft.body))) return true;
@@ -197,7 +198,7 @@ export class EssayDrafts {
     if (record?.owner !== owner || this.signedOut()) return;
     const { sending: _sending, ...rest } = record;
     if (record.savedAt === text.savedAt && record.body === text.body) {
-      this.write(id, { owner, accepted: { savedAt: text.savedAt, digest: digest(text.body), ...(revision !== undefined && { revision }) } });
+      this.write(id, { owner, accepted: { savedAt: text.savedAt, digest: digest(text.body), revision } });
     }
     else if (!record.sent && record.tab === this.tab) this.write(id, { ...rest, base: revision });
     else if (record.sending?.body === text.body) this.write(id, rest);
