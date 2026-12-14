@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,163 +36,6 @@ func (s *Service) trainee(ctx context.Context) (principal, error) {
 	return p, nil
 }
 
-// Виды готовых наборов. В договоре это открытая строка: клиент пропускает незнакомые виды.
-const (
-	presetLast  = "last"
-	presetTimed = "timed"
-)
-
-// GetTrainingOptions — темы с числом заданий и готовые наборы для конструктора. Только типы, которые клиент
-// умеет показывать: тип, добавленный на сервере позже, не ломает уже установленные версии.
-func (s *Service) GetTrainingOptions(ctx context.Context, params api.GetTrainingOptionsParams) (*api.TrainingOptions, error) {
-	p, err := s.trainee(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// Сначала заголовок — 400; потом экзамен аккаунта — 409 no_active_exam (как на главной).
-	caps, err := clientCapabilities(params.XTrainingCapabilities)
-	if err != nil {
-		return nil, err
-	}
-	exam, err := requestExam(p, params.Exam)
-	if err != nil {
-		return nil, err
-	}
-	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
-	caps = caps.narrowed(params.Types)
-	all, err := s.approvedCounts(qctx, exam)
-	if err != nil {
-		return nil, err
-	}
-	types := trainingTypes(caps.approvedRows(all), exam, caps.Types)
-	availableTypes := make([]api.QuestionType, 0, len(types))
-	for _, t := range types {
-		availableTypes = append(availableTypes, t.QuestionType)
-	}
-
-	presets := []api.TrainingPreset{}
-	last, hasLast, err := s.lastTraining(ctx, s.q, p.user.ID, exam, caps)
-	if err != nil {
-		return nil, err
-	}
-	timedSection := api.SectionVerbal
-	// Набор конструктора — ещё и только из типов, по которым сейчас есть задания.
-	if hasLast && supportsAll(availableTypes, last.Request.QuestionTypes) {
-		presets = append(presets, api.TrainingPreset{Kind: presetLast, Request: last.Request})
-		timedSection = last.Request.Section
-	}
-	if timed, ok := timedPreset(types, exam, timedSection); ok {
-		presets = append(presets, timed)
-	}
-	return &api.TrainingOptions{Exam: api.NewOptExam(exam), Types: types, Presets: presets, MaxQuestions: training.MaxQuestions}, nil
-}
-
-func supportsAll(supported, types []api.QuestionType) bool {
-	for _, t := range types {
-		if !slices.Contains(supported, t) {
-			return false
-		}
-	}
-	return true
-}
-
-// trainingTypes — все поддержанные клиентом типы, даже пустые: конструктор показывает их с пометкой «скоро».
-func trainingTypes(rows []db.CountApprovedQuestionsRow, exam api.Exam, supported []api.QuestionType) []api.TrainingType {
-	types := []api.TrainingType{}
-	type typeSection struct {
-		typ     training.Type
-		section api.Section
-	}
-	index := map[typeSection]int{}
-	for t := range training.Types() {
-		if training.ExamOf(t) != string(exam) || !slices.Contains(supported, api.QuestionType(t)) {
-			continue
-		}
-		sections := []training.Section{training.SectionOf(t)}
-		if t == training.MultipleChoice || t == training.MultipleChoiceMulti {
-			for _, r := range rows {
-				if r.QuestionType == string(t) && r.Section == string(training.Verbal) {
-					sections = append(sections, training.Verbal)
-					break
-				}
-			}
-		}
-		for _, sec := range sections {
-			index[typeSection{t, api.Section(sec)}] = len(types)
-			types = append(types, api.TrainingType{Section: api.Section(sec), QuestionType: api.QuestionType(t), PaceSeconds: training.PaceSeconds(sec), Topics: []api.TrainingTopic{}})
-		}
-	}
-	for _, r := range rows {
-		i, ok := index[typeSection{training.Type(r.QuestionType), api.Section(r.Section)}]
-		if !ok {
-			continue
-		}
-		topics := types[i].Topics
-		if n := len(topics); n == 0 || topics[n-1].ID != r.TopicID {
-			topics = append(topics, api.TrainingTopic{ID: r.TopicID, Title: api.LocalizedText{Ru: r.TitleRu, En: r.TitleEn}})
-		}
-		// Сложность темы приходит несколькими строками (с текстом и рисунком и без) — числа складываются.
-		counts := &topics[len(topics)-1].Available
-		switch r.Difficulty {
-		case "easy":
-			counts.Easy += r.Available
-		case "medium":
-			counts.Medium += r.Available
-		case "hard":
-			counts.Hard += r.Available
-		}
-		types[i].Topics = topics
-	}
-	return types
-}
-
-// timedPreset — «Проверка на время»: все типы раздела, где есть задания, как первая секция экзамена.
-func timedPreset(types []api.TrainingType, exam api.Exam, section api.Section) (api.TrainingPreset, bool) {
-	var qt []api.QuestionType
-	for _, t := range types {
-		if t.Section == section && len(t.Topics) > 0 {
-			qt = append(qt, t.QuestionType)
-		}
-	}
-	if qt == nil {
-		return api.TrainingPreset{}, false
-	}
-	return api.TrainingPreset{Kind: presetTimed, Request: api.TrainingRequest{
-		Exam: exam, Section: section, QuestionTypes: qt, TopicIds: []api.TopicId{}, Count: training.TimedCount, Mode: api.TrainingModeCheck,
-	}}, true
-}
-
-// lastTraining — прошлая тренировка для «Как в прошлый раз» на главной и в конструкторе, одним правилом:
-// ok=false — тренировок не было, в прошлой есть форма, которую клиент не покажет (caps уже сужены типами запроса
-// клиента), или её запрос не разбирается по нынешнему договору. Последнее — не отказ экрана: набор пропадает,
-// сбой — в журнал.
-func (s *Service) lastTraining(ctx context.Context, q *db.Queries, userID uuid.UUID, exam api.Exam, caps trainingCapabilities) (api.LastTraining, bool, error) {
-	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
-	row, err := q.GetLastTraining(qctx, db.GetLastTrainingParams{
-		UserID: userID, ExamID: string(exam), SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return api.LastTraining{}, false, nil
-	}
-	if err != nil {
-		return api.LastTraining{}, false, fmt.Errorf("last training: %w", err)
-	}
-	if !row.Compatible {
-		return api.LastTraining{}, false, nil
-	}
-	var request api.TrainingRequest
-	if err := request.UnmarshalJSON(row.Request); err != nil {
-		s.log.LogAttrs(ctx, slog.LevelError, "last training request", slog.String("error", err.Error()))
-		return api.LastTraining{}, false, nil
-	}
-	if !supportsAll(caps.Types, request.QuestionTypes) {
-		return api.LastTraining{}, false, nil
-	}
-	return api.LastTraining{Request: request, Size: row.Size}, true, nil
-}
-
 // StartTraining подбирает задания и отдаёт сессию целиком, чтобы она дожила без сети.
 func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, params api.StartTrainingParams) (*api.TrainingSession, error) {
 	p, err := s.trainee(ctx)
@@ -209,26 +50,18 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 		return nil, apperr.Invalid("unsupported question type", nil)
 	}
 	types := make([]string, 0, len(req.QuestionTypes))
+	domainTypes := make([]training.Type, 0, len(req.QuestionTypes))
 	for _, t := range req.QuestionTypes {
-		if training.ExamOf(training.Type(t)) != string(req.Exam) || !training.FitsSection(training.Type(t), training.Section(req.Section)) {
-			return nil, apperr.Invalid(fmt.Sprintf("question type %s is not in section %s", t, req.Section), nil)
-		}
 		types = append(types, string(t))
+		domainTypes = append(domainTypes, training.Type(t))
 	}
-	// Темы — множество. Нормализуем копию запроса, чтобы повтор клиента не превращался в 400 и не
-	// попадал в пресет, а переданный вызывающим кодом запрос оставался неизменным.
+	if err := training.CheckSelection(string(req.Exam), training.Section(req.Section), domainTypes); err != nil {
+		return nil, apperr.Invalid(err.Error(), nil)
+	}
+	// Темы — множество; нормализуется копия запроса: повтор клиента не становится 400 и не попадает в пресет, а запрос
+	// вызывающего кода остаётся неизменным.
 	normalized := *req
-	normalized.TopicIds = make([]api.TopicId, 0, len(req.TopicIds))
-	seen := make(map[api.TopicId]struct{}, len(req.TopicIds))
-	for _, id := range req.TopicIds {
-		if _, exists := seen[id]; !exists {
-			seen[id] = struct{}{}
-			normalized.TopicIds = append(normalized.TopicIds, id)
-		}
-	}
-	if req.TopicIds == nil {
-		normalized.TopicIds = nil
-	}
+	normalized.TopicIds = training.NormalizeTopics(req.TopicIds)
 	req = &normalized
 	request, err := req.MarshalJSON()
 	if err != nil {
@@ -565,89 +398,6 @@ func summaryOf(tr db.Training, rows []db.ListTrainingItemsRow) (*api.TrainingSum
 	}, nil
 }
 
-// ReportQuestion — «Сообщить об ошибке» в задании.
-func (s *Service) ReportQuestion(ctx context.Context, req *api.QuestionReport, params api.ReportQuestionParams) error {
-	p, err := s.trainee(ctx)
-	if err != nil {
-		return err
-	}
-	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
-	var trainingID *uuid.UUID
-	if id, ok := req.TrainingId.Get(); ok {
-		trainingID = &id
-	}
-	var reportID *uuid.UUID
-	if id, ok := req.ReportId.Get(); ok {
-		reportID = &id
-	}
-	report := db.InsertQuestionReportParams{
-		UserID: &p.user.ID, QuestionID: params.QuestionId, TrainingID: trainingID,
-		Kind: string(req.Kind), Text: optPtr(req.Text), ReportID: reportID,
-	}
-	key := db.GetQuestionReportParams{UserID: report.UserID, ReportID: reportID}
-	if reportID != nil {
-		// Ответ мог потеряться до снятия задания: принятую жалобу подтверждаем без новой проверки контента.
-		stored, err := s.q.GetQuestionReport(qctx, key)
-		if err == nil {
-			return compareQuestionReport(stored, report)
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("get question report: %w", err)
-		}
-	}
-	if id, ok := req.TrainingId.Get(); ok {
-		if _, err := s.q.GetTraining(qctx, db.GetTrainingParams{ID: id, UserID: p.user.ID}); err != nil {
-			return trainingLookupError(err)
-		}
-		// Привязка к тренировке — только если задание из неё: иначе в админке была бы ложная подсказка.
-		in, err := s.q.TrainingHasQuestion(qctx, db.TrainingHasQuestionParams{TrainingID: id, QuestionID: params.QuestionId})
-		if err != nil {
-			return fmt.Errorf("check training question: %w", err)
-		}
-		if !in {
-			return apperr.New(apperr.NotFound, "question is not in the training", nil)
-		}
-	}
-	ok, err := s.q.QuestionReportable(qctx, db.QuestionReportableParams{QuestionID: params.QuestionId, UserID: p.user.ID})
-	if err != nil {
-		return fmt.Errorf("check question: %w", err)
-	}
-	if !ok {
-		return apperr.New(apperr.NotFound, "question not found", nil)
-	}
-	inserted, err := s.q.InsertQuestionReport(qctx, report)
-	if err != nil {
-		return fmt.Errorf("insert question report: %w", err)
-	}
-	if inserted == 0 && reportID == nil {
-		// Та же открытая жалоба без ключа уже есть — повтор принят, второй строки нет.
-		return nil
-	}
-	if inserted == 0 {
-		// ON CONFLICT дождался конкурирующей вставки. Отдельный SELECT видит её после commit;
-		// CTE в том же SQL мог бы остаться со снимком базы до вставки и не найти запись.
-		stored, err := s.q.GetQuestionReport(qctx, key)
-		if err != nil {
-			return fmt.Errorf("get concurrent question report: %w", err)
-		}
-		return compareQuestionReport(stored, report)
-	}
-	return nil
-}
-
-func compareQuestionReport(stored db.GetQuestionReportRow, report db.InsertQuestionReportParams) error {
-	if stored.QuestionID != report.QuestionID || stored.Kind != report.Kind ||
-		!sameOptional(stored.Text, report.Text) || !sameOptional(stored.TrainingID, report.TrainingID) {
-		return apperr.New(apperr.ReportIDConflict, "reportId already used with different content", nil)
-	}
-	return nil
-}
-
-func sameOptional[T comparable](a, b *T) bool {
-	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
-}
-
 // savedAnswer — ответ пачки для SaveTrainingAnswers (jsonb_to_recordset: имена полей — столбцы).
 type savedAnswer struct {
 	Position      int             `json:"position"`
@@ -659,62 +409,6 @@ type savedAnswer struct {
 	AnsweredAt    time.Time       `json:"answered_at"`
 	ElapsedMs     int             `json:"elapsed_ms"`
 	Correct       *bool           `json:"correct"`
-}
-
-// questionKey — то, чем проверяется ответ: тип, условие, ключ и (у «выделить предложение») текст отрывка.
-func questionKey(id uuid.UUID, questionType string, body []byte, answer []string, numeric, passage []byte) (training.Question, error) {
-	q := training.Question{Type: training.Type(questionType), Answer: answer}
-	if err := json.Unmarshal(body, &q.Body); err != nil {
-		return training.Question{}, fmt.Errorf("decode question %s body: %w", id, err)
-	}
-	if len(numeric) > 0 {
-		n, err := decodeStoredNumeric(numeric)
-		if err != nil {
-			return training.Question{}, err
-		}
-		q.NumericAnswer = &n
-	}
-	if len(passage) > 0 {
-		if err := json.Unmarshal(passage, &q.Body.Passage); err != nil {
-			return training.Question{}, fmt.Errorf("decode passage: %w", err)
-		}
-	}
-	if err := training.ValidateNumericKey(q); err != nil {
-		return training.Question{}, fmt.Errorf("question %s: %w", id, err)
-	}
-	return q, nil
-}
-
-// answerKeyOf — задание для проверки ответа: без рисунка и разбора, которые проверка не читает.
-func answerKeyOf(r db.ListAnswerKeysRow) (training.Question, error) {
-	return questionKey(r.QuestionID, r.QuestionType, r.Body, r.Answer, r.QuestionNumericAnswer, r.Passage)
-}
-
-// questionOf — задание в виде правил training, целиком (показ сессии и итога): хранимая строка questions, текст и
-// рисунок. Тренировка и пробник читают строку sqlc.embed(q) — переходника между строками запросов нет, и новый
-// столбец задания доходит до обоих сам.
-func questionOf(sq db.Question, passage, figure []byte) (training.Question, error) {
-	q, err := questionKey(sq.ID, sq.QuestionType, sq.Body, sq.Answer, sq.NumericAnswer, passage)
-	if err != nil {
-		return training.Question{}, err
-	}
-	if len(figure) > 0 {
-		if err := json.Unmarshal(figure, &q.Body.Figure); err != nil {
-			return training.Question{}, fmt.Errorf("decode figure: %w", err)
-		}
-	}
-	if err := json.Unmarshal(sq.Explanation, &q.Explanation); err != nil {
-		return training.Question{}, fmt.Errorf("decode question %s explanation: %w", sq.ID, err)
-	}
-	return q, nil
-}
-
-// metaOf — подпись задания: тема, раздел, сложность; theoryMinutes — статья теории темы (0 — нет или не нужна).
-func metaOf(q db.Question, t db.Topic, theoryMinutes int) questionMeta {
-	return questionMeta{
-		ID: q.ID, Section: t.Section, TopicID: t.ID, TopicTitle: training.Text{Ru: t.TitleRu, En: t.TitleEn},
-		Difficulty: q.Difficulty, TheoryMinutes: theoryMinutes,
-	}
 }
 
 // sessionOf — сессия для клиента; now — часы сервера в момент ответа (serverNow): по ним устройство считает таймер
@@ -772,94 +466,4 @@ func sessionOf(tr db.Training, rows []db.ListTrainingItemsRow, now time.Time) (*
 		out.TimedOut = api.NewOptBool(tr.TimedOut)
 	}
 	return out, nil
-}
-
-// questionMeta — то, что задание берёт не из своего содержимого: id, тему, сложность и минуты чтения одобренной
-// статьи теории темы (0 — статьи нет). У задания тренировки это строка базы, у мини-проверки теории — статья
-// (service/theory.go).
-type questionMeta struct {
-	ID            uuid.UUID
-	Section       string
-	TopicID       string
-	TopicTitle    training.Text
-	Difficulty    string
-	TheoryMinutes int
-}
-
-// optMinutes — theoryMinutes в договоре: только у темы со статьёй.
-func optMinutes(minutes int) api.OptInt {
-	if minutes <= 0 {
-		return api.OptInt{}
-	}
-	return api.NewOptInt(minutes)
-}
-
-// apiQuestion — задание в виде договора. Одно преобразование на задания тренировки и мини-проверки теории: клиент
-// показывает и проверяет их одним экраном.
-func apiQuestion(m questionMeta, q training.Question) api.Question {
-	groups := make([]api.OptionGroup, 0, len(q.Body.Groups))
-	for _, g := range q.Body.Groups {
-		opts := make([]api.QuestionOption, 0, len(g.Options))
-		for _, o := range g.Options {
-			opts = append(opts, api.QuestionOption{ID: o.ID, Text: o.Text})
-		}
-		groups = append(groups, api.OptionGroup{Options: opts})
-	}
-	why := make([]api.OptionExplanation, 0, len(q.Explanation.Options))
-	for _, o := range q.Explanation.Options {
-		why = append(why, api.OptionExplanation{OptionId: o.OptionID, Text: api.LocalizedText{Ru: o.Text.Ru, En: o.Text.En}})
-	}
-	out := api.Question{
-		ID: m.ID, QuestionType: api.QuestionType(q.Type), Section: api.Section(m.Section), TopicId: api.TopicId(m.TopicID),
-		TopicTitle: api.LocalizedText{Ru: m.TopicTitle.Ru, En: m.TopicTitle.En}, Difficulty: api.Difficulty(m.Difficulty),
-		Prompt: q.Body.Prompt, Groups: groups, SelectCount: q.Body.SelectCount, Answer: q.Answer,
-		Explanation: api.Explanation{Solution: api.LocalizedText{Ru: q.Explanation.Solution.Ru, En: q.Explanation.Solution.En}, Options: why},
-		HasTheory:   api.NewOptBool(m.TheoryMinutes > 0), TheoryMinutes: optMinutes(m.TheoryMinutes),
-	}
-	if q.NumericAnswer != nil {
-		out.NumericAnswer = api.NewOptNumericAnswer(apiNumeric(*q.NumericAnswer))
-	}
-	if q.Body.NumericEntry != nil {
-		n := api.NumericEntry{Format: api.NumericEntryFormat(q.Body.NumericEntry.Format)}
-		if p := q.Body.NumericEntry.DecimalPlaces; p != nil {
-			n.DecimalPlaces = api.NewOptInt(*p)
-		}
-		if u := q.Body.NumericEntry.UnitBefore; u != "" {
-			n.UnitBefore = api.NewOptString(u)
-		}
-		if u := q.Body.NumericEntry.UnitAfter; u != "" {
-			n.UnitAfter = api.NewOptString(u)
-		}
-		out.NumericEntry = api.NewOptNumericEntry(n)
-	}
-	if q.Body.Passage != nil {
-		p := api.Passage{ID: q.Body.Passage.ID, Paragraphs: []api.PassageParagraph{}}
-		for _, paragraph := range q.Body.Passage.Paragraphs {
-			par := api.PassageParagraph{Sentences: []api.PassageSentence{}}
-			for _, sentence := range paragraph.Sentences {
-				par.Sentences = append(par.Sentences, api.PassageSentence{ID: sentence.ID, Text: sentence.Text})
-			}
-			p.Paragraphs = append(p.Paragraphs, par)
-		}
-		out.Passage = api.NewOptPassage(p)
-	}
-	if q.Body.Figure != nil {
-		f := q.Body.Figure
-		fig := api.DataFigure{ID: f.ID, Kind: api.DataFigureKind(f.Kind), Title: f.Title, XLabel: f.XLabel, YLabel: f.YLabel, Unit: f.Unit, Categories: f.Categories, Description: f.Description, Series: []api.DataSeries{}}
-		for _, series := range f.Series {
-			fig.Series = append(fig.Series, api.DataSeries{ID: series.ID, Label: series.Label, Values: series.Values})
-		}
-		out.Figure = api.NewOptDataFigure(fig)
-	}
-
-	if q.Body.Condition != "" {
-		out.Condition = api.NewOptString(q.Body.Condition)
-	}
-	if q.Body.QuantityA != "" {
-		out.QuantityA = api.NewOptString(q.Body.QuantityA)
-	}
-	if q.Body.QuantityB != "" {
-		out.QuantityB = api.NewOptString(q.Body.QuantityB)
-	}
-	return out
 }

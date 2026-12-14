@@ -1,8 +1,6 @@
 package service
 
 import (
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -134,67 +132,4 @@ func (c trainingCapabilities) checkForms(forms []sessionForm) error {
 
 func unsupportedTraining() error {
 	return apperr.New(apperr.UnsupportedTraining, "client cannot display this training", nil)
-}
-
-func apiNumeric(a training.NumericResponse) api.NumericAnswer {
-	out := api.NumericAnswer{}
-	if a.Number != "" {
-		out.Number = api.NewOptString(a.Number)
-	}
-	if a.Numerator != "" {
-		out.Numerator = api.NewOptString(a.Numerator)
-	}
-	if a.Denominator != "" {
-		out.Denominator = api.NewOptString(a.Denominator)
-	}
-	return out
-}
-
-func numericResponse(a api.NumericAnswer) training.NumericResponse {
-	return training.NumericResponse{Number: a.Number.Or(""), Numerator: a.Numerator.Or(""), Denominator: a.Denominator.Or("")}
-}
-
-func responseOf(a api.GivenAnswer) training.Response {
-	out := training.Response{OptionIDs: a.OptionIds, DontKnow: a.DontKnow, SentenceID: a.SentenceId.Or("")}
-	if v, ok := a.NumericAnswer.Get(); ok {
-		r := numericResponse(v)
-		out.Numeric = &r
-	}
-	return out
-}
-
-// Ответ-число в базе (training_items.numeric_answer, mock_answers.numeric_answer, questions.numeric_answer) —
-// доменный training.NumericResponse своими тегами JSON, а не тип договора: правка схемы OpenAPI не должна делать
-// сохранённые ответы нечитаемыми. В api.NumericAnswer и обратно — только на краю, в обработчике.
-func encodeStoredNumeric(n training.NumericResponse) ([]byte, error) {
-	raw, err := json.Marshal(n)
-	if err != nil {
-		return nil, fmt.Errorf("encode numeric answer: %w", err)
-	}
-	return raw, nil
-}
-
-// storedResponse — сохранённый ответ позиции в виде training.Response. «Ответил ли» решает Response.Answered — одно
-// правило у проверки ответа, итога тренировки и итога пробника, а не копии условия по столбцам.
-func storedResponse(optionIDs []string, numeric []byte, sentenceID *string) (training.Response, error) {
-	r := training.Response{OptionIDs: optionIDs}
-	if sentenceID != nil {
-		r.SentenceID = *sentenceID
-	}
-	if len(numeric) > 0 {
-		n, err := decodeStoredNumeric(numeric)
-		if err != nil {
-			return training.Response{}, err
-		}
-		r.Numeric = &n
-	}
-	return r, nil
-}
-
-func decodeStoredNumeric(raw []byte) (training.NumericResponse, error) {
-	var n training.NumericResponse
-	if err := json.Unmarshal(raw, &n); err != nil {
-		return training.NumericResponse{}, fmt.Errorf("decode numeric answer: %w", err)
-	}
-	return n, nil
 }
