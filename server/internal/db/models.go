@@ -237,6 +237,18 @@ type MockPart struct {
 	TimedOut         bool
 }
 
+type OpenMockForm struct {
+	ID                string
+	ExamID            string
+	Title             string
+	Position          int
+	Status            string
+	EssayClaim        string
+	EssayInstructions string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
 type Question struct {
 	ID            uuid.UUID
 	QuestionType  string

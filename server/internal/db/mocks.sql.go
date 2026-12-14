@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
-	"github.com/daryaleushkina/greprepapp/server/internal/training"
 	"github.com/google/uuid"
 )
 
@@ -45,9 +44,7 @@ func (q *Queries) CreateMockAnswers(ctx context.Context, arg CreateMockAnswersPa
 
 const createMockAttempt = `-- name: CreateMockAttempt :one
 WITH form AS (
-  SELECT f.id, f.exam_id, f.title, f.position, f.status, f.essay_claim, f.essay_instructions, f.created_at, f.updated_at FROM mock_forms f
-  WHERE f.id = $1 AND f.status = 'approved'
-    AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved')
+  SELECT f.id, f.exam_id, f.title, f.position, f.status, f.essay_claim, f.essay_instructions, f.created_at, f.updated_at FROM open_mock_forms f WHERE f.id = $1
 ), attempt AS (
   INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
   SELECT $2, f.id, $3, s.id, e.id, f.essay_claim, f.essay_instructions, $4
@@ -226,26 +223,14 @@ func (q *Queries) FinishMockPart(ctx context.Context, arg FinishMockPartParams) 
 }
 
 const getApprovedMockForm = `-- name: GetApprovedMockForm :one
-SELECT f.id, f.exam_id, f.title, f.position, f.status, f.essay_claim, f.essay_instructions, f.created_at, f.updated_at FROM mock_forms f
-WHERE f.id = $1 AND f.status = 'approved'
-  AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved')
+SELECT f.id FROM open_mock_forms f WHERE f.id = $1
 `
 
-func (q *Queries) GetApprovedMockForm(ctx context.Context, id string) (MockForm, error) {
+func (q *Queries) GetApprovedMockForm(ctx context.Context, id string) (string, error) {
 	row := q.db.QueryRow(ctx, getApprovedMockForm, id)
-	var i MockForm
-	err := row.Scan(
-		&i.ID,
-		&i.ExamID,
-		&i.Title,
-		&i.Position,
-		&i.Status,
-		&i.EssayClaim,
-		&i.EssayInstructions,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const getMockAttempt = `-- name: GetMockAttempt :one
@@ -670,9 +655,8 @@ func (q *Queries) ListMockFormItems(ctx context.Context, formID string) ([]ListM
 
 const listMockForms = `-- name: ListMockForms :many
 
-SELECT f.id, f.title FROM mock_forms f
-WHERE f.exam_id = $1 AND f.status = 'approved'
-  AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved')
+SELECT f.id, f.title FROM open_mock_forms f
+WHERE f.exam_id = $1
 ORDER BY f.position, f.id
 `
 
@@ -682,8 +666,8 @@ type ListMockFormsRow struct {
 }
 
 // Пробник GRE (макеты X1–X7): формы, попытки, части, ответы, эссе и таблицы балла (docs/SCORING.md).
-// Форма открыта для новых попыток, только если проверена она и все её задания: снятое задание (retire-questions)
-// закрывает форму до импорта с заменой, а начатые попытки доживают на своей копии раскладки.
+// Открытые формы — представление open_mock_forms (миграция 00024): проверена форма и все её задания; начатые попытки
+// доживают на своей копии раскладки.
 func (q *Queries) ListMockForms(ctx context.Context, examID string) ([]ListMockFormsRow, error) {
 	rows, err := q.db.Query(ctx, listMockForms, examID)
 	if err != nil {
@@ -923,26 +907,26 @@ func (q *Queries) MockFormNeeds(ctx context.Context, arg MockFormNeedsParams) (M
 	return i, err
 }
 
-const mockRepeatedMeasures = `-- name: MockRepeatedMeasures :many
-SELECT DISTINCT t.section
+const mockRepeatedParts = `-- name: MockRepeatedParts :many
+SELECT DISTINCT mp.part
 FROM mock_attempts a
-JOIN mock_answers ans ON ans.attempt_id = a.id
-JOIN questions q ON q.id = ans.question_id
-JOIN topics t ON t.id = q.topic_id
+JOIN mock_parts mp ON mp.attempt_id = a.id AND mp.started_at IS NOT NULL
 WHERE a.user_id = $1 AND a.form_id = $2
   AND (a.started_at, a.id) < ($3::timestamptz, $4::uuid)
 `
 
-type MockRepeatedMeasuresParams struct {
+type MockRepeatedPartsParams struct {
 	UserID    uuid.UUID
 	FormID    string
 	StartedAt time.Time
 	ID        uuid.UUID
 }
 
-// Меры этой формы, которые человек уже начинал в прежних попытках: вопросы знакомы.
-func (q *Queries) MockRepeatedMeasures(ctx context.Context, arg MockRepeatedMeasuresParams) ([]training.Section, error) {
-	rows, err := q.db.Query(ctx, mockRepeatedMeasures,
+// Части этой формы, которые человек уже начинал в прежних попытках: вопросы их мер знакомы. Мера части — mock.MeasureOf
+// в Go; начатая часть — та, где есть вопросы (их пишет старт части). По частям попытки, а не по ответам с заданиями и
+// темами (ревью s2b п. 34: 1198 → 71 буфер).
+func (q *Queries) MockRepeatedParts(ctx context.Context, arg MockRepeatedPartsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, mockRepeatedParts,
 		arg.UserID,
 		arg.FormID,
 		arg.StartedAt,
@@ -952,13 +936,13 @@ func (q *Queries) MockRepeatedMeasures(ctx context.Context, arg MockRepeatedMeas
 		return nil, err
 	}
 	defer rows.Close()
-	items := []training.Section{}
+	items := []string{}
 	for rows.Next() {
-		var section training.Section
-		if err := rows.Scan(&section); err != nil {
+		var part string
+		if err := rows.Scan(&part); err != nil {
 			return nil, err
 		}
-		items = append(items, section)
+		items = append(items, part)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

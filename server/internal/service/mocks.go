@@ -195,7 +195,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 	}
 	var out *api.MockAttempt
 	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
-		form, err := q.GetApprovedMockForm(tctx, req.FormId)
+		formID, err := q.GetApprovedMockForm(tctx, req.FormId)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.New(apperr.NotFound, "mock form not found", nil)
 		}
@@ -209,7 +209,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 				measures = append(measures, string(m))
 			}
 		}
-		needs, err := q.MockFormNeeds(tctx, db.MockFormNeedsParams{FormID: form.ID, Measures: measures})
+		needs, err := q.MockFormNeeds(tctx, db.MockFormNeedsParams{FormID: formID, Measures: measures})
 		if err != nil {
 			return fmt.Errorf("mock form needs: %w", err)
 		}
@@ -236,7 +236,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 				return fmt.Errorf("list mock parts: %w", err)
 			}
 			untouched := !slices.ContainsFunc(started, func(mp db.MockPart) bool { return mp.StartedAt != nil })
-			if open.FormID == form.ID && open.Scope == string(req.Scope) && untouched {
+			if open.FormID == formID && open.Scope == string(req.Scope) && untouched {
 				a, err := lockMockAttempt(tctx, q, open.ID, p.user.ID)
 				if err != nil {
 					return err
@@ -257,7 +257,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 				return err
 			}
 		}
-		row, err := q.CreateMockAttempt(tctx, db.CreateMockAttemptParams{UserID: p.user.ID, FormID: form.ID, Scope: string(req.Scope), StartedAt: now})
+		row, err := q.CreateMockAttempt(tctx, db.CreateMockAttemptParams{UserID: p.user.ID, FormID: formID, Scope: string(req.Scope), StartedAt: now})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Форму закрыли между проверкой и созданием (сняли задание), или у экзамена нет действующих таблиц балла.
 			return apperr.New(apperr.NotFound, "mock form is not open", nil)
@@ -836,9 +836,15 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 	if err != nil {
 		return nil, err
 	}
-	repeated, err := s.q.MockRepeatedMeasures(qctx, db.MockRepeatedMeasuresParams{UserID: p.user.ID, FormID: row.FormID, StartedAt: row.StartedAt, ID: row.ID})
+	repeatedParts, err := s.q.MockRepeatedParts(qctx, db.MockRepeatedPartsParams{UserID: p.user.ID, FormID: row.FormID, StartedAt: row.StartedAt, ID: row.ID})
 	if err != nil {
-		return nil, fmt.Errorf("mock repeated measures: %w", err)
+		return nil, fmt.Errorf("mock repeated parts: %w", err)
+	}
+	var repeated []training.Section
+	for _, part := range repeatedParts {
+		if m, ok := mock.MeasureOf(mock.Part(part)); ok {
+			repeated = append(repeated, m)
+		}
 	}
 	out := &api.MockResult{
 		AttemptId: row.ID, FormId: row.FormID, Title: row.Title, Scope: api.MockScope(row.Scope), StartedAt: row.StartedAt,
@@ -849,7 +855,7 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 	for _, m := range measures {
 		r := api.MockMeasureResult{
 			Measure: api.Section(m.Measure), Correct: m.Correct, Total: m.Total, Careless: m.Careless,
-			Repeat: slices.Contains(repeated, training.Section(m.Measure)),
+			Repeat: slices.Contains(repeated, m.Measure),
 		}
 		if m.Withheld != "" {
 			r.Withheld = api.NewOptMockWithheld(api.MockWithheld(m.Withheld))

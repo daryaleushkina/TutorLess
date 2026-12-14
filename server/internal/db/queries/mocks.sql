@@ -1,17 +1,14 @@
 -- Пробник GRE (макеты X1–X7): формы, попытки, части, ответы, эссе и таблицы балла (docs/SCORING.md).
 
--- Форма открыта для новых попыток, только если проверена она и все её задания: снятое задание (retire-questions)
--- закрывает форму до импорта с заменой, а начатые попытки доживают на своей копии раскладки.
+-- Открытые формы — представление open_mock_forms (миграция 00024): проверена форма и все её задания; начатые попытки
+-- доживают на своей копии раскладки.
 -- name: ListMockForms :many
-SELECT f.id, f.title FROM mock_forms f
-WHERE f.exam_id = $1 AND f.status = 'approved'
-  AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved')
+SELECT f.id, f.title FROM open_mock_forms f
+WHERE f.exam_id = $1
 ORDER BY f.position, f.id;
 
 -- name: GetApprovedMockForm :one
-SELECT f.* FROM mock_forms f
-WHERE f.id = $1 AND f.status = 'approved'
-  AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved');
+SELECT f.id FROM open_mock_forms f WHERE f.id = $1;
 
 -- Что нужно уметь показать клиенту, чтобы пройти меры охвата: типы, тексты, рисунки.
 -- name: MockFormNeeds :one
@@ -39,9 +36,7 @@ SELECT * FROM mock_attempts WHERE user_id = $1 AND finished_at IS NULL FOR UPDAT
 -- раскладку другой. Нет строки — форма закрыта или нет действующих таблиц.
 -- name: CreateMockAttempt :one
 WITH form AS (
-  SELECT f.* FROM mock_forms f
-  WHERE f.id = sqlc.arg(form_id) AND f.status = 'approved'
-    AND NOT EXISTS (SELECT 1 FROM mock_form_items i JOIN questions q ON q.id = i.question_id WHERE i.form_id = f.id AND q.status <> 'approved')
+  SELECT f.* FROM open_mock_forms f WHERE f.id = sqlc.arg(form_id)
 ), attempt AS (
   INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
   SELECT sqlc.arg(user_id), f.id, sqlc.arg(scope), s.id, e.id, f.essay_claim, f.essay_instructions, sqlc.arg(started_at)
@@ -174,13 +169,13 @@ UPDATE mock_essays SET body = sqlc.arg(body), saved_at = GREATEST(saved_at, sqlc
 WHERE attempt_id = sqlc.arg(attempt_id) AND (sqlc.narg(revisions)::bigint[] IS NULL OR revision = ANY(sqlc.narg(revisions)::bigint[]))
 RETURNING revision, saved_at;
 
--- Меры этой формы, которые человек уже начинал в прежних попытках: вопросы знакомы.
--- name: MockRepeatedMeasures :many
-SELECT DISTINCT t.section
+-- Части этой формы, которые человек уже начинал в прежних попытках: вопросы их мер знакомы. Мера части — mock.MeasureOf
+-- в Go; начатая часть — та, где есть вопросы (их пишет старт части). По частям попытки, а не по ответам с заданиями и
+-- темами (ревью s2b п. 34: 1198 → 71 буфер).
+-- name: MockRepeatedParts :many
+SELECT DISTINCT mp.part
 FROM mock_attempts a
-JOIN mock_answers ans ON ans.attempt_id = a.id
-JOIN questions q ON q.id = ans.question_id
-JOIN topics t ON t.id = q.topic_id
+JOIN mock_parts mp ON mp.attempt_id = a.id AND mp.started_at IS NOT NULL
 WHERE a.user_id = sqlc.arg(user_id) AND a.form_id = sqlc.arg(form_id)
   AND (a.started_at, a.id) < (sqlc.arg(started_at)::timestamptz, sqlc.arg(id)::uuid);
 
