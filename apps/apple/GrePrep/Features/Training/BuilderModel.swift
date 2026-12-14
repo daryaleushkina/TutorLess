@@ -32,7 +32,20 @@ struct BuilderForm: Equatable {
 @MainActor
 @Observable
 final class BuilderModel {
-    enum Problem { case offline, failed, noQuestions }
+    enum Problem: CaseIterable {
+        case offline, failed, noQuestions
+
+        /// Ошибка старта тренировки (#97): строкой над «Начать» и объявлением диктору.
+        var startMessage: LocalizedStringResource {
+            switch self {
+            case .noQuestions: "Под этот выбор заданий пока нет — попробуйте другие темы или сложность."
+            case .offline: "Нет сети — тренировку не начать. Попробуйте, когда она появится."
+            case .failed: "Не получилось начать тренировку. Попробуйте ещё раз."
+            }
+        }
+
+        var startSymbol: String { self == .offline ? "wifi.slash" : "exclamationmark.circle" }
+    }
     enum Content {
         case loading
         case unavailable(Problem)

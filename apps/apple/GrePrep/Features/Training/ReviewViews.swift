@@ -396,6 +396,8 @@ struct QuestionReportView: View {
                                     if model.saving { BusyIndicator() }
                                 }
                             }.buttonStyle(PrimaryCapsuleStyle(isBusy: model.saving)).disabled(!model.canSend)
+                                // Диктор на недоступной кнопке слышит то же, что видно над ней.
+                                .accessibilityHint(model.missing.map { Text($0) } ?? Text(verbatim: ""))
                                 .accessibilityIdentifier("report.send")
                         }
                         .frame(maxWidth: GPLayout.contentMax).padding(GPLayout.gutter)

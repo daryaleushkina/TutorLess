@@ -235,6 +235,19 @@ struct ScreenSnapshotTests {
                 NavigationStack { TrainingBuilderView(model: model) }.environment(app),
                 named: name)
         }
+        // Крупный текст: место над «Начать» держится под самую длинную ошибку, и строка не ложится на карточку «Темы и
+        // сложность». Широкое окно — Mac и iPad в альбомной ориентации; с крупным шрифтом системы ошибка там в
+        // несколько строк.
+        server.on("POST /api/trainings", .json(409, Fixture.error("no_questions")))
+        _ = await model.start()
+        let larger = NavigationStack { TrainingBuilderView(model: model) }.environment(app)
+            .environment(\.textScale, GPType.textScaleLarge)
+        await assertScreens(larger, named: "training-no-questions-larger")
+        #if os(iOS)
+            await assertScreens(
+                larger.environment(\.dynamicTypeSize, .accessibility2),
+                named: "training-no-questions-larger-accessibility-landscape", devices: [.pad], padLandscape: true)
+        #endif
         model.setType(.sentenceEquivalence)
         await assertScreens(
             NavigationStack { TrainingBuilderView(model: model) }.environment(app),

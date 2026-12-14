@@ -49,6 +49,15 @@ struct InterfaceRegressionTests {
         }
     #endif
 
+    @Test("отказ действия диктор дочитывает: объявление высокого приоритета на языке интерфейса")
+    func alertAnnouncement() {
+        let text = AccessibilityNotification.Announcement.alertText(BuilderModel.Problem.offline.startMessage)
+        #expect(String(text.characters) == String(interface: BuilderModel.Problem.offline.startMessage))
+        #expect(text.accessibilitySpeechAnnouncementPriority == .high)
+        let essay = AccessibilityNotification.Announcement.alertText(EssayDeleteProblem.offline.message)
+        #expect(essay.accessibilitySpeechAnnouncementPriority == .high)
+    }
+
     @Test("верный выбранный ответ не содержит цвета ошибки")
     func selectedCorrectColor() async throws {
         let stored = TrainingFixture.stored()

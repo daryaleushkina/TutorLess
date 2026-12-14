@@ -154,6 +154,10 @@ struct TrainingBuilderView: View {
         .onChange(of: app.network.isOnline) { _, online in
             if online, case .unavailable = model.content { Task { await model.load() } }
         }
+        // Ошибка старта встаёт над «Начать», пока диктор на самой кнопке: он объявляет её, как role="alert" веба (#97).
+        .onChange(of: model.problem) { _, problem in
+            if let problem { AccessibilityNotification.Announcement.alert(problem.startMessage).post() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, case .unavailable = model.content { Task { await model.load() } }
         }
@@ -392,18 +396,19 @@ struct TrainingBuilderView: View {
         .disabled(model.starting || model.request == nil).keyboardShortcut(.defaultAction)
         .accessibilityIdentifier("builder.start")
     }
-    /// Широкое окно: «Начать» у правого края, ошибка старта — прямо над ней, по тому же краю (#97). Место под одну
-    /// строку ошибки держится всегда, а сама строка лежит поверх него и растёт вверх, в отступ над кнопкой: когда она
-    /// появляется, кнопка не уезжает из-под указателя.
+    /// Широкое окно: «Начать» у правого края, ошибка старта — прямо над ней, по тому же краю (#97). Место держится
+    /// всегда — под самую длинную из ошибок при этом размере текста и этой ширине, — и строка встаёт в него снизу:
+    /// когда она появляется, кнопка не уезжает из-под указателя, а крупный текст в несколько строк не ложится на
+    /// карточку «Темы и сложность» над ней и не перехватывает её нажатия.
     private var wideStart: some View {
         VStack(alignment: .trailing, spacing: GPSpace.s8) {
-            startProblem(.failed).hidden().accessibilityHidden(true).frame(maxWidth: .infinity)
-                .overlay(alignment: .bottomTrailing) {
-                    if let problem = model.problem {
-                        startProblem(problem).fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: GPLayout.contentMax, alignment: .trailing)
-                    }
+            ZStack(alignment: .bottomTrailing) {
+                ForEach(BuilderModel.Problem.allCases, id: \.self) { problem in
+                    startProblem(problem).hidden().accessibilityHidden(true)
                 }
+                if let problem = model.problem { startProblem(problem) }
+            }
+            .frame(maxWidth: GPLayout.contentMax, alignment: .trailing)
             startButton.fixedSize(horizontal: true, vertical: false)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -411,21 +416,8 @@ struct TrainingBuilderView: View {
 
     /// Ошибка старта — тем же видом, что остальные плашки приложения: значок и текст (#97).
     private func startProblem(_ problem: BuilderModel.Problem) -> some View {
-        Group {
-            switch problem {
-            case .noQuestions:
-                ShellNotice(
-                    symbol: "exclamationmark.circle",
-                    message: "Под этот выбор заданий пока нет — попробуйте другие темы или сложность.")
-            case .offline:
-                ShellNotice(
-                    symbol: "wifi.slash", message: "Нет сети — тренировку не начать. Попробуйте, когда она появится.")
-            case .failed:
-                ShellNotice(
-                    symbol: "exclamationmark.circle", message: "Не получилось начать тренировку. Попробуйте ещё раз.")
-            }
-        }
-        .accessibilityIdentifier("builder.problem")
+        ShellNotice(symbol: problem.startSymbol, resource: problem.startMessage)
+            .accessibilityIdentifier("builder.problem")
     }
 }
 
