@@ -12,6 +12,8 @@ test('задержка: сбой — 2 с, 4 с… до минуты; 403 — б
   expect(retryDelay(fail(429, 17_000), 0)).toBe(17_000);
   expect(retryDelay(fail(503, 1_000), 4)).toBe(1_000);
   expect(retryDelay(fail(503, 3_600_000), 0)).toBe(RETRY_MAX_MS);
+  // «Retry-After: 0» или дата в прошлом (прокси) — не подряд, а через секунду.
+  expect(retryDelay(fail(429, 0), 3)).toBe(1_000);
   // Без заголовка и у других кодов Retry-After не главный — обычная задержка.
   expect(retryDelay(fail(503), 1)).toBe(4_000);
   expect(retryDelay(fail(502, 30_000), 0)).toBe(2_000);

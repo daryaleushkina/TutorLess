@@ -184,6 +184,8 @@ export async function mockKeys(page: Page, me: Me) {
   await expect(review).toBeVisible();
   await page.getByRole('button', { name: 'Return to question 2', exact: true }).click();
   await expect(question(2)).toBeFocused();
+  // «b» в Review не выбрала вариант: ответы уходят очередью, поэтому смотрим экран, а не сервер сразу после возврата.
+  await expect(page.getByRole('radio', { checked: true }).or(page.getByRole('checkbox', { checked: true }))).toHaveCount(0);
   expect((await attempt(me, id)).parts[0]?.items?.[1]?.answer?.optionIds ?? []).toEqual([]);
 }
 

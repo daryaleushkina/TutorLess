@@ -17,10 +17,15 @@ export type Round = 'done' | 'later' | 'stop';
  * Через сколько повторить запись, отложенную отказом failure, после failures неудачных кругов подряд; undefined — не
  * по таймеру (403).
  */
+/** Нижняя граница паузы по Retry-After: секунда, как самый короткий заголовок нашего сервера. */
+export const RETRY_AFTER_MIN_MS = 1_000;
+
 export function retryDelay(failure: unknown, failures: number): number | undefined {
   if (failure instanceof ApiError && failure.status === 403) return undefined;
   if (failure instanceof ApiError && (failure.status === 429 || failure.status === 503) && failure.retryAfterMs !== undefined) {
-    return Math.min(RETRY_MAX_MS, failure.retryAfterMs);
+    // Не меньше секунды — самого короткого Retry-After нашего сервера: «0» или дата в прошлом от прокси иначе дали бы
+    // запросы подряд без паузы.
+    return Math.max(RETRY_AFTER_MIN_MS, Math.min(RETRY_MAX_MS, failure.retryAfterMs));
   }
   return Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** failures);
 }

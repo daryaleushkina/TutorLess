@@ -1143,6 +1143,19 @@ describe('#78 — удалить эссе тренировки', () => {
     await expect.element(screen.getByText('Эссе не найдено')).toBeVisible();
     expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
   });
+  test('эссе удалили на другом устройстве, а перечитать его не вышло (сбой сервера) — экран снова письмо, а не «Читаем эссе…»', async () => {
+    const remote = deletable(essay({ body: LONG }));
+    const path = `/api/essays/${ESSAY_ID}`;
+    let broken = false;
+    const get = remote.handlers[`GET ${path}`]!;
+    const { screen } = await boot(path.replace('/api/essays', '/exam/essay'), { ...remote.handlers, [`GET ${path}`]: (req) => broken ? apiError(500, 'internal') : get(req) });
+    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue(LONG);
+    remote.gone();
+    broken = true;
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Отправить на оценку' })).toBeEnabled();
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Читаем эссе…' })).not.toBeInTheDocument();
+  });
   test('оценённое эссе удалили на другом устройстве, а здесь проверяют абзац — «Эссе не найдено»', async () => {
     const remote = deletable(scored());
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, remote.handlers);

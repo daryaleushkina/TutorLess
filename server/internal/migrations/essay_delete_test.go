@@ -62,10 +62,36 @@ func TestEssayDeleteMigration(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM essay_evaluations WHERE essay_id = `+kept+` AND essay_body <> ''`).Scan(&untouched); err != nil || untouched != 2 {
 		t.Fatalf("evaluations of another essay lost their text: %d with text, %v", untouched, err)
 	}
-	// Оценку без эссе с текстом не записать ни вставкой, ни правкой.
+	// Брошенная оценка (процесс упал посреди вызова) старше срока, её эссе удалено: уборщик одним UPDATE на всех закрывает
+	// и её, и брошенную оценку другого эссе — запись «interrupted» в строку без эссе не упирается в проверку, а стирается
+	// (обзор 14.12.2026: иначе весь UPDATE откатывался каждый час). Запрос — как FailAbandonedEssayEvaluations.
+	const stale = `'00000000-0000-4000-8000-0000000000e4'`
+	exec(`INSERT INTO essays (id, user_id, kind, claim, instructions, body, timed, started_at, saved_at) VALUES
+		(` + stale + `, ` + writer + `, 'training', 'Claim.', 'Write.', 'Stale text.', false, now(), now())`)
+	exec(`INSERT INTO essay_evaluations (essay_id, user_id, kind, status, model, prompt_version, locale, essay_body, reserve_micros, created_at)
+		VALUES (` + stale + `, ` + writer + `, 'score', 'pending', 'm', 'p', 'ru', 'Stale text.', 70, now() - interval '10 minutes'),
+		(` + kept + `, ` + writer + `, 'score', 'pending', 'm', 'p', 'ru', 'Kept text.', 50, now() - interval '10 minutes')`)
+	exec(`DELETE FROM essays WHERE id = ` + stale)
+	exec(`UPDATE essay_evaluations
+		SET status = 'failed', essay_body = '', before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
+		    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END, cost_micros = reserve_micros,
+		    error = 'interrupted: the server stopped during the evaluation', finished_at = now()
+		WHERE status = 'pending' AND created_at < now() - interval '3 minutes'`)
+	var pending, orphanFailed, keptFailed int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status = 'pending'),
+		count(*) FILTER (WHERE essay_id IS NULL AND status = 'failed' AND error IS NULL AND essay_body = '' AND cost_micros = 70),
+		count(*) FILTER (WHERE essay_id = `+kept+` AND status = 'failed' AND error LIKE 'interrupted%' AND cost_micros = 50)
+		FROM essay_evaluations`).Scan(&pending, &orphanFailed, &keptFailed); err != nil || pending != 0 || orphanFailed != 1 || keptFailed != 1 {
+		t.Fatalf("janitor after deleting an essay mid-evaluation: %d pending, %d orphan closed, %d kept closed, %v; want 0, 1, 1", pending, orphanFailed, keptFailed, err)
+	}
+	// Оценку без эссе с текстом не записать: вставка отклоняется, а правка такой строки текста не оставляет.
 	fails(pgerrcode.CheckViolation, `INSERT INTO essay_evaluations (essay_id, user_id, kind, status, model, prompt_version, locale, essay_body)
 		VALUES (NULL, `+writer+`, 'score', 'pending', 'm', 'p', 'ru', 'Private text.')`)
-	fails(pgerrcode.CheckViolation, `UPDATE essay_evaluations SET comment = 'Private.' WHERE essay_id IS NULL AND kind = 'rewrite'`)
+	exec(`UPDATE essay_evaluations SET comment = 'Private.' WHERE essay_id IS NULL AND kind = 'rewrite'`)
+	var leaked int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM essay_evaluations WHERE essay_id IS NULL AND coalesce(comment, '') <> ''`).Scan(&leaked); err != nil || leaked != 0 {
+		t.Fatalf("an update of an evaluation without an essay kept %d texts, %v", leaked, err)
+	}
 	// Удалённый человек уносит эссе и оценки: обнуление ссылки посреди каскада не упирается в проверку текста.
 	exec(`DELETE FROM users WHERE id = ` + leaver)
 	var left int

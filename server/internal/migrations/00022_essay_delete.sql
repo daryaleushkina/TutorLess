@@ -33,9 +33,13 @@ ALTER TABLE essay_evaluations
     AND coalesce(after_text, '') = '' AND coalesce(comment, '') = '' AND error IS NULL
     AND cardinality(ignored_fragments) = 0));
 -- BEFORE: тексты стёрты до проверки строки, так что обнуление ссылки при удалении эссе (и посреди каскада от человека)
--- в неё не упирается. Ссылку обнуляет и правка руками — тексты уходят и тогда.
-CREATE TRIGGER essay_evaluations_forget_text BEFORE UPDATE OF essay_id ON essay_evaluations
-  FOR EACH ROW WHEN (NEW.essay_id IS NULL AND OLD.essay_id IS NOT NULL) EXECUTE FUNCTION essay_evaluations_forget_text();
+-- в неё не упирается. Ссылку обнуляет и правка руками — тексты уходят и тогда. Срабатывает на любую запись в строку
+-- без эссе, а не только на обнуление ссылки: оценка, удалённая посреди работы, ещё закрывается — уборщиком брошенных
+-- (error = «interrupted»), итогом или отказом модели, — и без этого такая запись упиралась бы в проверку, а уборщик
+-- одним UPDATE на всех откатывался бы каждый час (обзор 14.12.2026). Новая оценка без эссе по-прежнему отклоняется
+-- проверкой: на INSERT триггера нет.
+CREATE TRIGGER essay_evaluations_forget_text BEFORE UPDATE ON essay_evaluations
+  FOR EACH ROW WHEN (NEW.essay_id IS NULL) EXECUTE FUNCTION essay_evaluations_forget_text();
 
 -- +goose Down
 DELETE FROM essay_evaluations WHERE essay_id IS NULL;

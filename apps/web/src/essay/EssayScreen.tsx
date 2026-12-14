@@ -240,7 +240,10 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
     unsent.current = undefined;
     essayDrafts.remove(owner, essay.id);
   };
-  /** Ответ сервера — «эссе нет»: забыть набор и перечитать эссе — экран скажет «Эссе не найдено». */
+  /**
+   * Ответ сервера — «эссе нет»: забыть набор и перечитать эссе — экран скажет «Эссе не найдено». Вызвавший сбрасывает
+   * свою фазу: если перечитать не вышло (сеть, 5xx), экран остаётся письмом, а не «Читаем эссе…» навсегда.
+   */
   const vanished = () => {
     forget();
     essayVanished(client, owner, essay.id);
@@ -424,7 +427,7 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
       applyEssay(client, owner, { ...essay, body, evaluating: false, evaluation: result.evaluation, rewrites: [] }, result.quota);
     } catch (failure) {
       // Эссе удалили на другом устройстве (#78) — «Эссе не найдено», а не «Не получилось».
-      if (isEssayGone(failure)) { vanished(); return; }
+      if (isEssayGone(failure)) { vanished(); setPhase('write'); return; }
       // Ответ потерялся или оценка уже идёт: сервер мог списать оценку — ждём его, а не отправляем снова.
       if (uncertainFailure(failure)) { setPhase('waiting'); return; }
       setPhase('write');
@@ -710,7 +713,7 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice
       onResult(result.rewrite);
     } catch (failure) {
       // Эссе удалили на другом устройстве (#78) — «Эссе не найдено», а не «Не получилось».
-      if (isEssayGone(failure)) { essayVanished(client, owner, essay.id); return; }
+      if (isEssayGone(failure)) { essayVanished(client, owner, essay.id); setBusy(false); return; }
       // Ответ потерялся или проверка уже идёт: ждём сервер, а не отправляем снова (вторая оценка из 20).
       if (uncertainFailure(failure)) { onWait(paragraph); return; }
       setBusy(false);
