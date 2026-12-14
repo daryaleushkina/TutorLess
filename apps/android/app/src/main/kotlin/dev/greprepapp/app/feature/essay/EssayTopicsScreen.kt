@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -52,6 +51,7 @@ import dev.greprepapp.app.ui.NestedScreen
 import dev.greprepapp.app.ui.StatusLine
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.GpSecondaryButton
+import dev.greprepapp.design.GpSpinner
 import greprep.design.GpLayout
 import greprep.design.GpRadius
 import greprep.design.GpSize
@@ -191,7 +191,7 @@ private fun Topics(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(vertical = GpSpace.s8).testTag("essay.topics.loading"),
                 ) {
-                    CircularProgressIndicator(color = Gp.colors.text2, modifier = Modifier.size(GpSpace.s20))
+                    GpSpinner(color = Gp.colors.text2, modifier = Modifier.size(GpSpace.s20))
                     Text(stringResource(R.string.essay_topics_loading), style = Gp.type.meta, color = Gp.colors.text2)
                 }
             }
@@ -258,7 +258,7 @@ private fun TopicCard(
         ) {
             Text("“${topic.claim}”", style = Gp.type.body, color = Gp.colors.text, modifier = Modifier.weight(1f))
             if (starting == start) {
-                CircularProgressIndicator(color = Gp.colors.text2, modifier = Modifier.size(GpSpace.s20))
+                GpSpinner(color = Gp.colors.text2, modifier = Modifier.size(GpSpace.s20))
             } else {
                 Icon(painterResource(R.drawable.ic_chevron_right), null, tint = Gp.colors.text3, modifier = Modifier.size(GpSpace.s20))
             }

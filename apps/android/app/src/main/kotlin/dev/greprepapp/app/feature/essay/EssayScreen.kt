@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -59,6 +58,7 @@ import dev.greprepapp.app.ui.EmptyState
 import dev.greprepapp.app.ui.LoadingState
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.GpPrimaryButton
+import dev.greprepapp.design.GpSpinner
 import greprep.design.GpLayout
 import greprep.design.GpRadius
 import greprep.design.GpSize
@@ -455,7 +455,7 @@ private fun Waiting(
                         .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
                         .testTag("essay.waiting"),
             ) {
-                CircularProgressIndicator(color = Gp.colors.essay)
+                GpSpinner(color = Gp.colors.essay)
                 Text(
                     stringResource(R.string.essay_waiting),
                     style = Gp.type.h3,

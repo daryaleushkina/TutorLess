@@ -19,7 +19,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalInspectionMode
 import greprep.design.GpMotion
 import greprep.design.GpSize
 import greprep.design.GpSpace
@@ -115,12 +117,26 @@ fun GpPrimaryButton(
                 style = Gp.type.button,
                 modifier = Modifier.alpha(if (busy) 0f else 1f),
             )
-            if (busy) {
-                CircularProgressIndicator(
-                    color = colors.onAccent,
-                    modifier = Modifier.size(GpSpace.s20),
-                )
-            }
+            if (busy) GpSpinner(color = colors.onAccent, modifier = Modifier.size(GpSpace.s20))
         }
     }
 }
+
+/**
+ * Крутилка ожидания. В эталонах и превью (LocalInspectionMode) — неподвижная половина дуги, как у выбора экзамена
+ * (PickerProgress): кадр бесконечной анимации зависел от того, в какой миг его сняли, и снимки с крутилкой то сходились
+ * с эталоном, то нет (#118). В приложении — обычная анимация Material.
+ */
+@Composable
+fun GpSpinner(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (LocalInspectionMode.current) {
+        CircularProgressIndicator(progress = { STILL_PROGRESS }, modifier = modifier, color = color, trackColor = Color.Transparent)
+    } else {
+        CircularProgressIndicator(modifier = modifier, color = color)
+    }
+}
+
+private const val STILL_PROGRESS = 0.5f

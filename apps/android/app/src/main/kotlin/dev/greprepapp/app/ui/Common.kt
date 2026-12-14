@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +25,7 @@ import dev.greprepapp.api.models.Section
 import dev.greprepapp.app.R
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.GpPrimaryButton
+import dev.greprepapp.design.GpSpinner
 import dev.greprepapp.design.StudySection
 import greprep.design.GpLayout
 import greprep.design.GpSpace
@@ -147,7 +147,7 @@ fun LoadingState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(GpSpace.s12),
         ) {
-            CircularProgressIndicator(color = Gp.colors.text2)
+            GpSpinner(color = Gp.colors.text2)
             Text(text = text, style = Gp.type.meta, color = Gp.colors.text2)
         }
     }

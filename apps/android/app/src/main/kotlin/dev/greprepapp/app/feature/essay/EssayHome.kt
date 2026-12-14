@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,6 +33,7 @@ import dev.greprepapp.api.models.EssaySummary
 import dev.greprepapp.app.R
 import dev.greprepapp.app.ui.StatusLine
 import dev.greprepapp.design.Gp
+import dev.greprepapp.design.GpSpinner
 import greprep.design.GpRadius
 import greprep.design.GpSize
 import greprep.design.GpSpace
@@ -93,7 +93,7 @@ fun EssayHomeContent(
         when {
             list == null && state.loading -> {
                 Box(Modifier.fillMaxWidth().padding(GpSpace.s16), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Gp.colors.text2, modifier = Modifier.size(GpSpace.s24).testTag("essay.mine.loading"))
+                    GpSpinner(color = Gp.colors.text2, modifier = Modifier.size(GpSpace.s24).testTag("essay.mine.loading"))
                 }
             }
 

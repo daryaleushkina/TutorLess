@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import dev.greprepapp.app.R
 import dev.greprepapp.design.Gp
+import dev.greprepapp.design.GpSpinner
 import greprep.design.GpSignInApple
 import greprep.design.GpSignInGoogle
 import greprep.design.GpSize
@@ -146,7 +146,7 @@ private fun ProviderButton(
                 }
                 Text(text = text, style = textStyle, textAlign = TextAlign.Center)
             }
-            if (busy) CircularProgressIndicator(color = content, modifier = Modifier.size(GpSpace.s20))
+            if (busy) GpSpinner(color = content, modifier = Modifier.size(GpSpace.s20))
         }
     }
 }

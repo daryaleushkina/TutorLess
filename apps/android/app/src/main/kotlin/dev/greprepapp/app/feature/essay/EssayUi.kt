@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +60,7 @@ import dev.greprepapp.api.models.EssayBand
 import dev.greprepapp.api.models.EssayQuota
 import dev.greprepapp.app.R
 import dev.greprepapp.design.Gp
+import dev.greprepapp.design.GpSpinner
 import dev.greprepapp.design.SectionBackground
 import dev.greprepapp.design.pressScale
 import greprep.design.GpLayout
@@ -279,7 +279,7 @@ internal fun BusyContent(
 ) {
     Box(contentAlignment = Alignment.Center) {
         Box(Modifier.alpha(if (busy) 0f else 1f)) { content() }
-        if (busy) CircularProgressIndicator(color = color, modifier = Modifier.size(GpSpace.s20).testTag(tag))
+        if (busy) GpSpinner(color = color, modifier = Modifier.size(GpSpace.s20).testTag(tag))
     }
 }
 
