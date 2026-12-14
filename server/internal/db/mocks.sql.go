@@ -407,6 +407,81 @@ func (q *Queries) InsertMockFormItem(ctx context.Context, arg InsertMockFormItem
 	return err
 }
 
+const listMockAnswerKeys = `-- name: ListMockAnswerKeys :many
+SELECT a.part, a.position, a.question_id, a.option_ids, a.numeric_answer, a.sentence_id, a.flagged, a.answered_at,
+       a.elapsed_ms, a.correct, q.question_type, q.body, q.answer, q.numeric_answer AS question_numeric_answer,
+       p.body AS passage, (q.passage_id IS NOT NULL)::boolean AS has_passage,
+       (q.figure_id IS NOT NULL)::boolean AS has_figure
+FROM mock_answers a
+JOIN mock_parts mp ON mp.attempt_id = a.attempt_id AND mp.part = a.part
+JOIN questions q ON q.id = a.question_id
+LEFT JOIN question_passages p ON p.id = q.passage_id AND q.question_type = 'select_in_passage'
+WHERE a.attempt_id = $1
+ORDER BY mp.position, a.position
+`
+
+type ListMockAnswerKeysRow struct {
+	Part                  string
+	Position              int
+	QuestionID            uuid.UUID
+	OptionIds             []string
+	NumericAnswer         []byte
+	SentenceID            *string
+	Flagged               bool
+	AnsweredAt            *time.Time
+	ElapsedMs             *int
+	Correct               *bool
+	QuestionType          string
+	Body                  []byte
+	Answer                []string
+	QuestionNumericAnswer []byte
+	Passage               []byte
+	HasPassage            bool
+	HasFigure             bool
+}
+
+// Вопросы попытки с условием, ключом и разбором — по порядку частей и позиций.
+// Ответы попытки с тем, что нужно проверке ответа, правилам балла и возможностям клиента, — без разборов, рисунков и
+// тем (ревью s2b п. 30): их читают каждый ответ, автосохранение и опрос. Текст отрывка — только у «выделить
+// предложение»: остальным он для проверки не нужен. Вид с разборами — ListMockAnswers, когда попытка отдаётся клиенту.
+func (q *Queries) ListMockAnswerKeys(ctx context.Context, attemptID uuid.UUID) ([]ListMockAnswerKeysRow, error) {
+	rows, err := q.db.Query(ctx, listMockAnswerKeys, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMockAnswerKeysRow{}
+	for rows.Next() {
+		var i ListMockAnswerKeysRow
+		if err := rows.Scan(
+			&i.Part,
+			&i.Position,
+			&i.QuestionID,
+			&i.OptionIds,
+			&i.NumericAnswer,
+			&i.SentenceID,
+			&i.Flagged,
+			&i.AnsweredAt,
+			&i.ElapsedMs,
+			&i.Correct,
+			&i.QuestionType,
+			&i.Body,
+			&i.Answer,
+			&i.QuestionNumericAnswer,
+			&i.Passage,
+			&i.HasPassage,
+			&i.HasFigure,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMockAnswers = `-- name: ListMockAnswers :many
 SELECT a.part, a.position, a.question_id, a.option_ids, a.numeric_answer, a.sentence_id, a.flagged, a.answered_at,
        a.elapsed_ms, a.correct, q.id, q.question_type, q.topic_id, q.difficulty, q.status, q.body, q.answer, q.explanation, q.created_at, q.updated_at, q.numeric_answer, q.passage_id, q.figure_id, q.usage, t.id, t.section, t.title_ru, t.title_en, t.position, t.exam_id, p.body AS passage, f.body AS figure
@@ -437,8 +512,8 @@ type ListMockAnswersRow struct {
 	Figure        []byte
 }
 
-// Вопросы попытки с условием, ключом и разбором — по порядку частей и позиций.
-// Задание и тема — sqlc.embed, как в ListTrainingItems (questionOf один на оба).
+// Задание и тема — sqlc.embed, как в ListTrainingItems (questionOf один на оба). Вид попытки для клиента: только
+// части с вопросами (вопросы части появляются при её старте).
 func (q *Queries) ListMockAnswers(ctx context.Context, attemptID uuid.UUID) ([]ListMockAnswersRow, error) {
 	rows, err := q.db.Query(ctx, listMockAnswers, attemptID)
 	if err != nil {

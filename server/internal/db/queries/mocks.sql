@@ -105,7 +105,23 @@ SET verbal_point = sqlc.narg(verbal_point), verbal_low = sqlc.narg(verbal_low), 
 WHERE id = sqlc.arg(id) AND finished_at IS NOT NULL;
 
 -- Вопросы попытки с условием, ключом и разбором — по порядку частей и позиций.
--- Задание и тема — sqlc.embed, как в ListTrainingItems (questionOf один на оба).
+-- Ответы попытки с тем, что нужно проверке ответа, правилам балла и возможностям клиента, — без разборов, рисунков и
+-- тем (ревью s2b п. 30): их читают каждый ответ, автосохранение и опрос. Текст отрывка — только у «выделить
+-- предложение»: остальным он для проверки не нужен. Вид с разборами — ListMockAnswers, когда попытка отдаётся клиенту.
+-- name: ListMockAnswerKeys :many
+SELECT a.part, a.position, a.question_id, a.option_ids, a.numeric_answer, a.sentence_id, a.flagged, a.answered_at,
+       a.elapsed_ms, a.correct, q.question_type, q.body, q.answer, q.numeric_answer AS question_numeric_answer,
+       p.body AS passage, (q.passage_id IS NOT NULL)::boolean AS has_passage,
+       (q.figure_id IS NOT NULL)::boolean AS has_figure
+FROM mock_answers a
+JOIN mock_parts mp ON mp.attempt_id = a.attempt_id AND mp.part = a.part
+JOIN questions q ON q.id = a.question_id
+LEFT JOIN question_passages p ON p.id = q.passage_id AND q.question_type = 'select_in_passage'
+WHERE a.attempt_id = $1
+ORDER BY mp.position, a.position;
+
+-- Задание и тема — sqlc.embed, как в ListTrainingItems (questionOf один на оба). Вид попытки для клиента: только
+-- части с вопросами (вопросы части появляются при её старте).
 -- name: ListMockAnswers :many
 SELECT a.part, a.position, a.question_id, a.option_ids, a.numeric_answer, a.sentence_id, a.flagged, a.answered_at,
        a.elapsed_ms, a.correct, sqlc.embed(q), sqlc.embed(t), p.body AS passage, f.body AS figure

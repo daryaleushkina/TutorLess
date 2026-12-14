@@ -95,10 +95,10 @@ func formsOfItems(rows []db.ListTrainingItemsRow) []sessionForm {
 	return forms
 }
 
-func formsOfMockAnswers(rows []db.ListMockAnswersRow) []sessionForm {
+func formsOfMockAnswers(rows []db.ListMockAnswerKeysRow) []sessionForm {
 	forms := make([]sessionForm, len(rows))
 	for i, r := range rows {
-		forms[i] = sessionForm{questionType: r.Question.QuestionType, passage: len(r.Passage) > 0, figure: len(r.Figure) > 0}
+		forms[i] = sessionForm{questionType: r.QuestionType, passage: r.HasPassage, figure: r.HasFigure}
 	}
 	return forms
 }

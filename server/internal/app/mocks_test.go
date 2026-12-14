@@ -372,6 +372,21 @@ func TestMockBatchKeepsTheLatestAnswerPerPosition(t *testing.T) {
 	}
 }
 
+// Ответ и автосохранение не читают разборы, рисунки и темы вопросов (ревью s2b п. 30: 210 КБ из базы на ответ): даже
+// испорченный разбор их не роняет — его читает только вид попытки.
+func TestMockAnswerReadsOnlyTheKey(t *testing.T) {
+	t.Parallel()
+	e, clock, form := newMockEnv(t)
+	token, _ := e.devSignIn(t, "answer-key-only", "")
+	id := e.startMock(t, token, "verbal")["id"].(string)
+	e.mockPart(t, token, id, "verbal1", "start", nil)
+	e.exec(t, `UPDATE questions SET explanation = '"broken"' WHERE id IN (SELECT question_id FROM mock_answers)`)
+	answer := keyAnswer(t, form, form.Layout.Verbal.S1[0].String(), 0, true, clock.Now())
+	if r := e.mockCall(t, token, "POST", "/api/mocks/attempts/"+id+"/parts/verbal1/answers", map[string]any{"answers": []any{answer}}); r.status != http.StatusNoContent {
+		t.Fatalf("answer with a broken explanation elsewhere: %d %s", r.status, r.raw)
+	}
+}
+
 func TestMockRefusals(t *testing.T) {
 	t.Parallel()
 	e, clock, form := newMockEnv(t)
@@ -761,7 +776,9 @@ func TestMockStorageFailures(t *testing.T) {
 		{"start a part", "verbal", nil, failWrites("mock_parts", "UPDATE"), post("/api/mocks/attempts/{id}/parts/verbal1/start", nil)},
 		{"section questions", "verbal", nil, failWrites("mock_answers", "INSERT"), post("/api/mocks/attempts/{id}/parts/verbal1/start", nil)},
 		{"save an answer", "verbal", []string{"verbal1"}, failWrites("mock_answers", "UPDATE"), answers},
-		{"broken question", "verbal", []string{"verbal1"}, `UPDATE questions SET explanation = '"broken"' WHERE id IN (SELECT question_id FROM mock_answers)`, answers},
+		// Ответ читает только ключ задания (ревью s2b п. 30): испорченное условие роняет ответ, испорченный разбор — вид.
+		{"broken question key", "verbal", []string{"verbal1"}, `UPDATE questions SET body = '"broken"' WHERE id IN (SELECT question_id FROM mock_answers)`, answers},
+		{"broken question view", "verbal", []string{"verbal1"}, `UPDATE questions SET explanation = '"broken"' WHERE id IN (SELECT question_id FROM mock_answers)`, get("/api/mocks/attempts/{id}")},
 		{"save the essay", "essay", []string{"essay"}, failWrites("mock_essays", "INSERT"), essay},
 		{"close a part", "verbal", []string{"verbal1"}, failWrites("mock_parts", "UPDATE"), post("/api/mocks/attempts/{id}/parts/verbal1/finish", finish)},
 		{"route the second section", "verbal", []string{"verbal1"}, `CREATE OR REPLACE FUNCTION fail_mock_stage() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.stage IS DISTINCT FROM OLD.stage THEN RAISE EXCEPTION 'test stage failure'; END IF; RETURN NEW; END $$;
