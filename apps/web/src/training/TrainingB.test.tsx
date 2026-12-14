@@ -173,6 +173,8 @@ test('B: отмеченных нет; развёрнутые варианты TC
   // Пустой фильтр — с выходом к полному списку (#96).
   await screen.getByRole('button', { name: 'Показать все' }).click();
   await expect.element(screen.getByRole('button', { name: 'Все · 3' })).toHaveAttribute('aria-pressed', 'true');
+  // Нажатая кнопка исчезла вместе с пустым фильтром — фокус на выбранном фильтре «Все», а не в начале страницы.
+  await expect.element(screen.getByRole('button', { name: 'Все · 3' })).toHaveFocus();
   await expect.element(screen.getByRole('link', { name: /^Вопрос 3,/ })).toBeVisible();
   await screen.getByRole('button', { name: 'Ошибки · 2' }).click();
   await screen.getByRole('link', { name: /^Вопрос 2,/ }).click();
