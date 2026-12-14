@@ -50,7 +50,7 @@ function BuilderStatus({ offline, unavailable, retry }: { offline: boolean; unav
     <h1 className={styles.title}>{t.training.training_new}</h1>
     {unavailable || offline ? <StatusScreen heading="h2" live title={offline ? t.training.training_offline_title : t.training.training_failed_title}
       text={offline ? t.training.training_offline_message : t.training.training_failed_message}
-      retry={{ ...retry, labels: { retry: t.training.training_retry, retrying: t.home.retrying } }} /> : <p role="status">{t.training.training_loading}</p>}
+      retry={retry} /> : <p role="status">{t.training.training_loading}</p>}
   </div></FocusLayout>;
 }
 

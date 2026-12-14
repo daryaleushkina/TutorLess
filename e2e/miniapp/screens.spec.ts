@@ -66,7 +66,7 @@ test('загрузка — скелет T5', async ({ page, watch, tgUser, tgThe
   await expect(page.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
 });
 
-test('не получилось загрузить тренировку — «Повторить»', async ({ page, watch, tgUser, tgTheme, tgPlatform, tgInsets, me }) => {
+test('не получилось загрузить тренировку — «Попробовать снова»', async ({ page, watch, tgUser, tgTheme, tgPlatform, tgInsets, me }) => {
   test.info().annotations.push({ type: 'expects-5xx', description: 'сервер «падает» нарочно' });
   watch(page);
   await me.api('PUT', '/me/exam', { exam: 'gre' });

@@ -142,7 +142,6 @@ const trainingRu = {
   training_offline_message: "Чтобы начать тренировку, нужна сеть: задания скачаются целиком, и дальше можно без неё.",
   training_failed_title: "Не получилось загрузить темы",
   training_failed_message: "Мы уже знаем об ошибке. Попробуйте ещё раз чуть позже.",
-  training_retry: "Повторить",
   training_missing_title: "Тренировки нет на устройстве",
   training_missing_message: "Она могла устареть. Начните новую с экрана «Тренировка».",
   question_close: "Закрыть тренировку",
@@ -263,7 +262,6 @@ const trainingEn = {
   training_offline_message: "Starting a practice needs a connection: the questions download in full, and after that you can go offline.",
   training_failed_title: "Couldn’t load topics",
   training_failed_message: "We already know about it. Please try again a little later.",
-  training_retry: "Try again",
   training_missing_title: "This practice isn’t on the device",
   training_missing_message: "It may have expired. Start a new one from Practice.",
   question_close: "Close practice",
@@ -329,7 +327,7 @@ export interface Dict {
     questions: string; topicScore: (correct: number, total: number) => string; repeatMistakes: (count: string) => string;
   };
   settings: { signOut: string; signOutFailed: string; signOutOffline: string; signOutUnsentTitle: string; signOutUnsentText: (unsent: Unsent) => string; signOutUnknownTitle: string; signOutKeepText: string; signOutSending: string; signOutKeep: string; signOutDelete: string; signOutCancel: string; signOutOthers: string; signOutOthersDone: string; version: (v: string) => string; language: string; theme: string; textSize: string; light: string; dark: string; normal: string; large: string; subscription: string; identities: string; contact: string; saveFailed: string; localeFailed: string; telegram: string };
-  exams: { title: string; lead: string; gre: string; toefl: string; chooseFailed: string; changeFailed: string; offline: string; note: string };
+  exams: { title: string; lead: string; gre: string; toefl: string; chooseFailed: string; changeFailed: string; catalogFailed: string; offline: string; note: string };
   signIn: {
     tagline: string; title: string;
     /** Пока проверяется сессия: вошедший с лендинга не видит кнопок входа. */
@@ -427,7 +425,7 @@ const dictRu: Dict = {
     signOutOthersDone: 'Вы вышли на всех других устройствах.',
     version: (v) => `Версия ${v}`, language: 'Язык', theme: 'Тема', textSize: 'Размер текста', light: 'Светлая', dark: 'Тёмная', normal: 'Обычный', large: 'Крупнее', subscription: 'Подписка', identities: 'Способы входа', contact: 'Написать нам', saveFailed: 'Не получилось сохранить настройку на устройстве. Попробуйте ещё раз.', localeFailed: 'Не получилось сохранить язык. Попробуйте ещё раз.', telegram: 'Вход через Telegram',
   },
-  exams: { title: 'К какому экзамену готовитесь?', lead: 'От него зависят задания, слова и пробный экзамен. Сменить можно в любой момент.', gre: 'Магистратура и PhD', toefl: 'Английский для учёбы', chooseFailed: 'Не получилось сохранить выбор. Попробуйте ещё раз.', changeFailed: 'Не получилось сменить экзамен. Попробуйте ещё раз.', offline: 'Нет сети — выбрать экзамен получится, когда она вернётся.', note: 'У каждого экзамена свой прогресс, при смене он не теряется.' },
+  exams: { title: 'К какому экзамену готовитесь?', lead: 'От него зависят задания, слова и пробный экзамен. Сменить можно в любой момент.', gre: 'Магистратура и PhD', toefl: 'Английский для учёбы', chooseFailed: 'Не получилось сохранить выбор. Попробуйте ещё раз.', catalogFailed: 'Не получилось загрузить экзамены.', changeFailed: 'Не получилось сменить экзамен. Попробуйте ещё раз.', offline: 'Нет сети — выбрать экзамен получится, когда она вернётся.', note: 'У каждого экзамена свой прогресс, при смене он не теряется.' },
   signIn: {
     title: 'GRE® и TOEFL® без репетитора',
     tagline: 'Вопросы как на настоящем экзамене и разбор каждой ошибки на вашем языке.',
@@ -528,7 +526,7 @@ const dictEn: Dict = {
     signOutOthersDone: 'You’re signed out on all other devices.',
     version: (v) => `Version ${v}`, language: 'Language', theme: 'Theme', textSize: 'Text size', light: 'Light', dark: 'Dark', normal: 'Normal', large: 'Larger', subscription: 'Subscription', identities: 'Sign-in methods', contact: 'Contact us', saveFailed: 'Couldn’t save this setting on your device. Please try again.', localeFailed: 'Couldn’t save your language. Please try again.', telegram: 'Signed in with Telegram',
   },
-  exams: { title: 'Which exam are you preparing for?', lead: 'Your questions, words and practice tests depend on it. You can change it anytime.', gre: 'Graduate school and PhD', toefl: 'English for study', chooseFailed: 'Couldn’t save your choice. Please try again.', changeFailed: 'Couldn’t change the exam. Please try again.', offline: 'You need a connection to choose an exam.', note: 'Each exam keeps its own progress when you switch.' },
+  exams: { title: 'Which exam are you preparing for?', lead: 'Your questions, words and practice tests depend on it. You can change it anytime.', gre: 'Graduate school and PhD', toefl: 'English for study', chooseFailed: 'Couldn’t save your choice. Please try again.', catalogFailed: 'Couldn’t load the exams.', changeFailed: 'Couldn’t change the exam. Please try again.', offline: 'You need a connection to choose an exam.', note: 'Each exam keeps its own progress when you switch.' },
   signIn: {
     title: 'GRE® and TOEFL® without a tutor',
     tagline: 'Exam-style questions with explanations for every mistake in your language.',

@@ -30,6 +30,9 @@
 .dialog[data-wide] .sheetTitle { font: var(--font-h3); }
 .notice { display: flex; align-items: center; gap: var(--space-8); color: var(--color-text-2); font: var(--font-meta); }
 .noticeText { display: flex; align-items: center; gap: var(--space-8); margin: 0; }
+/* Кнопка повтора — вторичная, как у строки отказа месяца на «Прогрессе» (.progressInline button), а не системная браузера:
+   касание — не меньше --size-tap-target (DESIGN.md, #111). */
+.retry { flex: none; min-height: var(--size-tap-target); padding: 0 var(--space-12); border: 0; border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text); font: var(--font-action); }
 .notice svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--color-wrong); flex: none; }
 @media (min-width: 900px) { .page { padding: var(--space-32) var(--space-40) var(--space-48); } .choose { margin: auto 0; padding: var(--space-40) 0 var(--space-72); align-self: center; width: 100%; max-width: var(--layout-content-max); gap: var(--space-32); } .list[data-picker] { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-14); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }

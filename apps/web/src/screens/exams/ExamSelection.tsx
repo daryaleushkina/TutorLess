@@ -85,15 +85,17 @@ export function ExamSelection({ anchor, close }: { anchor?: HTMLElement; close?:
     if (!anchor && selected === null && (startParam === 'gre' || startParam === 'toefl') && exams.data?.exams.some((exam) => exam.id === startParam)) void choose(startParam);
   }, [anchor, selected, startParam, exams.data, choose]);
   const failed = problem ?? (exams.isError ? isApiError(exams.error) && exams.error.kind === 'network' ? 'offline' : 'failed' : null);
+  // Не загрузился сам каталог — своя строка, а не «не получилось сохранить выбор»: человек ещё ничего не выбирал (#111).
+  const catalogFailed = !problem && exams.isError;
   const content = <>
     <div className={styles.head}><h1 className={anchor ? styles.sheetTitle : styles.title}>{anchor ? t.navigation.exam : t.exams.title}</h1>
     {!anchor && <p className={styles.lead}>{t.exams.lead}</p>}</div>
     {exams.data ? <div className={styles.list} role={anchor ? 'group' : undefined} aria-label={t.navigation.exam} data-picker={!anchor || undefined}>
       {exams.data.exams.map((exam) => <ExamCard key={exam.id} exam={exam} picker={!anchor} selected={exam.id === selected} busy={busy === exam.id} disabled={busy !== null} choose={() => void choose(exam.id)} />)}
-    </div> : <p role="status">{t.home.loading}</p>}
+    </div> : !exams.isError && <p role="status">{t.home.loading}</p>}
     {/* Кнопка — рядом с сообщением, а не в нём: alert читается целиком, и смена её подписи на «Загружаем…» заставила бы
         диктора перебить человека и перечитать отказ дважды (обзор интерфейса, #110). */}
-    {failed && <div className={styles.notice}><p role="alert" className={styles.noticeText}>{failed === 'offline' ? <OfflineIcon /> : <AlertIcon />}<span>{failed === 'offline' ? t.exams.offline : anchor ? t.exams.changeFailed : t.exams.chooseFailed}</span></p>{exams.isError && <RetryButton retrying={isRetrying(exams)} onRetry={() => void exams.refetch()} />}</div>}
+    {failed && <div className={styles.notice}><p role="alert" className={styles.noticeText}>{failed === 'offline' ? <OfflineIcon /> : <AlertIcon />}<span>{failed === 'offline' ? t.exams.offline : catalogFailed ? t.exams.catalogFailed : anchor ? t.exams.changeFailed : t.exams.chooseFailed}</span></p>{exams.isError && <RetryButton className={styles.retry} retrying={isRetrying(exams)} onRetry={() => void exams.refetch()} />}</div>}
     {anchor && <p className={styles.note}>{t.exams.note}</p>}
   </>;
   const touchStart = useRef<number | null>(null);

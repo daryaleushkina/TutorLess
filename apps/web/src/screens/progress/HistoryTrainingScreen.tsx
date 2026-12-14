@@ -38,7 +38,7 @@ export function HistoryTrainingScreen() {
   // Те же состояния, что у ReadTraining. Свой код, а не сам ReadTraining: он из пакета тренировки, а пакет разделов
   // может статически тянуть только то, что уже загружено с первым экраном (sections.build.test.ts).
   const state = storage === 'blocked' ? <StatusScreen live title={t.training.training_updating_title} text={t.training.training_updating_message}
-    action={{ label: t.training.training_retry, onClick: trainingRepository.retryStorage }} />
+    action={{ label: t.home.retry, onClick: trainingRepository.retryStorage }} />
     : storage === 'unavailable' ? <StatusScreen title={t.training.training_storage_title} text={t.training.training_storage_message} />
       : training.isPending ? <p role="status" className={styles.wordsNotice}>{t.home.loading}</p>
         : training.offline || training.failed ? <StatusScreen live title={training.offline ? t.home.offlineTitle : t.home.failedTitle}

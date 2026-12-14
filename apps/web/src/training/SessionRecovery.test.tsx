@@ -88,7 +88,7 @@ test('блокировка обновления IndexedDB объясняет о�
   vi.spyOn(trainingRepository.store, 'signIn').mockRejectedValueOnce(new TrainingStorageBlockedError());
   const { screen } = await renderApp({ path: '/training/new' });
   await expect.element(screen.getByText('Закройте другие вкладки приложения и попробуйте снова.', { exact: true })).toBeVisible();
-  await screen.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await screen.getByRole('button', { name: 'Попробовать снова', exact: true }).click();
   await expect.element(screen.getByRole('button', { name: /Начать ·/ })).toBeEnabled();
 });
 
@@ -103,7 +103,7 @@ for (const route of ['', '/review', '/report/0']) test(`блокировка х�
   vi.spyOn(trainingRepository.store, 'signIn').mockRejectedValueOnce(new TrainingStorageBlockedError());
   const { screen } = await renderApp({ path: `/training/${training.session.id}${route}` });
   await expect.element(screen.getByRole('heading', { name: 'Обновляем тренировки', exact: true })).toBeVisible();
-  await screen.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await screen.getByRole('button', { name: 'Попробовать снова', exact: true }).click();
   await expect.element(screen.getByRole('heading', { name: 'Обновляем тренировки', exact: true })).not.toBeInTheDocument();
   if (route.startsWith('/report')) await expect.element(screen.getByRole('textbox', { name: 'Что не так' })).toBeVisible();
   else await expect.element(screen.getByRole('heading', { level: 1 })).toBeVisible();

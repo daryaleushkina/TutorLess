@@ -269,7 +269,7 @@ test('форма показывает блокировку миграции оч
   vi.spyOn(trainingRepository.store, 'putReport').mockRejectedValueOnce(new TrainingStorageBlockedError());
   await screen.getByRole('button', { name: 'Отправить', exact: true }).click();
   await expect.element(screen.getByText('Закройте другие вкладки приложения и попробуйте снова.', { exact: true })).toBeVisible();
-  await screen.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await screen.getByRole('button', { name: 'Попробовать снова', exact: true }).click();
   await expect.element(screen.getByRole('textbox', { name: 'Что не так' })).toBeVisible();
 });
 

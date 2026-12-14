@@ -51,5 +51,5 @@ export function TrainingHeading({ children, className = styles.title }: { childr
 export function TrainingStorageBlocked({ heading = 'h1' }: { heading?: 'h1' | 'h2' }) {
   const { t } = useI18n();
   return <StatusScreen live heading={heading} title={t.training.training_updating_title} text={t.training.training_updating_message}
-    action={{ label: t.training.training_retry, onClick: trainingRepository.retryStorage }} />;
+    action={{ label: t.home.retry, onClick: trainingRepository.retryStorage }} />;
 }

@@ -42,8 +42,18 @@ test('T3: каталог не загрузился, повтор получае�
   let fail = true;
   fakeServer({ ...fresh, 'GET /api/exams': () => fail ? apiError(500, 'internal') : json(EXAMS) });
   const { screen, queryClient } = await renderApp({ path: '/training' });
-  await expect.element(screen.getByRole('alert')).toBeVisible();
-  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
+  // #111: отказ каталога — своя строка, а не «не получилось сохранить выбор»: человек ещё ничего не выбирал; и без
+  // «Загружаем тренировку» рядом с отказом.
+  await expect.element(screen.getByRole('alert')).toHaveTextContent('Не получилось загрузить экзамены.');
+  expect(screen.getByRole('status').filter({ hasText: 'Загружаем тренировку' }).elements()).toHaveLength(0);
+  // Кнопка повтора — в стиле проекта и не меньше цели касания (DESIGN.md), а не системная браузера.
+  const retry = screen.getByRole('button', { name: 'Попробовать снова' });
+  const probe = document.createElement('div');
+  probe.style.height = 'var(--size-tap-target)';
+  document.body.append(probe);
+  expect((retry.element() as HTMLElement).getBoundingClientRect().height).toBeGreaterThanOrEqual(probe.getBoundingClientRect().height);
+  probe.remove();
+  await clickRecovering(queryClient, retry, () => { fail = false; });
   await expect.element(screen.getByRole('button', { name: /^GRE/ })).toBeVisible();
 });
 

@@ -142,7 +142,7 @@ for (const offline of [true, false]) test(`опции недоступны: ${of
   } });
   const { screen, queryClient } = await renderApp({ path: '/training/new' });
   await expect.element(screen.getByText(offline ? 'Нет сети' : 'Не получилось загрузить темы', { exact: true })).toBeVisible();
-  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Повторить' }), () => { failing = false; });
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { failing = false; });
   await expect.element(screen.getByRole('group', { name: 'Вопросов', exact: true })).toBeVisible();
 });
 test('загрузка тем объявлена, затем открывается форма', async () => {
