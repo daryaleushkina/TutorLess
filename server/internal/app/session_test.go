@@ -122,6 +122,37 @@ func TestTelegramSessionIdle(t *testing.T) {
 	}
 }
 
+// Срок сессии, продление и создание — одними часами сервиса, а не now() базы: тест с подменёнными часами видит,
+// как сессия живёт простоем, продлевается работой и протухает (ревью s1 качество п. 3).
+func TestSessionLivesByServiceClock(t *testing.T) {
+	t.Parallel()
+	clock := &mockClock{now: time.Now().UTC().Add(-90 * 24 * time.Hour).Truncate(time.Second)}
+	e := newEnvWithClock(t, nil, clock.Now)
+	token, _ := e.devSignIn(t, "clock-session", "")
+	me := func() int { return e.do(t, call{method: "GET", path: "/api/me", bearer: token}).status }
+	// Девяносто дней назад по настоящим часам, но для сервиса — сейчас: сессия жива.
+	if got := me(); got != http.StatusOK {
+		t.Fatalf("fresh session: %d", got)
+	}
+	// Простой 29 дней из 30 — жива, и работа продлевает её на новые 30 дней от часов сервиса.
+	clock.advance(29 * 24 * time.Hour)
+	if got := me(); got != http.StatusOK {
+		t.Fatalf("after 29 idle days: %d", got)
+	}
+	var idle time.Time
+	if err := e.pool.QueryRow(t.Context(), "SELECT idle_expires_at FROM sessions WHERE token_hash = $1", auth.HashSessionToken(token)).Scan(&idle); err != nil {
+		t.Fatal(err)
+	}
+	if want := clock.Now().Add(30 * 24 * time.Hour); !idle.Equal(want) {
+		t.Fatalf("touched idle expiry = %v, want %v", idle, want)
+	}
+	// Ещё 31 день простоя — протухла.
+	clock.advance(31 * 24 * time.Hour)
+	if got := me(); got != http.StatusUnauthorized {
+		t.Fatalf("after 31 idle days: %d, want 401", got)
+	}
+}
+
 // Короткий срок простоя (меньше часа) продлевается работой, а не истекает посреди неё.
 func TestShortSessionIdleIsExtended(t *testing.T) {
 	t.Parallel()
@@ -237,7 +268,7 @@ func TestTouchSessionWritesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	params := db.TouchSessionParams{IdleExpiresAt: now.Add(24 * time.Hour), TokenHash: auth.HashSessionToken(token), SeenBefore: now.Add(-time.Hour)}
+	params := db.TouchSessionParams{Now: now, IdleExpiresAt: now.Add(24 * time.Hour), TokenHash: auth.HashSessionToken(token), SeenBefore: now.Add(-time.Hour)}
 	q := db.New(e.pool)
 	first, err := q.TouchSession(ctx, params)
 	if err != nil {

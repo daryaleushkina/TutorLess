@@ -34,13 +34,15 @@ func Run(ctx context.Context, log *slog.Logger, q *db.Queries) {
 func Once(ctx context.Context, log *slog.Logger, q *db.Queries) {
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	// Сроки сессий и id_token сервер считает своими часами (а не now() базы) — уборка сверяется с теми же.
+	now := time.Now()
 	for _, job := range []struct {
 		name string
 		run  func(context.Context) (int64, error)
 	}{
-		{"sessions", q.DeleteExpiredSessions},
+		{"sessions", func(ctx context.Context) (int64, error) { return q.DeleteExpiredSessions(ctx, now) }},
 		{"client errors", q.DeleteOldClientErrors},
-		{"used id tokens", q.DeleteExpiredIDTokens},
+		{"used id tokens", func(ctx context.Context) (int64, error) { return q.DeleteExpiredIDTokens(ctx, now) }},
 		{"idempotency keys", q.DeleteOldIdempotencyKeys},
 	} {
 		if n, err := job.run(cctx); err != nil {

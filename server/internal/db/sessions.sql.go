@@ -13,23 +13,27 @@ import (
 )
 
 const createSession = `-- name: CreateSession :exec
-INSERT INTO sessions (token_hash, user_id, client_kind, idle_expires_at, absolute_expires_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO sessions (token_hash, user_id, client_kind, created_at, last_seen_at, idle_expires_at, absolute_expires_at)
+VALUES ($1, $2, $3, $4, $4, $5, $6)
 `
 
 type CreateSessionParams struct {
 	TokenHash         []byte
 	UserID            uuid.UUID
 	ClientKind        string
+	Now               time.Time
 	IdleExpiresAt     time.Time
 	AbsoluteExpiresAt time.Time
 }
 
+// Время сессий — одними часами сервиса (@now), а не now() базы: создание, проверка срока и продление сверяются с тем
+// же временем, и тест с подменёнными часами проверяет протухание (ревью s1 качество п. 3).
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
 	_, err := q.db.Exec(ctx, createSession,
 		arg.TokenHash,
 		arg.UserID,
 		arg.ClientKind,
+		arg.Now,
 		arg.IdleExpiresAt,
 		arg.AbsoluteExpiresAt,
 	)
@@ -37,12 +41,12 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
-DELETE FROM sessions WHERE idle_expires_at <= now()
+DELETE FROM sessions WHERE idle_expires_at <= $1
 `
 
 // Истёкшие — по простою (индекс sessions_idle_expires_at_idx): абсолютный срок наступает не раньше.
-func (q *Queries) DeleteExpiredSessions(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredSessions)
+func (q *Queries) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredSessions, now)
 	if err != nil {
 		return 0, err
 	}
@@ -78,8 +82,13 @@ SELECT s.token_hash, s.client_kind, s.last_seen_at, s.idle_expires_at, u.id, u.n
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = $1
-  AND s.idle_expires_at > now()
+  AND s.idle_expires_at > $2
 `
+
+type GetLiveSessionParams struct {
+	TokenHash []byte
+	Now       time.Time
+}
 
 type GetLiveSessionRow struct {
 	TokenHash     []byte
@@ -95,8 +104,8 @@ type GetLiveSessionRow struct {
 }
 
 // Сессия жива, пока не истёк простой: он не позже абсолютного срока (CHECK sessions_idle_within_absolute).
-func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLiveSessionRow, error) {
-	row := q.db.QueryRow(ctx, getLiveSession, tokenHash)
+func (q *Queries) GetLiveSession(ctx context.Context, arg GetLiveSessionParams) (GetLiveSessionRow, error) {
+	row := q.db.QueryRow(ctx, getLiveSession, arg.TokenHash, arg.Now)
 	var i GetLiveSessionRow
 	err := row.Scan(
 		&i.TokenHash,
@@ -115,13 +124,14 @@ func (q *Queries) GetLiveSession(ctx context.Context, tokenHash []byte) (GetLive
 
 const touchSession = `-- name: TouchSession :execrows
 UPDATE sessions
-SET last_seen_at = now(),
-    idle_expires_at = least($1::timestamptz, absolute_expires_at)
-WHERE token_hash = $2
-  AND last_seen_at < $3::timestamptz
+SET last_seen_at = $1,
+    idle_expires_at = least($2::timestamptz, absolute_expires_at)
+WHERE token_hash = $3
+  AND last_seen_at < $4::timestamptz
 `
 
 type TouchSessionParams struct {
+	Now           time.Time
 	IdleExpiresAt time.Time
 	TokenHash     []byte
 	SeenBefore    time.Time
@@ -130,7 +140,12 @@ type TouchSessionParams struct {
 // Продление простоя — не дальше абсолютного срока. Параллельные запросы одной сессии видят старый last_seen_at
 // все разом; условие оставляет запись только первому.
 func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, touchSession, arg.IdleExpiresAt, arg.TokenHash, arg.SeenBefore)
+	result, err := q.db.Exec(ctx, touchSession,
+		arg.Now,
+		arg.IdleExpiresAt,
+		arg.TokenHash,
+		arg.SeenBefore,
+	)
 	if err != nil {
 		return 0, err
 	}

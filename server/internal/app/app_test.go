@@ -55,11 +55,6 @@ func newEnvWithClock(t *testing.T, mutate func(*config.Config), now func() time.
 		SessionIdle:     30 * 24 * time.Hour,
 		SessionAbsolute: 180 * 24 * time.Hour,
 	}
-	// SQL проверяет срок сессии по реальным часам: прошлый календарь теста не должен протухать.
-	if offset := time.Since(now()); offset > 0 {
-		cfg.SessionIdle += offset
-		cfg.SessionAbsolute += offset
-	}
 	if mutate != nil {
 		mutate(&cfg)
 	}

@@ -171,18 +171,19 @@ func (s *Service) authenticate(ctx context.Context, token string) (context.Conte
 	}
 	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	row, err := s.q.GetLiveSession(qctx, hash)
+	// Срок сессии и продление — одними часами сервиса: тесты с подменёнными часами проверяют протухание.
+	now := s.now()
+	row, err := s.q.GetLiveSession(qctx, db.GetLiveSessionParams{TokenHash: hash, Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ctx, ogenerrors.ErrSkipServerSecurity
 	}
 	if err != nil {
 		return ctx, apperr.New(apperr.Unavailable, "database unavailable", fmt.Errorf("load session: %w", err))
 	}
-	now := s.now()
 	idle := s.sessionIdle(row.ClientKind)
 	if every := touchInterval(idle); now.Sub(row.LastSeenAt) > every {
 		// Продление — по возможности: его сбой не валит запрос с живой сессией, до конца срока ещё далеко.
-		_, err := s.q.TouchSession(qctx, db.TouchSessionParams{IdleExpiresAt: now.Add(idle), TokenHash: hash, SeenBefore: now.Add(-every)})
+		_, err := s.q.TouchSession(qctx, db.TouchSessionParams{Now: now, IdleExpiresAt: now.Add(idle), TokenHash: hash, SeenBefore: now.Add(-every)})
 		if err != nil {
 			s.log.LogAttrs(ctx, slog.LevelWarn, "touch session failed", slog.String("error", err.Error()))
 		}
@@ -364,6 +365,7 @@ func (s *Service) signIn(ctx context.Context, r signInRequest) (*api.SessionHead
 			TokenHash:         hash,
 			UserID:            user.ID,
 			ClientKind:        string(r.clientKind),
+			Now:               now,
 			IdleExpiresAt:     idle,
 			AbsoluteExpiresAt: absolute,
 		}); err != nil {

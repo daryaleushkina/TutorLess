@@ -11,11 +11,11 @@ import (
 )
 
 const deleteExpiredIDTokens = `-- name: DeleteExpiredIDTokens :execrows
-DELETE FROM used_id_tokens WHERE expires_at <= now()
+DELETE FROM used_id_tokens WHERE expires_at <= $1
 `
 
-func (q *Queries) DeleteExpiredIDTokens(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredIDTokens)
+func (q *Queries) DeleteExpiredIDTokens(ctx context.Context, now time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredIDTokens, now)
 	if err != nil {
 		return 0, err
 	}

@@ -5,4 +5,4 @@ VALUES ($1, $2)
 ON CONFLICT (token_hash) DO NOTHING;
 
 -- name: DeleteExpiredIDTokens :execrows
-DELETE FROM used_id_tokens WHERE expires_at <= now();
+DELETE FROM used_id_tokens WHERE expires_at <= @now;
