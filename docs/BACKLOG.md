@@ -83,3 +83,5 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#117](https://github.com/daryaleushkina/TutorLess/issues/117) Android: английский текст задания TalkBack читает русским голосом
 - [#118](https://github.com/daryaleushkina/TutorLess/issues/118) Android: снимок essay-x9-waiting-large иногда падает под нагрузкой — кадр крутилки
 - [#119](https://github.com/daryaleushkina/TutorLess/issues/119) dblock: убрать переходные одноключевые замки прежней версии
+- [#120](https://github.com/daryaleushkina/TutorLess/issues/120) Android: кольцо фокуса color.focus у кнопок — с клавиатуры фокус почти не виден
+- [#121](https://github.com/daryaleushkina/TutorLess/issues/121) Английские тексты тренировки: «flagged» на вебе и «marked» в приложениях
