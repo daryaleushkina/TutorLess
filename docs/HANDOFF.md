@@ -2201,8 +2201,7 @@ pnpm --dir design/tokens test    # контраст WCAG AA пар «текст 
   множитель `textScaleLarge` / `TEXT_SCALE_LARGE` поверх системного масштаба.
 - Стекло и тени генерируются только для веба: на Apple стекло системное, на Android — Material.
 - `design/tokens` — пакет рабочего пространства (`@greprep/tokens`); веб берёт `generated/web/tokens.css`
-  прямо из него. Свой `pnpm-lock.yaml` в папке остался только ради ключа кэша в `tokens.yml` — замена — с CI,
-  часть 6 каркаса.
+  прямо из него. Lockfile — общий, корневой; `tokens.yml` ставит Node из `.node-version` и только этот пакет.
 - Android берёт `generated/android` как есть: Kotlin — исходниками модуля `core/design`, цвета ресурсами
   (`generated/android/res`, `gp_*`) — для фона окна и заставки, которые рисуются до Compose.
 
