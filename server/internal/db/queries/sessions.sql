@@ -6,7 +6,8 @@ VALUES (@token_hash, @user_id, @client_kind, @now, @now, @idle_expires_at, @abso
 
 -- Сессия жива, пока не истёк простой: он не позже абсолютного срока (CHECK sessions_idle_within_absolute).
 -- name: GetLiveSession :one
-SELECT s.token_hash, s.client_kind, s.last_seen_at, s.idle_expires_at, u.*
+-- sqlc.embed: row.User — готовый db.User, новый столбец users не теряется в принципале запроса (ревью s1 качество п. 8).
+SELECT s.token_hash, s.client_kind, s.last_seen_at, s.idle_expires_at, sqlc.embed(u)
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = @token_hash

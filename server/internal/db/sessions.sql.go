@@ -95,15 +95,11 @@ type GetLiveSessionRow struct {
 	ClientKind    string
 	LastSeenAt    time.Time
 	IdleExpiresAt time.Time
-	ID            uuid.UUID
-	Name          string
-	Role          string
-	Locale        string
-	CreatedAt     time.Time
-	ActiveExam    *string
+	User          User
 }
 
 // Сессия жива, пока не истёк простой: он не позже абсолютного срока (CHECK sessions_idle_within_absolute).
+// sqlc.embed: row.User — готовый db.User, новый столбец users не теряется в принципале запроса (ревью s1 качество п. 8).
 func (q *Queries) GetLiveSession(ctx context.Context, arg GetLiveSessionParams) (GetLiveSessionRow, error) {
 	row := q.db.QueryRow(ctx, getLiveSession, arg.TokenHash, arg.Now)
 	var i GetLiveSessionRow
@@ -112,12 +108,12 @@ func (q *Queries) GetLiveSession(ctx context.Context, arg GetLiveSessionParams) 
 		&i.ClientKind,
 		&i.LastSeenAt,
 		&i.IdleExpiresAt,
-		&i.ID,
-		&i.Name,
-		&i.Role,
-		&i.Locale,
-		&i.CreatedAt,
-		&i.ActiveExam,
+		&i.User.ID,
+		&i.User.Name,
+		&i.User.Role,
+		&i.User.Locale,
+		&i.User.CreatedAt,
+		&i.User.ActiveExam,
 	)
 	return i, err
 }

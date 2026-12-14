@@ -188,7 +188,7 @@ func (s *Service) authenticate(ctx context.Context, token string) (context.Conte
 			s.log.LogAttrs(ctx, slog.LevelWarn, "touch session failed", slog.String("error", err.Error()))
 		}
 	}
-	user := db.User{ID: row.ID, Name: row.Name, Role: row.Role, Locale: row.Locale, CreatedAt: row.CreatedAt, ActiveExam: row.ActiveExam}
+	user := row.User
 	httpx.FromContext(ctx).SetUser(user.ID.String())
 	return context.WithValue(ctx, principalKey{}, principal{user: user, tokenHash: hash}), nil
 }
