@@ -11,6 +11,12 @@ export const EARLY_TTL_MS = 15_000;
 interface Early { at: number; home: Promise<Home | undefined> | undefined; options: Promise<TrainingOptions | undefined> | undefined }
 let early: Early | undefined;
 
+/** Для тестов: каждый тест — свежий запуск. Иначе невзятый ответ запуска прошлого теста (жив 15 с) достаётся следующему
+ *  вместо его собственного сервера — так при другом порядке тестов главная показывала чужие опции вместо ошибки. */
+export function resetEarlyHomeForTests(): void {
+  early = undefined;
+}
+
 /** Часовой пояс человека — тот же, что у запроса главной на экране. */
 export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 

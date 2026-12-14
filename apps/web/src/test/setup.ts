@@ -10,6 +10,7 @@ import { setTelegramRuntime } from '../telegram/runtime';
 import { trainingRepository } from '../training/repository';
 import { mockRepository } from '../mock/repository';
 import { resetReauthForTests } from '../session/session';
+import { resetEarlyHomeForTests } from '../screens/home/earlyHome';
 
 beforeEach(() => { applyTheme(readTheme()); delete document.documentElement.dataset.textSize; });
 
@@ -27,4 +28,5 @@ afterEach(async () => {
   localStorage.clear();
   onlineManager.setOnline(true);
   resetReauthForTests();
+  resetEarlyHomeForTests();
 });
