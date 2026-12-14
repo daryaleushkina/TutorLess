@@ -187,10 +187,8 @@ func (s *Service) reserveEssay(ctx context.Context, r essayReservation) (run ess
 		}
 		// Эссе прочитано до блокировки, и удаление (#78, под той же блокировкой) могло встать между: под ней эссе
 		// перечитывается — удалённое отвечает 404, как любое удалённое, а не 500 на внешнем ключе записи оценки.
-		if _, err := q.GetEssay(tctx, db.GetEssayParams{ID: r.params.EssayID, UserID: r.user.ID}); errors.Is(err, pgx.ErrNoRows) {
-			return essayNotFound()
-		} else if err != nil {
-			return fmt.Errorf("get essay: %w", err)
+		if _, err := ownEssay(tctx, q, r.user.ID, r.params.EssayID); err != nil {
+			return err
 		}
 		if r.kind == "score" {
 			last, err := q.LatestEssayScore(tctx, r.params.EssayID)
