@@ -99,6 +99,46 @@ describe('X1 — вкладка «Экзамен»', () => {
   });
 });
 
+describe('X1 — заготовка каталога без прыжка (#77)', () => {
+  /** Каталог пробников держится до release(): видно, где стоит карточка эссе, пока он грузится. */
+  function slowCatalog(forms: number) {
+    let release = () => {};
+    const ready = new Promise<void>((resolve) => { release = resolve; });
+    const catalog = mockCatalog();
+    const all = Array.from({ length: forms }, (_, index) => ({ ...catalog.forms[0]!, id: `dev-practice-${index + 1}`, title: `Practice Test ${index + 1}` }));
+    return { release, handlers: { 'GET /api/mocks': async () => { await ready; return json(mockCatalog({ forms: all })); } } };
+  }
+  const essayTop = (screen: Awaited<ReturnType<typeof boot>>['screen']) => screen.getByRole('link', { name: /^Эссе/ }).element().getBoundingClientRect().top;
+  test.each([
+    ['первый визит — одна форма', undefined, 1],
+    ['в прошлый раз форм не было', 0, 0],
+    ['в прошлый раз две формы', 2, 2],
+  ] as const)('%s: карточка эссе стоит на месте, когда каталог пришёл', async (_name, remembered, forms) => {
+    if (remembered !== undefined) localStorage.setItem('greprep.mock-forms', JSON.stringify({ owner: user().id, forms: { gre: remembered } }));
+    const catalog = slowCatalog(forms);
+    const { screen } = await boot({ handlers: catalog.handlers });
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Загружаем пробники' })).toBeInTheDocument();
+    await expect.element(screen.getByRole('link', { name: /^Эссе/ })).toBeVisible();
+    const before = essayTop(screen);
+    catalog.release();
+    await expect.element(screen.getByRole('status').filter({ hasText: 'Загружаем пробники' })).not.toBeInTheDocument();
+    if (forms === 0) await expect.element(screen.getByText('Здесь будут пробные экзамены GRE.')).toBeVisible();
+    else await expect.element(screen.getByRole('heading', { name: `Пробный экзамен ${forms}` })).toBeVisible();
+    expect(essayTop(screen)).toBe(before);
+  });
+  test('число форм запоминается за человеком: другой на том же устройстве начинает с одной', async () => {
+    localStorage.setItem('greprep.mock-forms', JSON.stringify({ owner: '00000000-0000-4000-8000-000000000009', forms: { gre: 0 } }));
+    const catalog = slowCatalog(1);
+    const { screen } = await boot({ handlers: catalog.handlers });
+    await expect.element(screen.getByRole('link', { name: /^Эссе/ })).toBeVisible();
+    const before = essayTop(screen);
+    catalog.release();
+    await expect.element(screen.getByRole('heading', { name: 'Пробный экзамен 1' })).toBeVisible();
+    expect(essayTop(screen)).toBe(before);
+    expect(JSON.parse(localStorage.getItem('greprep.mock-forms')!)).toEqual({ owner: user().id, forms: { gre: 1 } });
+  });
+});
+
 describe('X2 — старт', () => {
   // Обзор 10.12.2026 (4б, bc6): Start выключен, пока хранилище пробников недоступно, — причина видна, а не молчание.
   test('хранилище недоступно — Start выключен и причина названа', async () => {

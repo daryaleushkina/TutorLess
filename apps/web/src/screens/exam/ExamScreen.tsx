@@ -5,7 +5,7 @@
 import { listMocks, type EssayQuota, type EssaySummary, type MockForm } from '@greprep/api-client';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { AlertIcon, ChevronRightIcon, EssayIcon, OfflineIcon, ResumeIcon } from '../../components/icons';
 import { day, useEssays } from '../../essay/hooks';
@@ -14,13 +14,14 @@ import { ESSAY_TASK } from '../../i18n/essay';
 import { useI18n } from '../../i18n/i18n';
 import { POWERPREP_URL } from '../../i18n/mock';
 import { MOCKS_KEY, useActiveMock } from '../../mock/hooks';
-import { PART_NAMES, partClosed } from '../../mock/rules';
+import { PART_NAMES, PART_SECONDS, partClosed, SCOPE_PARTS } from '../../mock/rules';
 import { useAccount } from '../../session/session';
 import { useActiveExam } from '../../training/exam';
 import { useOnline } from '../../useOnline';
 import home from '../home/Home.module.css';
 import styles from '../screens.module.css';
 import { isOffline } from '../../offline';
+import { rememberedForms, rememberForms } from './formCount';
 import { finishedAttempts, mockFormTitle, PastAttempt } from './PastAttempt';
 
 type Scope = 'full' | 'one';
@@ -39,6 +40,9 @@ export function ExamScreen() {
   const [replacing, setReplacing] = useState<{ formId: string; scope: Scope }>();
   const data = catalog.data;
   const offline = isOffline(online, catalog);
+  // Сколько форм пришло — на устройство: в следующий раз заготовка займёт столько же места (#77).
+  const forms = data?.forms.length;
+  useEffect(() => { if (forms !== undefined) rememberForms(owner, exam, forms); }, [forms, owner, exam]);
   // Незаконченная попытка — с сервера; без сети — с устройства, чтобы продолжить секцию и без него.
   const next = local?.attempt.parts.find((part) => !partClosed(local, part));
   const open = data ? data.openAttempt : local && next && { id: local.attempt.id, formId: local.attempt.formId, title: local.attempt.title, nextPart: next.part };
@@ -49,14 +53,15 @@ export function ExamScreen() {
   };
   const primary = open ? -1 : Math.max(0, data?.forms.findIndex((form) => !data.attempts.some((a) => a.formId === form.id)) ?? 0);
   const past = finishedAttempts(data);
-  const mocks = data ? data.forms.length === 0 ? <p className={styles.lead}>{t.placeholder[exam === 'toefl' ? 'toefl' : 'exam']}</p>
+  const placeholder = t.placeholder[exam === 'toefl' ? 'toefl' : 'exam'];
+  const mocks = data ? data.forms.length === 0 ? <p className={styles.lead}>{placeholder}</p>
     : data.forms.map((form, index) => <FormCard key={form.id} form={form} title={formTitle(form.id, form.title)} primary={index === primary} onStart={(scope) => start(form.id, scope)} />)
     : offline || catalog.isError ? <div className={home.state} role="status">
       <span className={home.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span>
       <h2>{offline ? t.home.offlineTitle : t.mock.failedTitle}</h2>
       <p>{offline ? t.mock.offlineText : t.home.failedText}</p>
       <button className={home.retry} type="button" onClick={() => void catalog.refetch()}>{t.home.retry}</button>
-    </div> : <FormSkeleton />;
+    </div> : <FormSkeleton forms={rememberedForms(owner, exam)} placeholder={placeholder} />;
   return <section className={`${styles.screen} ${styles.exam}`} aria-busy={!data && !offline && !catalog.isError}>
     <h1 className={styles.title}>{t.tabs.exam}</h1>
     {open && <ContinueCard title={formTitle(open.formId, open.title)} next={open.nextPart && PART_NAMES[open.nextPart]} onContinue={() => void navigate({ to: '/exam/mock/$attemptId', params: { attemptId: open.id } })} />}
@@ -101,20 +106,26 @@ function MyEssays({ items }: { items: EssaySummary[] }) {
   </section>;
 }
 
+/** Подпись любой формы — полный GRE, его время задаёт ETS: заготовка пишет её же, невидимой (FormSkeleton). */
+const FULL_SECONDS = SCOPE_PARTS.full.reduce((sum, part) => sum + PART_SECONDS[part], 0);
+
 /**
- * Каталог пробников ещё грузится: заготовка размером с карточку формы, как на главной, — иначе карточка эссе под ней
- * съезжала бы вниз, когда приходят формы (#77). Текст «Загружаем» — для диктора.
+ * Каталог пробников ещё грузится: столько карточек-заготовок, сколько форм было в прошлый раз (formCount.ts), или
+ * строка-заготовка, если их не было, — иначе карточка эссе под ними прыгала бы, когда приходят формы (#77). Подпись формы
+ * и строка «Здесь будут…» — их настоящим текстом с прозрачными буквами на полосе заготовки: на узком экране подпись
+ * переносится на вторую строку, как у формы, и заготовка ровно той же высоты. Текст «Загружаем» — для диктора.
  */
-function FormSkeleton() {
+function FormSkeleton({ forms, placeholder }: { forms: number; placeholder: string }) {
   const { t } = useI18n();
   return <>
     <p role="status" className="visually-hidden">{t.mock.loading}</p>
-    <article className={`${home.startCard} ${home.skeletonCard} ${styles.mockCard}`} aria-hidden="true">
-      <span className={`${home.sk} ${home.skTitle}`} />
-      <span className={`${home.sk} ${home.skMeta}`} />
-      <span className={`${home.sk} ${styles.mockStripSkeleton}`} />
-      <div className={`${home.actions} ${styles.mockActions}`}><span className={`${home.sk} ${home.skButton}`} /><span className={`${home.sk} ${home.skButton}`} /></div>
-    </article>
+    {forms === 0 ? <p className={styles.lead} aria-hidden="true"><span className={`${home.sk} ${styles.skText}`}>{placeholder}</span></p>
+      : Array.from({ length: forms }, (_, index) => <article key={index} className={`${home.startCard} ${home.skeletonCard} ${styles.mockCard}`} aria-hidden="true">
+        <span className={`${home.sk} ${home.skTitle}`} />
+        <p className={home.meta}><span className={`${home.sk} ${styles.skText}`}>{t.mock.formMeta(t.mock.duration(FULL_SECONDS))}</span></p>
+        <span className={`${home.sk} ${styles.mockStripSkeleton}`} />
+        <div className={`${home.actions} ${styles.mockActions}`}><span className={`${home.sk} ${home.skButton}`} /><span className={`${home.sk} ${home.skButton}`} /></div>
+      </article>)}
   </>;
 }
 

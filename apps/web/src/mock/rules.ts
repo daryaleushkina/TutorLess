@@ -5,6 +5,8 @@ import type { StoredMock } from './model';
 /** Названия частей — как на экзамене, по-английски и в русском интерфейсе (экраны пробника — по-английски). */
 export const PART_NAMES: Record<MockPartName, string> = { essay: 'Analytical Writing', verbal1: 'Verbal 1', verbal2: 'Verbal 2', quant1: 'Quant 1', quant2: 'Quant 2' };
 export const SCOPE_PARTS: Record<MockScope, MockPartName[]> = { full: ['essay', 'verbal1', 'verbal2', 'quant1', 'quant2'], essay: ['essay'], verbal: ['verbal1', 'verbal2'], quant: ['quant1', 'quant2'] };
+/** Время частей полного GRE — как mock.TimeLimit на сервере (ETS, Test Structure): эссе 30 мин, Verbal 18 и 23, Quant 21 и 26. */
+export const PART_SECONDS: Record<MockPartName, number> = { essay: 1800, verbal1: 1080, verbal2: 1380, quant1: 1260, quant2: 1560 };
 export const measureOf = (part: MockPartName) => part === 'essay' ? 'essay' as const : part.startsWith('verbal') ? 'verbal' as const : 'quant' as const;
 
 /**

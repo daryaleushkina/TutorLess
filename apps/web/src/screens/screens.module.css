@@ -285,6 +285,9 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 .mockStrip { display: flex; gap: var(--space-4); margin-top: var(--space-6); }
 .mockStrip span { flex-basis: 0; height: var(--space-6); border-radius: var(--radius-full); background: var(--section-color); }
 .mockStripSkeleton { height: var(--space-6); margin-top: var(--space-6); }
+/* Текст заготовки (#77): буквы прозрачны, полоса — по строкам самого текста, так что заготовка той же высоты, что и
+   настоящая подпись. span.skText сильнее .sk (display: block) при любом порядке загрузки кусков CSS. */
+span.skText { display: inline; color: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .mockSecondary { flex: 1; min-height: var(--size-button); padding: 0 var(--space-20); border: 0; border-radius: var(--radius-full); background: var(--color-surface-2); color: var(--color-text); font: var(--font-button); letter-spacing: var(--tracking-button); white-space: nowrap; }
 .mockActions { flex-wrap: wrap; }
 /* Две кнопки делят ширину карточки: на широком экране главная кнопка главной вкладки (Home) — фиксированной ширины. */
