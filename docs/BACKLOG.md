@@ -82,3 +82,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#116](https://github.com/daryaleushkina/TutorLess/issues/116) Рисунки: видно, что рамка листается, и первый столбец таблицы закреплён — веб и Android
 - [#117](https://github.com/daryaleushkina/TutorLess/issues/117) Android: английский текст задания TalkBack читает русским голосом
 - [#118](https://github.com/daryaleushkina/TutorLess/issues/118) Android: снимок essay-x9-waiting-large иногда падает под нагрузкой — кадр крутилки
+- [#119](https://github.com/daryaleushkina/TutorLess/issues/119) dblock: убрать переходные одноключевые замки прежней версии
