@@ -76,3 +76,9 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#95](https://github.com/daryaleushkina/TutorLess/issues/95) Mac: подсказка клавиш на экране задания обещает не то
 - [#107](https://github.com/daryaleushkina/TutorLess/issues/107) Эссе (Android и Apple): черновик, целиком дошедший до сервера, остаётся на устройстве — на вебе сделано
 - [#109](https://github.com/daryaleushkina/TutorLess/issues/109) Apple: ошибки старта на главной тренировки не объявляются диктору
+- [#113](https://github.com/daryaleushkina/TutorLess/issues/113) Веб: лишний выбор в «несколько ответов» — отказ с напоминанием, как в SE
+- [#114](https://github.com/daryaleushkina/TutorLess/issues/114) Сайт: после «Проверить» вопрос переезжает из колонки по центру в левую колонку
+- [#115](https://github.com/daryaleushkina/TutorLess/issues/115) Android: тренировка на планшете — две колонки, как на сайте
+- [#116](https://github.com/daryaleushkina/TutorLess/issues/116) Рисунки: видно, что рамка листается, и первый столбец таблицы закреплён — веб и Android
+- [#117](https://github.com/daryaleushkina/TutorLess/issues/117) Android: английский текст задания TalkBack читает русским голосом
+- [#118](https://github.com/daryaleushkina/TutorLess/issues/118) Android: снимок essay-x9-waiting-large иногда падает под нагрузкой — кадр крутилки
