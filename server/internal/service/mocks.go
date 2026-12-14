@@ -49,6 +49,36 @@ func mockLookupError(err error) error {
 	return fmt.Errorf("get mock attempt: %w", err)
 }
 
+// mockRuleError — отказ перехода попытки (mock) в коде договора.
+func mockRuleError(err error) error {
+	switch {
+	case errors.Is(err, mock.ErrPartOrder):
+		return mockPartOrder()
+	case errors.Is(err, mock.ErrPartFinished):
+		return mockPartFinished()
+	case errors.Is(err, mock.ErrFinished):
+		return mockFinished()
+	default:
+		return err
+	}
+}
+
+// rules — попытка для правил переходов (mock.Attempt): части и конец.
+func (a mockAttempt) rules() mock.Attempt {
+	out := mock.Attempt{FinishedAt: a.row.FinishedAt, Parts: make([]mock.PartState, len(a.parts))}
+	for i, mp := range a.parts {
+		out.Parts[i] = partState(mp)
+	}
+	return out
+}
+
+func partState(mp db.MockPart) mock.PartState {
+	return mock.PartState{
+		Part: mp.Part, Position: mp.Position, Stage: mp.Stage, StartedAt: mp.StartedAt, Deadline: mp.Deadline,
+		FinishedAt: mp.FinishedAt, TimedOut: mp.TimedOut,
+	}
+}
+
 // mockAttempt — попытка со всем, что нужно для изменения: части, ответы с ключами заданий (без разборов, рисунков и
 // тем — ревью s2b п. 30), текст эссе. Вид для клиента дочитывает разборы сам (mockAttemptView).
 type mockAttempt struct {
@@ -304,23 +334,14 @@ func (s *Service) StartMockPart(ctx context.Context, params api.StartMockPartPar
 		if err != nil {
 			return a, err
 		}
-		target, ok := a.part(part)
-		if !ok {
-			return a, mockPartOrder()
+		_, running, err := a.rules().Start(part)
+		if err != nil {
+			return a, mockRuleError(err)
 		}
-		switch {
-		case target.StartedAt != nil && target.FinishedAt == nil && a.row.FinishedAt == nil:
+		if running {
 			return a, nil // уже идёт — повтор старта ничего не меняет
-		case target.FinishedAt != nil:
-			return a, mockPartFinished()
-		case a.row.FinishedAt != nil:
-			return a, mockFinished()
 		}
-		for _, mp := range a.parts {
-			if mp.Position < target.Position && mp.FinishedAt == nil {
-				return a, mockPartOrder()
-			}
-		}
+		target, _ := a.part(part)
 		// Выдача вопросов — под разделяемой блокировкой содержимого, как старт тренировки: импорт не поменяет ключ
 		// или текст задания между записью вопросов секции и ответом клиенту.
 		if err := dblock.Share(ctx, q, dblock.QuestionContent, ""); err != nil {
@@ -521,21 +542,15 @@ func (s *Service) FinishMockPart(ctx context.Context, req *api.MockPartFinish, p
 		if err != nil {
 			return a, err
 		}
-		target, ok := a.part(part)
-		switch {
-		case !ok || target.StartedAt == nil:
-			return a, mockPartOrder()
-		case target.FinishedAt != nil:
+		c, done, err := a.rules().Finish(part, req.FinishedAt, req.TimedOut, now)
+		if err != nil {
+			return a, mockRuleError(err)
+		}
+		if done {
 			return a, nil // повтор или часть уже закрыта по времени — та же попытка
-		case a.row.FinishedAt != nil:
-			return a, mockFinished()
 		}
-		end := clampTime(req.FinishedAt, *target.StartedAt, now)
-		timedOut := req.TimedOut || !end.Before(*target.Deadline)
-		if end.After(*target.Deadline) {
-			end = *target.Deadline
-		}
-		return s.closeMockPart(ctx, q, a, target, end, timedOut)
+		target, _ := a.part(part)
+		return s.closeMockPart(ctx, q, a, target, c.End, c.TimedOut)
 	})
 }
 
@@ -620,29 +635,21 @@ func (c trainingCapabilities) checkMock(rows []db.ListMockAnswerKeysRow) error {
 
 // activeMockPart — часть, в которую сейчас можно отвечать.
 func activeMockPart(a mockAttempt, part mock.Part) (db.MockPart, error) {
-	target, ok := a.part(part)
-	switch {
-	case !ok || target.StartedAt == nil:
-		return db.MockPart{}, mockPartOrder()
-	case target.FinishedAt != nil:
-		return db.MockPart{}, mockPartFinished()
-	case a.row.FinishedAt != nil:
-		return db.MockPart{}, mockFinished()
+	if _, err := a.rules().Active(part); err != nil {
+		return db.MockPart{}, mockRuleError(err)
 	}
+	target, _ := a.part(part)
 	return target, nil
 }
 
 // closeExpiredParts закрывает идущую часть, если её время вышло раньше, чем now − grace.
 func (s *Service) closeExpiredParts(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time, grace time.Duration) (mockAttempt, error) {
-	if a.row.FinishedAt != nil {
+	expired, ok := a.rules().Expired(now, grace)
+	if !ok {
 		return a, nil
 	}
-	for _, mp := range a.parts {
-		if mp.StartedAt != nil && mp.FinishedAt == nil && now.After(mp.Deadline.Add(grace)) {
-			return s.closeMockPart(ctx, q, a, mp, *mp.Deadline, true)
-		}
-	}
-	return a, nil
+	target, _ := a.part(expired.Part)
+	return s.closeMockPart(ctx, q, a, target, *target.Deadline, true)
 }
 
 // closeMockPart закрывает часть: после первой секции меры — маршрут второй, после последней части — конец попытки.
@@ -674,7 +681,7 @@ func (s *Service) closeMockPart(ctx context.Context, q *db.Queries, a mockAttemp
 	if err != nil {
 		return a, err
 	}
-	if last := a.parts[len(a.parts)-1]; last.Part == target.Part {
+	if a.rules().Last(target.Part) {
 		if err := s.finishMockAttempt(ctx, q, a, end, false); err != nil {
 			return a, err
 		}
@@ -918,25 +925,8 @@ func loadPercentiles(ctx context.Context, q *db.Queries, edition string) (mock.P
 	return out, nil
 }
 
-// mockDuration — время в частях без пауз между ними: от старта до конца части, не дольше её лимита.
-func mockDuration(a mockAttempt) int {
-	var total time.Duration
-	for _, mp := range a.parts {
-		if mp.StartedAt == nil {
-			continue
-		}
-		end := *mp.Deadline
-		if mp.FinishedAt != nil && mp.FinishedAt.Before(end) {
-			end = *mp.FinishedAt
-		} else if mp.FinishedAt == nil && a.row.FinishedAt != nil && a.row.FinishedAt.Before(end) {
-			end = *a.row.FinishedAt
-		}
-		if end.After(*mp.StartedAt) {
-			total += end.Sub(*mp.StartedAt)
-		}
-	}
-	return int(total / time.Second)
-}
+// mockDuration — время в частях без пауз между ними (mock.Attempt.Duration), в секундах.
+func mockDuration(a mockAttempt) int { return int(a.rules().Duration() / time.Second) }
 
 func mockResponseOf(a api.MockGivenAnswer) training.Response {
 	out := training.Response{OptionIDs: a.OptionIds, SentenceID: a.SentenceId.Or("")}
@@ -964,20 +954,15 @@ func mockAttemptView(ctx context.Context, q *db.Queries, a mockAttempt, now time
 	if a.row.FinishedAt != nil {
 		out.FinishedAt = api.NewOptDateTime(*a.row.FinishedAt)
 	}
+	rules := a.rules()
 	for _, mp := range a.parts {
 		part := mp.Part
 		view := api.MockPart{
 			Part: api.MockPartName(part), TimeLimitSeconds: mp.TimeLimitSeconds, Questions: mock.Questions(part), TimedOut: mp.TimedOut,
 		}
-		closed := mp.FinishedAt != nil || (mp.StartedAt != nil && a.row.FinishedAt != nil)
-		switch {
-		case mp.StartedAt == nil:
-			view.Status = api.MockPartStatusPending
-		case closed:
-			view.Status = api.MockPartStatusFinished
-		default:
-			view.Status = api.MockPartStatusActive
-		}
+		status := rules.Status(partState(mp))
+		view.Status = api.MockPartStatus(status)
+		closed := status == mock.PartFinished
 		if mp.Stage != nil {
 			view.Stage = api.NewOptMockStage(api.MockStage(*mp.Stage))
 		}
