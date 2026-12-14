@@ -21,6 +21,8 @@ import { useOnline } from '../../useOnline';
 import home from '../home/Home.module.css';
 import styles from '../screens.module.css';
 import { isOffline } from '../../offline';
+import { isRetrying, useHeldError } from '../../heldError';
+import { RetryButton } from '../../components/RetryButton';
 import { rememberedForms, rememberForms } from './formCount';
 import { finishedAttempts, mockFormTitle, PastAttempt } from './PastAttempt';
 
@@ -32,8 +34,9 @@ export function ExamScreen() {
   const exam = useActiveExam();
   const online = useOnline();
   const navigate = useNavigate();
-  const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam],
-    queryFn: ({ signal }) => listMocks({ exam }, { signal }) });
+  // Отказ держится до ответа перезапроса (#110).
+  const catalog = useHeldError(useQuery({ queryKey: [MOCKS_KEY, owner, exam],
+    queryFn: ({ signal }) => listMocks({ exam }, { signal }) }));
   const gre = exam !== 'toefl';
   const essays = useEssays(gre);
   const local = useActiveMock();
@@ -60,7 +63,7 @@ export function ExamScreen() {
       <span className={home.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span>
       <h2>{offline ? t.home.offlineTitle : t.mock.failedTitle}</h2>
       <p>{offline ? t.mock.offlineText : t.home.failedText}</p>
-      <button className={home.retry} type="button" onClick={() => void catalog.refetch()}>{t.home.retry}</button>
+      <RetryButton className={home.retry} retrying={isRetrying(catalog)} onRetry={() => void catalog.refetch()} />
     </div> : <FormSkeleton forms={rememberedForms(owner, exam)} placeholder={placeholder} />;
   return <section className={`${styles.screen} ${styles.exam}`} aria-busy={!data && !offline && !catalog.isError}>
     <h1 className={styles.title}>{t.tabs.exam}</h1>

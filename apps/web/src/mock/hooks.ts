@@ -3,6 +3,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useSession } from '../session/session';
 import { useOnline } from '../useOnline';
 import { MockOfflineError, mockRepository } from './repository';
+import { useHeldError } from '../heldError';
 
 /** Ключи запросов пробника: копии на устройстве — ['mock', …], сервер — ['mocks', …] (список X1) и ['mock-result', …]. */
 export const MOCK_KEY = 'mock';
@@ -30,10 +31,11 @@ export function useMockStorage() { return useSyncExternalStore(mockRepository.su
 export function useStoredMock(id: string) {
   const { session } = useSession();
   const storage = useMockStorage();
-  const query = useQuery({ queryKey: [MOCK_KEY, session.status === 'signedIn' ? session.user.id : null, id],
+  // Отказ держится до ответа перезапроса (#110): смена владельца хранилища перезапрашивает попытку — экран не мигает.
+  const query = useHeldError(useQuery({ queryKey: [MOCK_KEY, session.status === 'signedIn' ? session.user.id : null, id],
     queryFn: async () => await mockRepository.load(id) ?? null,
     // Без сети запрос повторится сам, когда она вернётся (при networkMode 'always' TanStack Query этого не делает).
-    enabled: session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false, refetchOnReconnect: true });
+    enabled: session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false, refetchOnReconnect: true }));
   const offline = query.error instanceof MockOfflineError;
   return { ...query, data: storage === 'ready' ? query.data : undefined, storage, offline, failed: query.isError && !offline };
 }

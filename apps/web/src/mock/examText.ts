@@ -22,7 +22,7 @@ export const EXAM_TEXT = {
   missing: 'This practice test isn’t available.',
   loading: 'Loading the practice test…',
   offlineTitle: 'No connection', offlineText: 'The practice test will open once you’re back online.',
-  failedTitle: 'Couldn’t open the practice test', failedText: 'Please try again in a moment.', retry: 'Try again',
+  failedTitle: 'Couldn’t open the practice test', failedText: 'Please try again in a moment.', retry: 'Try again', retrying: 'Loading…',
   storageTitle: 'Practice tests are unavailable on this device', storageText: 'The browser didn’t let us save your answers. Free up space or allow site data, then reopen the app.',
   timeLeft: (seconds: number) => `Time left ${Math.floor(seconds / 60)} minutes ${seconds % 60} seconds`,
   // Объявление диктору — только пороги (обзор 10.12.2026): поминутное «About N minutes left» перебивало вопрос.

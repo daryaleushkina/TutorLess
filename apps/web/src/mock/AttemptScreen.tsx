@@ -22,6 +22,7 @@ import { MockPendingError, mockRepository } from './repository';
 import { attemptStage, hasPending, measureOf, PART_NAMES, partClosed } from './rules';
 import { SectionPart } from './SectionPart';
 import styles from './Mock.module.css';
+import { isRetrying } from '../heldError';
 
 export function AttemptScreen() {
   const { attemptId } = useParams({ from: '/app/exam/mock/$attemptId' });
@@ -34,7 +35,7 @@ export function AttemptScreen() {
   // Экраны попытки — по-английски целиком, как на экзамене, включая подписи общих рендереров и калькулятора.
   return <I18nProvider locale="en">{stored.data ? <Attempt key={attemptId} stored={stored.data} /> : <FocusLayout training session><div className={styles.screen} lang="en">
     <ExamHead title={EXAM_TEXT.test} closeLabel={EXAM_TEXT.close} onClose={() => void navigate({ to: '/exam' })} />
-    <ExamState storage={stored.storage} pending={stored.isPending} offline={stored.offline} failed={stored.failed} retry={() => void stored.refetch()} />
+    <ExamState storage={stored.storage} pending={stored.isPending} offline={stored.offline} failed={stored.failed} retry={{ retrying: isRetrying(stored), onRetry: () => void stored.refetch() }} />
   </div></FocusLayout>}</I18nProvider>;
 }
 

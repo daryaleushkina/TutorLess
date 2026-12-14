@@ -15,6 +15,7 @@ import { useWord } from '../../words/hooks';
 import { wordSearchParams } from '../../words/search';
 import styles from '../screens.module.css';
 import { isOffline } from '../../offline';
+import { isRetrying, useHeldError } from '../../heldError';
 
 export function WordScreen() {
   const { t } = useI18n();
@@ -24,7 +25,8 @@ export function WordScreen() {
   const navigate = useNavigate();
   useBackButton(shell === 'telegram' ? () => { void navigate({ to: '/words', search: wordSearchParams(q) }); } : null);
   const exam = useActiveExam();
-  const query = useWord(exam, wordId);
+  // Отказ без карточки держится до ответа перезапроса (#110).
+  const query = useHeldError(useWord(exam, wordId));
   const online = useOnline();
   const error = query.error ?? query.failureReason;
   const offline = isOffline(online, query);
@@ -34,9 +36,9 @@ export function WordScreen() {
     {shell === 'site' && <Link to="/words" search={wordSearchParams(q)} className={styles.wordsBack}><BackIcon />{t.back}</Link>}
     {/* Загруженная карточка остаётся на экране и без сети, и после сбоя фонового обновления — тихой строкой, как у списка
         слов, «Прогресса» и теории (обзор 10.12.2026); полный экран «Нет сети» или ошибки — только без данных. */}
-    {!word ? offline ? <StatusScreen live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.words.offline} action={{ label: t.home.retry, onClick: () => void query.refetch() }} />
+    {!word ? offline ? <StatusScreen live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.words.offline} retry={{ retrying: isRetrying(query), onRetry: () => void query.refetch() }} />
       : query.isError ? <StatusScreen live icon={<AlertIcon />} title={missing ? t.words.missing : t.words.cardFailed}
-        {...(!missing && { action: { label: t.home.retry, onClick: () => void query.refetch() } })} />
+        {...(!missing && { retry: { retrying: isRetrying(query), onRetry: () => void query.refetch() } })} />
         : <p role="status" className={styles.wordsNotice}>{t.words.loading}</p>
           : <>
             {offline ? <p role="status" className={styles.wordsNotice}>{t.home.staleOffline}</p>

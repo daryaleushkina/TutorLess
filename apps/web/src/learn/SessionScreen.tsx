@@ -23,6 +23,7 @@ import { wordPlayer } from './audio';
 import { ChoiceStep, IntroStep, LettersStep, PhraseStep, SpeakStep, TypedStep, type StepProps } from './steps';
 import { useStartWordSession } from './useStart';
 import styles from './Learn.module.css';
+import { isRetrying } from '../heldError';
 
 const STEP_VIEWS = {
   intro: IntroStep, choose_translation: ChoiceStep, choose_definition: ChoiceStep, fill_sentence: ChoiceStep, choose_synonym: ChoiceStep,
@@ -63,7 +64,7 @@ export function LearnSessionScreen() {
       {storage === 'blocked' ? <TrainingStorageBlocked /> : storage === 'unavailable' ? <StatusScreen title={t.training.training_storage_title} text={t.learn.storageText} />
         : stored.isPending ? <p role="status" className={styles.note}>{t.learn.loading}</p>
           : stored.offline || stored.failed ? <StatusScreen live icon={stored.offline ? <OfflineIcon /> : undefined} title={stored.offline ? t.home.offlineTitle : t.learn.failedTitle}
-            text={stored.offline ? t.learn.offlineText : t.home.failedText} action={{ label: t.home.retry, onClick: () => void stored.refetch() }} />
+            text={stored.offline ? t.learn.offlineText : t.home.failedText} retry={{ retrying: isRetrying(stored), onRetry: () => void stored.refetch() }} />
             : <StatusScreen title={t.learn.missingTitle} text={t.learn.missingText} />}
     </div>
   </FocusLayout>;

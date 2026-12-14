@@ -14,6 +14,8 @@ import { useBackButton } from '../../telegram/hooks';
 import { useOnline } from '../../useOnline';
 import shellStyles from '../../layout/AppLayout.module.css';
 import styles from './ExamSelection.module.css';
+import { isRetrying, useHeldError } from '../../heldError';
+import { RetryButton } from '../../components/RetryButton';
 
 const ExamsContext = createContext<{ open: (anchor: HTMLElement) => void } | null>(null);
 
@@ -36,7 +38,8 @@ export function ExamSelection({ anchor, close }: { anchor?: HTMLElement; close?:
   const account = useAccount();
   const { shell, launch } = useShell();
   const router = useRouter();
-  const exams = useGetExams();
+  // Отказ без каталога держится до ответа перезапроса (#110).
+  const exams = useHeldError(useGetExams());
   const online = useOnline();
   const [busy, setBusy] = useState<Exam | null>(null);
   const saving = useRef(false);
@@ -88,7 +91,7 @@ export function ExamSelection({ anchor, close }: { anchor?: HTMLElement; close?:
     {exams.data ? <div className={styles.list} role={anchor ? 'group' : undefined} aria-label={t.navigation.exam} data-picker={!anchor || undefined}>
       {exams.data.exams.map((exam) => <ExamCard key={exam.id} exam={exam} picker={!anchor} selected={exam.id === selected} busy={busy === exam.id} disabled={busy !== null} choose={() => void choose(exam.id)} />)}
     </div> : <p role="status">{t.home.loading}</p>}
-    {failed && <p role="alert" className={styles.notice}>{failed === 'offline' ? <OfflineIcon /> : <AlertIcon />}<span>{failed === 'offline' ? t.exams.offline : anchor ? t.exams.changeFailed : t.exams.chooseFailed}</span>{exams.isError && <button onClick={() => void exams.refetch()}>{t.home.retry}</button>}</p>}
+    {failed && <p role="alert" className={styles.notice}>{failed === 'offline' ? <OfflineIcon /> : <AlertIcon />}<span>{failed === 'offline' ? t.exams.offline : anchor ? t.exams.changeFailed : t.exams.chooseFailed}</span>{exams.isError && <RetryButton retrying={isRetrying(exams)} onRetry={() => void exams.refetch()} />}</p>}
     {anchor && <p className={styles.note}>{t.exams.note}</p>}
   </>;
   const touchStart = useRef<number | null>(null);

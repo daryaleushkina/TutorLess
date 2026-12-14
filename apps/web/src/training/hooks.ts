@@ -9,6 +9,7 @@ import type { StoredTraining } from './model';
 import { TrainingOfflineError, trainingRepository } from './repository';
 import { TrainingRules } from './rules';
 import { useStillHere } from '../useStillHere';
+import { useHeldError } from '../heldError';
 
 const STATS_KEYS = new Set(['home', 'progress', 'progress-calendar', 'history']);
 
@@ -73,7 +74,8 @@ export function useActiveTraining() {
 export function useStoredTraining(id: string, enabled = true, finished = false) {
   const { session } = useSession();
   const storage = useTrainingStorage();
-  const query = useQuery({ queryKey: ['training', session.status === 'signedIn' ? session.user.id : null, id, ...(finished ? ['finished'] : [])],
+  // Отказ держится до ответа перезапроса (#110): возврат на вкладку перезапрашивает тренировки — экран не мигает.
+  const query = useHeldError(useQuery({ queryKey: ['training', session.status === 'signedIn' ? session.user.id : null, id, ...(finished ? ['finished'] : [])],
     queryFn: async () => {
       const local = await trainingRepository.get(id);
       if (local) return finished && !local.finish ? await trainingRepository.refresh(id) ?? local : local;
@@ -81,7 +83,7 @@ export function useStoredTraining(id: string, enabled = true, finished = false) 
     },
     // load и refresh бросают без сети и при сбое сервера: экран показывает повтор. Без сети запрос повторится сам,
     // когда она вернётся (при networkMode 'always' TanStack Query сам этого не делает), а не трижды подряд сейчас.
-    enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false, refetchOnReconnect: true });
+    enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false, refetchOnReconnect: true }));
   const offline = query.error instanceof TrainingOfflineError;
   return { ...query, data: storage === 'ready' ? query.data : null, offline, failed: query.isError && !offline };
 }

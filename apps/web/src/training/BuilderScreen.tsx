@@ -23,22 +23,24 @@ import { trainingRepository } from './repository';
 import styles from './Training.module.css';
 import { useStillHere } from '../useStillHere';
 import { isOffline } from '../offline';
+import { isRetrying, useHeldError } from '../heldError';
 
 export function BuilderScreen() {
   const { session } = useSession();
   const exam = useActiveExam();
   const online = useOnline();
-  const options = useQuery({ queryKey: ['training-options', session.status === 'signedIn' ? session.user.id : null, exam],
+  // Отказ без каталога держится до ответа перезапроса (#110).
+  const options = useHeldError(useQuery({ queryKey: ['training-options', session.status === 'signedIn' ? session.user.id : null, exam],
     queryFn: ({ signal }) => trainingRepository.options(exam, signal), enabled: session.status === 'signedIn',
     // Последняя сборка меняется после старта: новый вход получает свежий каталог, редактирование его не перезагружает.
-    staleTime: 0, gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false, refetchOnReconnect: false });
+    staleTime: 0, gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false, refetchOnReconnect: false }));
   const offline = isOffline(online, options);
   if (options.data && options.isFetchedAfterMount) return <ReadyBuilder key={session.status === 'signedIn' ? session.user.id : 'signedOut'} options={options.data} />;
-  return <BuilderStatus offline={offline} unavailable={options.isError} retry={() => void options.refetch()} />;
+  return <BuilderStatus offline={offline} unavailable={options.isError} retry={{ retrying: isRetrying(options), onRetry: () => void options.refetch() }} />;
 }
 
 /** Отдельный владелец BackButton: загрузка и готовый конструктор никогда не подписаны одновременно. */
-function BuilderStatus({ offline, unavailable, retry }: { offline: boolean; unavailable: boolean; retry: () => void }) {
+function BuilderStatus({ offline, unavailable, retry }: { offline: boolean; unavailable: boolean; retry: { retrying: boolean; onRetry: () => void } }) {
   const { t } = useI18n();
   const { shell } = useShell();
   const navigate = useNavigate();
@@ -48,7 +50,7 @@ function BuilderStatus({ offline, unavailable, retry }: { offline: boolean; unav
     <h1 className={styles.title}>{t.training.training_new}</h1>
     {unavailable || offline ? <StatusScreen heading="h2" live title={offline ? t.training.training_offline_title : t.training.training_failed_title}
       text={offline ? t.training.training_offline_message : t.training.training_failed_message}
-      action={{ label: t.training.training_retry, onClick: retry }} /> : <p role="status">{t.training.training_loading}</p>}
+      retry={{ ...retry, labels: { retry: t.training.training_retry, retrying: t.home.retrying } }} /> : <p role="status">{t.training.training_loading}</p>}
   </div></FocusLayout>;
 }
 

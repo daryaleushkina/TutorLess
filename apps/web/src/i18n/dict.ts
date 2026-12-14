@@ -308,7 +308,7 @@ export interface Dict {
   home: {
     loading: string; first: string; firstNote: string; chooseSection: string; configure: string; empty: string;
     start: string; starting: string; minutes: Plural; duration: (n: number) => string; approxShort: (n: number) => string;
-    offlineTitle: string; offlineText: string; failedTitle: string; failedText: string; retry: string;
+    offlineTitle: string; offlineText: string; failedTitle: string; failedText: string; retry: string; retrying: string;
     staleOffline: string; staleFailed: string; needNetwork: string; mistakes: string; mistakeCount: Plural; weakSpot: string; correct: string; week: string; days: Plural; answers: Plural; toeflEmpty: string;
   };
   words: { search: string; loading: string; offline: string; failed: string; moreFailed: string; cardFailed: string; missing: string; notFound: string; searchHint: string; empty: string; more: string; meaning: string; synonyms: string; antonyms: string };
@@ -376,7 +376,7 @@ const dictRu: Dict = {
     approxShort: (n) => `~${n}\u00a0мин`,
     offlineTitle: 'Нет сети', offlineText: 'Тренировка загрузится, когда сеть вернётся.',
     failedTitle: 'Не получилось загрузить тренировку', failedText: 'Мы уже знаем об ошибке. Попробуйте ещё раз чуть позже.',
-    retry: 'Попробовать снова', staleOffline: 'Нет сети — обновим, когда она появится.',
+    retry: 'Попробовать снова', retrying: 'Загружаем…', staleOffline: 'Нет сети — обновим, когда она появится.',
     staleFailed: 'Не получилось обновить — покажем свежее, как только сервер ответит.',
     needNetwork: 'Чтобы начать, нужна сеть: задания скачаются целиком, и дальше можно без неё.',
     mistakes: 'Повторить мои ошибки', mistakeCount: ru({ one: '# задание из прошлых тренировок', few: '# задания из прошлых тренировок', many: '# заданий из прошлых тренировок', other: '# задания из прошлых тренировок' }),
@@ -480,7 +480,7 @@ const dictEn: Dict = {
     minutes: en('# minute', '# minutes'), duration: (n) => n < 60 ? `${n} min` : n % 60 ? `${Math.floor(n / 60)} hr ${n % 60} min` : `${n / 60} hr`, approxShort: (n) => `~${n}\u00a0min`,
     offlineTitle: 'No connection', offlineText: 'Practice will load once you’re back online.',
     failedTitle: 'Couldn’t load practice', failedText: 'We already know about the error. Please try again a bit later.',
-    retry: 'Try again', staleOffline: 'No connection — practice will update by itself once it’s back.',
+    retry: 'Try again', retrying: 'Loading…', staleOffline: 'No connection — practice will update by itself once it’s back.',
     staleFailed: 'Couldn’t update practice — we’ll show fresh data as soon as the server responds.',
     needNetwork: 'You need a connection to download the questions. After that, you can practice offline.',
     mistakes: 'Review my mistakes', mistakeCount: en('# question from previous practice', '# questions from previous practice'), weakSpot: 'Weak spot', correct: 'correct', week: 'This week', days: en('# day', '# days'), answers: en('# question', '# questions'), toeflEmpty: 'Practice the four TOEFL sections here.',

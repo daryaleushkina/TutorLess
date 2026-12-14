@@ -5,6 +5,7 @@ import { useSession } from '../session/session';
 import { useTrainingStorage } from '../training/hooks';
 import { wordPlayer, type PlayResult } from './audio';
 import { WordSessionOfflineError, wordRepository } from './repository';
+import { useHeldError } from '../heldError';
 
 const LEARN_KEY = 'learn';
 
@@ -55,9 +56,10 @@ export function useActiveWordSession(exam: Exam) {
 export function useStoredWordSession(id: string, enabled = true) {
   const { session } = useSession();
   const storage = useTrainingStorage();
-  const query = useQuery({ queryKey: [LEARN_KEY, session.status === 'signedIn' ? session.user.id : null, id],
+  // Отказ держится до ответа перезапроса (#110).
+  const query = useHeldError(useQuery({ queryKey: [LEARN_KEY, session.status === 'signedIn' ? session.user.id : null, id],
     queryFn: async () => await wordRepository.get(id) ?? await wordRepository.load(id) ?? null,
-    enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false, refetchOnReconnect: true });
+    enabled: enabled && session.status === 'signedIn' && storage === 'ready', networkMode: 'always', retry: false, refetchOnReconnect: true }));
   const offline = query.error instanceof WordSessionOfflineError;
   return { ...query, data: storage === 'ready' ? query.data : null, offline, failed: query.isError && !offline };
 }

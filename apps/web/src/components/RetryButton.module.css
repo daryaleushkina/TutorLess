@@ -1,0 +1,19 @@
+/* Подпись и невидимая «другая» подпись — в одной ячейке: ширина кнопки — по длинной, и «Загружаем…» не сдвигает её края.
+   Другая подпись скрыта и от глаз (visibility), и от диктора (aria-hidden в разметке). Псевдоэлемент с attr() не годится:
+   его текст входит в доступное имя кнопки. */
+.retry {
+  display: inline-grid;
+  place-items: center;
+}
+
+.retry > span {
+  grid-area: 1 / 1;
+}
+
+.retry > span[aria-hidden='true'] {
+  visibility: hidden;
+}
+
+.retry[aria-disabled='true'] {
+  cursor: progress;
+}

@@ -7,6 +7,8 @@ import { useOnline } from '../../useOnline';
 import styles from '../screens.module.css';
 import { monthBounds, monthGrid, monthTitle, practiceDates, shiftMonth, weekdays } from './progress';
 import { isOffline } from '../../offline';
+import { isRetrying, useHeldError } from '../../heldError';
+import { RetryButton } from '../../components/RetryButton';
 
 export const calendarKey = (owner: string, exam: Exam, month: string) => ['progress-calendar', owner, exam, month] as const;
 
@@ -20,7 +22,8 @@ export function MonthCalendar({ owner, exam, tz, today, current }: { owner: stri
   const heading = useId();
   const [month, setMonth] = useState(current.month);
   const [moved, setMoved] = useState(false);
-  const other = useQuery({ queryKey: calendarKey(owner, exam, month), queryFn: ({ signal }) => getProgressCalendar({ exam, tz, month }, { signal }), enabled: month !== current.month });
+  // Отказ месяца держится до ответа перезапроса (#110): строка с повтором не мигает загрузкой.
+  const other = useHeldError(useQuery({ queryKey: calendarKey(owner, exam, month), queryFn: ({ signal }) => getProgressCalendar({ exam, tz, month }, { signal }), enabled: month !== current.month }));
   const data = month === current.month ? current : other.data;
   // Месяц первого ответа не меняется от запроса к запросу; свежий ответ главнее, если человек только что начал.
   const bounds = monthBounds(month, current.month, other.data?.firstMonth ?? current.firstMonth);
@@ -56,6 +59,6 @@ export function MonthCalendar({ owner, exam, tz, today, current }: { owner: stri
       </tr>)}</tbody>
     </table>
     {(offline || failed) && <p className={styles.progressInline} role="status">{offline ? t.progress.monthOffline : t.progress.monthFailed}
-      {failed && <button type="button" onClick={() => void other.refetch()}>{t.home.retry}</button>}</p>}
+      {failed && <RetryButton retrying={isRetrying(other)} onRetry={() => void other.refetch()} />}</p>}
   </section>;
 }

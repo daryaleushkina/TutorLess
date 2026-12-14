@@ -26,6 +26,7 @@ import { applyEssay, day, ESSAY_KEY, essayGoneInCache, essayVanished, fetchEssay
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark, SCORING_DEADLINE_MS } from './rules';
 import styles from './Essay.module.css';
 import { isNetworkError, isOffline } from '../offline';
+import { isRetrying, useHeldError } from '../heldError';
 
 /** Начало текста другой версии для плашки: до 160 знаков по границе слова, без переносов строк. */
 function excerpt(text: string, max = 160): string {
@@ -44,7 +45,8 @@ const PARAGRAPH_MAX = 5000;
 export function EssayScreen() {
   const { essayId } = useParams({ from: '/app/exam/essay/$essayId' });
   const navigate = useNavigate();
-  const essay = useEssay(essayId);
+  // Отказ держится до ответа перезапроса (#110): возврат в окно перезапрашивает эссе — экран отказа не мигает.
+  const essay = useHeldError(useEssay(essayId));
   const online = useOnline();
   const owner = useAccount().id;
   const close = () => void navigate({ to: '/exam' });
@@ -73,7 +75,7 @@ function EssayState({ query, close }: { query: UseQueryResult<Essay>; close: () 
     <Head title="" onClose={close} closeLabel={t.essay.close} />
     {isEssayGone(query.error) ? <StatusScreen title={t.essay.missing} />
       : offline || query.isError ? <StatusScreen live title={offline ? t.home.offlineTitle : t.essay.loadFailed} text={offline ? t.essay.loadOffline : t.home.failedText}
-        action={{ label: t.home.retry, onClick: () => void query.refetch() }} />
+        retry={{ retrying: isRetrying(query), onRetry: () => void query.refetch() }} />
       : <p role="status" className={mock.lead}>{t.essay.loading}</p>}
   </div></FocusLayout>;
 }

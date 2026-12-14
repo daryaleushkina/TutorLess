@@ -19,6 +19,8 @@ import styles from './Essay.module.css';
 import { essayOnDevice } from './rules';
 import { useStillHere } from '../useStillHere';
 import { isOffline } from '../offline';
+import { isRetrying, useHeldError } from '../heldError';
+import { RetryButton } from '../components/RetryButton';
 import { startIntents } from '../startIntents';
 
 export const TOPICS_KEY = 'essay-topics';
@@ -44,7 +46,8 @@ export function TopicsScreen() {
   const [error, setError] = useState<{ text: string; own: boolean }>();
   // Родная кнопка Telegram ведёт к родителю маршрута, а не по истории: мини-апп открывают и глубокой ссылкой.
   useBackButton(shell === 'telegram' ? () => void navigate({ to: '/exam' }) : null);
-  const topics = useQuery({ queryKey: [TOPICS_KEY, owner], queryFn: ({ signal }) => listEssayTopics({ signal }), staleTime: 0 });
+  // Отказ держится до ответа перезапроса (#110).
+  const topics = useHeldError(useQuery({ queryKey: [TOPICS_KEY, owner], queryFn: ({ signal }) => listEssayTopics({ signal }), staleTime: 0 }));
   const offline = isOffline(online, topics);
   const data = topics.data;
   const start = (request: Omit<EssayStart, 'timed'>, own = false) => {
@@ -106,7 +109,7 @@ export function TopicsScreen() {
       <span className={home.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span>
       <h2>{offline ? t.home.offlineTitle : t.essay.topicsFailed}</h2>
       <p>{offline ? t.essay.topicsOffline : t.home.failedText}</p>
-      <button className={home.retry} type="button" onClick={() => void topics.refetch()}>{t.home.retry}</button>
+      <RetryButton className={home.retry} retrying={isRetrying(topics)} onRetry={() => void topics.refetch()} />
     </div> : <p role="status" className={screens.lead}>{t.essay.topicsLoading}</p>}
   </section>;
 }

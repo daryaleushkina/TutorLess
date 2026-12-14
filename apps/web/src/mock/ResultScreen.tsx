@@ -29,6 +29,7 @@ import type { StoredMock } from './model';
 import { ExamHead } from './parts';
 import { examQuestion, givenAnswer, hasPending, measureOf, mistakes, PART_NAMES } from './rules';
 import styles from './Mock.module.css';
+import { isRetrying, useHeldError } from '../heldError';
 
 const RESULT_KEY = 'mock-result';
 
@@ -42,7 +43,7 @@ function useAttemptState(attemptId: string, close: () => void) {
   useBackButton(shell === 'telegram' ? close : null);
   const state: ReactNode = stored.storage === 'unavailable' ? <StatusScreen title={t.mock.storageTitle} text={t.mock.storageText} />
     : stored.isPending ? <p role="status" className={styles.lead}>{t.mock.resultLoading}</p>
-    : stored.offline || stored.failed ? <StatusScreen live title={stored.offline ? t.home.offlineTitle : t.mock.resultFailedTitle} text={stored.offline ? t.mock.resultOfflineText : t.home.failedText} action={{ label: t.home.retry, onClick: () => void stored.refetch() }} />
+    : stored.offline || stored.failed ? <StatusScreen live title={stored.offline ? t.home.offlineTitle : t.mock.resultFailedTitle} text={stored.offline ? t.mock.resultOfflineText : t.home.failedText} retry={{ retrying: isRetrying(stored), onRetry: () => void stored.refetch() }} />
     : <StatusScreen title={t.mock.missingTitle} text={t.mock.missingText} />;
   return { stored: stored.data ?? undefined, state };
 }
@@ -69,8 +70,9 @@ function Result({ stored, close }: { stored: StoredMock; close: () => void }) {
   const online = useOnline();
   const id = stored.attempt.id;
   const pending = hasPending(stored);
-  const result = useQuery({ queryKey: [RESULT_KEY, owner, id], enabled: !pending, staleTime: Infinity, retry: (count, error) => isApiError(error) && error.kind === 'network' && count < 3,
-    queryFn: ({ signal }) => getMockResult(id, { signal }) });
+  // Отказ держится до ответа перезапроса (#110).
+  const result = useHeldError(useQuery({ queryKey: [RESULT_KEY, owner, id], enabled: !pending, staleTime: Infinity, retry: (count, error) => isApiError(error) && error.kind === 'network' && count < 3,
+    queryFn: ({ signal }) => getMockResult(id, { signal }) }));
   const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam], queryFn: ({ signal }) => listMocks({ exam }, { signal }) });
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [result.data]);
@@ -103,7 +105,7 @@ function Result({ stored, close }: { stored: StoredMock; close: () => void }) {
         </section>
       </div> : pending ? <p role="status" className={styles.notice}>{!online && <OfflineIcon />}{online ? t.mock.sending : t.mock.resultOfflineText}</p>
         : result.isError || offline ? <StatusScreen live heading="h2" title={offline ? t.home.offlineTitle : t.mock.resultFailedTitle} text={offline ? t.mock.resultOfflineText : t.home.failedText}
-          action={{ label: t.home.retry, onClick: () => void result.refetch() }} />
+          retry={{ retrying: isRetrying(result), onRetry: () => void result.refetch() }} />
         : <p role="status" className={styles.lead}>{t.mock.resultLoading}</p>}
     </div>
     {data && <FooterActions primary={first ? { text: t.mock.reviewMistakes(errors.length), onClick: () => void navigate({ to: '/exam/mock/$attemptId/review/$part/$position', params: { attemptId: id, part: first.part, position: first.position } }) }

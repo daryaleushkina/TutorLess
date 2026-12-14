@@ -19,6 +19,8 @@ import { HistoryRow } from './HistoryRow';
 import { historyDays, historyFilters, historyRowMeta, sectionNameLang } from './progress';
 import { useToday } from './useToday';
 import { isOffline } from '../../offline';
+import { isRetrying, useHeldError } from '../../heldError';
+import { RetryButton } from '../../components/RetryButton';
 import { MOCKS_KEY } from '../../mock/hooks';
 import { finishedAttempts, mockFormTitle, PastAttempt } from '../exam/PastAttempt';
 
@@ -40,7 +42,8 @@ export function HistoryScreen() {
   // Разделы фильтра — из того же каталога тренировок, что на главной (общий кэш): только где есть задания.
   const options = useQuery({ queryKey: ['training-options', owner, exam], queryFn: ({ signal }) => trainingRepository.options(exam, signal) });
   // Ключ начинается с 'history': очередь ответов, ушедшая на сервер, помечает устаревшей и эту историю (useTrainingUpdates).
-  const history = useInfiniteQuery({
+  // Отказ без списка держится до ответа перезапроса (#110): сигнал другой вкладки не мигает скелетом.
+  const history = useHeldError(useInfiniteQuery({
     queryKey: ['history', owner, exam, 'pages', section ?? 'all'],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ signal, pageParam }) => getTrainingHistory({ exam, limit: HISTORY_PAGE, ...(section && { section }), ...(pageParam && { cursor: pageParam }) }, { signal }),
@@ -48,8 +51,7 @@ export function HistoryScreen() {
     // Смена фильтра не мигает скелетом: прежний список остаётся под aria-busy, пока грузится новый. Без сети новый не
     // придёт — тогда не показываем строки прежнего фильтра под новой кнопкой, а говорим «Нет сети».
     placeholderData: (previous) => online ? keepPreviousData(previous) : undefined,
-   
-  });
+  }));
   const offline = isOffline(online, history);
   // Пробники (#65): законченные попытки — отдельным блоком над тренировками, только без фильтра раздела (попытка — не
   // тренировка одного раздела). Из того же каталога, что вкладка «Экзамен»; список тренировок его не ждёт.
@@ -106,7 +108,7 @@ export function HistoryScreen() {
       <span className={home.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span>
       <h2>{offline ? t.home.offlineTitle : t.progress.historyFailedTitle}</h2>
       <p>{offline ? t.progress.historyOfflineText : t.home.failedText}</p>
-      <button className={home.retry} type="button" onClick={() => void history.refetch()}>{t.home.retry}</button>
+      <RetryButton className={home.retry} retrying={isRetrying(history)} onRetry={() => void history.refetch()} />
     </div> : <HistorySkeleton />}
   </section>;
 }

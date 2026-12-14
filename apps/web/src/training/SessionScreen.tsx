@@ -31,6 +31,7 @@ import { Calculator, CalculatorButton } from './calculator/Calculator';
 import { clearSessionCalculator } from './calculator/store';
 import { ReviewTopic } from '../theory/TheoryLink';
 import { restoreTheoryReturn, useTheoryReturn } from '../theory/returnPoint';
+import { isRetrying } from '../heldError';
 
 const EXIT_WAIT_MS = 1500;
 
@@ -62,7 +63,7 @@ export function SessionScreen() {
       {shell === 'site' && <Link to={HOME_PATH} className={styles.back}>{t.training.question_close}</Link>}
       {storage === 'blocked' ? <TrainingStorageBlocked /> : storage === 'unavailable' ? <StatusScreen title={t.training.training_storage_title} text={t.training.training_storage_message} /> : training.isPending ? <p role="status">{t.home.loading}</p> :
         training.offline || training.failed ? <StatusScreen live title={training.offline ? t.home.offlineTitle : t.home.failedTitle}
-          text={training.offline ? t.home.offlineText : t.home.failedText} action={{ label: t.home.retry, onClick: () => void training.refetch() }} /> :
+          text={training.offline ? t.home.offlineText : t.home.failedText} retry={{ retrying: isRetrying(training), onRetry: () => void training.refetch() }} /> :
         <StatusScreen title={t.training.training_missing_title} text={t.training.training_missing_message} />}
     </div>
   </FocusLayout>;

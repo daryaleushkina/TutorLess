@@ -14,6 +14,8 @@ import { accuracyPercent, homeActive, homeStart, SECTION_DESCRIPTIONS } from './
 import styles from './Home.module.css';
 import { useStillHere } from '../../useStillHere';
 import { isOffline } from '../../offline';
+import { isRetrying, useHeldError } from '../../heldError';
+import { RetryButton } from '../../components/RetryButton';
 import { takeEarlyHome, takeEarlyOptions, timeZone } from './earlyHome';
 
 export function HomeScreen() {
@@ -26,9 +28,10 @@ export function HomeScreen() {
   const storage = useTrainingStorage();
   const owner = account.id;
   // Сразу после запуска — ответы, спрошенные вместе с /api/me (earlyHome.ts); иначе — свой запрос.
-  const options = useQuery({ queryKey: ['training-options', owner, exam], queryFn: async ({ signal }) => (await takeEarlyOptions(exam)) ?? trainingRepository.options(exam, signal) });
-  const home = useQuery({ queryKey: ['home', owner, exam], queryFn: async ({ signal }) => (await takeEarlyHome(exam)) ?? getHome({ exam, tz: timeZone(), types: SUPPORTED_TYPES }, { signal }) });
-  const exams = useGetExams();
+  // Отказ держится до ответа перезапроса (#110): возврат в окно или сигнал другой вкладки не мигают скелетом.
+  const options = useHeldError(useQuery({ queryKey: ['training-options', owner, exam], queryFn: async ({ signal }) => (await takeEarlyOptions(exam)) ?? trainingRepository.options(exam, signal) }));
+  const home = useHeldError(useQuery({ queryKey: ['home', owner, exam], queryFn: async ({ signal }) => (await takeEarlyHome(exam)) ?? getHome({ exam, tz: timeZone(), types: SUPPORTED_TYPES }, { signal }) }));
+  const exams = useHeldError(useGetExams());
   const stored = useQuery({ queryKey: ['training', owner, 'active', exam], queryFn: async () => homeActive(await trainingRepository.list(), Date.now(), exam) ?? null, enabled: storage === 'ready', networkMode: 'always' });
   const active = storage === 'ready' ? stored.data : null;
   const offline = isOffline(online, options, home, exams);
@@ -101,7 +104,7 @@ export function HomeScreen() {
         {stats.weakSpot && <li><Link className={styles.row} to="/training/new" search={{ section: stats.weakSpot.section, type: stats.weakSpot.questionType }}><span className={styles.rowIcon}><TargetIcon /></span><span className={styles.rowBody}><b>{t.home.weakSpot}: {TYPE_LABELS[stats.weakSpot.questionType]}</b><small>{t.sections[stats.weakSpot.section]} · {Math.round(stats.weakSpot.accuracy)} % {t.home.correct}</small></span><ChevronRightIcon /></Link></li>}
       </ul>}
       {stats.week.answers > 0 && <section className={styles.week}><p>{t.home.week}</p><b>{t.home.days(stats.week.days)} · {t.home.duration(stats.week.minutes)}</b><small>{t.home.answers(stats.week.answers)}</small></section>}
-    </aside>}</div> : offline || unavailable ? <div className={styles.state} role="status"><span className={styles.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span><h2>{offline ? t.home.offlineTitle : t.home.failedTitle}</h2><p>{offline ? t.home.offlineText : t.home.failedText}</p><button className={styles.retry} type="button" onClick={() => { void options.refetch(); void home.refetch(); void exams.refetch(); }}>{t.home.retry}</button></div> : <HomeSkeleton sections={exams.data?.exams.find((entry) => entry.id === exam)?.sections.length ?? (exam === 'toefl' ? 4 : 3)} />}
+    </aside>}</div> : offline || unavailable ? <div className={styles.state} role="status"><span className={styles.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span><h2>{offline ? t.home.offlineTitle : t.home.failedTitle}</h2><p>{offline ? t.home.offlineText : t.home.failedText}</p><RetryButton className={styles.retry} retrying={[options, home, exams].some(isRetrying)} onRetry={() => { void options.refetch(); void home.refetch(); void exams.refetch(); }} /></div> : <HomeSkeleton sections={exams.data?.exams.find((entry) => entry.id === exam)?.sections.length ?? (exam === 'toefl' ? 4 : 3)} />}
   </section>;
 }
 

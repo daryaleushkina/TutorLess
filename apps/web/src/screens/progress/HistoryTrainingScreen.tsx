@@ -17,6 +17,7 @@ import { TrainingRules } from '../../training/rules';
 import styles from '../screens.module.css';
 import { historyTitle, historyWhen, sectionNameLang } from './progress';
 import { useToday } from './useToday';
+import { isRetrying } from '../../heldError';
 
 type Outcome = 'correct' | 'wrong' | 'unanswered';
 
@@ -41,7 +42,7 @@ export function HistoryTrainingScreen() {
     : storage === 'unavailable' ? <StatusScreen title={t.training.training_storage_title} text={t.training.training_storage_message} />
       : training.isPending ? <p role="status" className={styles.wordsNotice}>{t.home.loading}</p>
         : training.offline || training.failed ? <StatusScreen live title={training.offline ? t.home.offlineTitle : t.home.failedTitle}
-          text={training.offline ? t.home.offlineText : t.home.failedText} action={{ label: t.home.retry, onClick: () => void training.refetch() }} />
+          text={training.offline ? t.home.offlineText : t.home.failedText} retry={{ retrying: isRetrying(training), onRetry: () => void training.refetch() }} />
           : !training.data ? <StatusScreen title={t.training.training_missing_title} text={t.training.training_missing_message} /> : null;
   // Незаконченную открывает сессия (решение Даши 17.11.2026): продолжение или закрытие по лимиту, как из строки истории.
   if (!state && training.data && !training.data.finish) return <Navigate to="/training/$trainingId" params={{ trainingId }} replace />;

@@ -219,6 +219,40 @@ describe('G7 «Вся история»', () => {
     expect(document.querySelector('section[aria-busy="true"]')).toBeNull();
   });
 
+  // #110 (решение Даши 14.12.2026): фоновый перезапрос после отказа не мигает скелетом и не пересоздаёт кнопку — фокус с
+  // клавиатуры остаётся на ней, а подпись «Загружаем…» говорит, что запрос уже идёт; нажатие его не повторяет.
+  test('фоновый перезапрос после отказа — отказ на месте, та же кнопка «Загружаем…»; ответ — список', async () => {
+    let reply: Handler = () => apiError(500, 'internal');
+    let release = (_response: Response) => {};
+    const server = fakeServer(handlers({ 'GET /api/history': (req) => reply(req) }));
+    await claimTrainingStorage();
+    const { screen, queryClient } = await renderApp({ path: '/progress/history' });
+    const retry = screen.getByRole('button', { name: 'Попробовать снова', exact: true });
+    await expect.element(retry).toBeVisible();
+    await expect.poll(() => queryClient.isFetching()).toBe(0);
+    const button = retry.element() as HTMLButtonElement;
+    button.focus();
+    reply = () => new Promise<Response>((resolve) => { release = resolve; });
+    // Другая вкладка отправила ответы: история устарела и перезапрашивается без человека.
+    const tab = new BroadcastChannel('greprep-trainings');
+    tab.postMessage({ kind: 'synced' });
+    tab.close();
+    const loading = screen.getByRole('button', { name: 'Загружаем…', exact: true });
+    await expect.element(loading).toHaveAttribute('aria-disabled', 'true');
+    expect(loading.element()).toBe(button);
+    expect(document.activeElement).toBe(button);
+    await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить историю' })).toBeVisible();
+    expect(screen.getByRole('status').filter({ hasText: 'Загружаем историю' }).elements()).toHaveLength(0);
+    const sent = historyRequests(server.requests).length;
+    button.click();
+    expect(historyRequests(server.requests)).toHaveLength(sent);
+    release(apiError(500, 'internal'));
+    await expect.element(retry).not.toHaveAttribute('aria-disabled');
+    expect(retry.element()).toBe(button);
+    await clickRecovering(queryClient, retry, () => { reply = pages; });
+    await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
+  });
+
   test('нет сети до первой загрузки — своё состояние; с сетью история загружается сама', async () => {
     fakeServer(handlers());
     const { screen, router } = await renderApp({ path: '/settings' });

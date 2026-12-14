@@ -21,6 +21,7 @@ import { mockRepository } from './repository';
 import { SCOPE_PARTS } from './rules';
 import styles from './Mock.module.css';
 import { useStillHere } from '../useStillHere';
+import { isRetrying, useHeldError } from '../heldError';
 
 type Measure = 'essay' | 'verbal' | 'quant';
 const MEASURES: Measure[] = ['essay', 'verbal', 'quant'];
@@ -36,7 +37,8 @@ export function StartScreen() {
   const online = useOnline();
   const storage = useMockStorage();
   const text = EXAM_TEXT;
-  const catalog = useQuery({ queryKey: [MOCKS_KEY, owner, exam], queryFn: ({ signal }) => listMocks({ exam }, { signal }) });
+  // Отказ без каталога держится до ответа перезапроса (#110).
+  const catalog = useHeldError(useQuery({ queryKey: [MOCKS_KEY, owner, exam], queryFn: ({ signal }) => listMocks({ exam }, { signal }) }));
   const [length, setLength] = useState<'full' | 'one'>(initial === 'full' ? 'full' : 'one');
   const [measure, setMeasure] = useState<Measure | undefined>(initial === 'full' || initial === 'one' ? undefined : initial);
   const [busy, setBusy] = useState(false);
@@ -68,7 +70,7 @@ export function StartScreen() {
   if (!form) return <I18nProvider locale="en"><FocusLayout training session><div className={styles.screen} lang="en">
     <ExamHead title={text.test} closeLabel={text.close} onClose={close} />
     <ExamState storage={storage} pending={catalog.isPending && online} offline={!catalog.data && (!online || isApiError(catalog.error) && catalog.error.kind === 'network')}
-      failed={catalog.isError} retry={() => void catalog.refetch()} />
+      failed={catalog.isError} retry={{ retrying: isRetrying(catalog), onRetry: () => void catalog.refetch() }} />
   </div></FocusLayout></I18nProvider>;
   return <I18nProvider locale="en"><FocusLayout training wide session footer={<SessionFooter><div lang="en" className={styles.en}>
     {note && <p role={problem ? 'alert' : 'status'} className={styles.error}>{note}</p>}

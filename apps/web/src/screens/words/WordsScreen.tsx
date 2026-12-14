@@ -10,6 +10,7 @@ import { wordSearchParams } from '../../words/search';
 import { TodayBlock } from './TodayBlock';
 import styles from '../screens.module.css';
 import { isOffline } from '../../offline';
+import { isRetrying, useHeldError } from '../../heldError';
 
 export function WordsScreen() {
   const { t } = useI18n();
@@ -32,7 +33,8 @@ export function WordsScreen() {
     }, WORD_SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [input, q, navigate]);
-  const query = useWords(exam, q);
+  // Отказ без слов держится до ответа перезапроса (#110).
+  const query = useHeldError(useWords(exam, q));
   const online = useOnline();
   const offline = isOffline(online, query);
   const words = query.data?.pages.flatMap((page) => page.words);
@@ -50,9 +52,9 @@ export function WordsScreen() {
         maxLength={128} autoComplete="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search" />
     </label>
     {!words ? offline ? <StatusScreen heading="h2" live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.words.offline}
-      action={{ label: t.home.retry, onClick: () => void query.refetch() }} />
+      retry={{ retrying: isRetrying(query), onRetry: () => void query.refetch() }} />
       : query.isError ? <StatusScreen heading="h2" live icon={<AlertIcon />} title={t.words.failed}
-        action={{ label: t.home.retry, onClick: () => void query.refetch() }} />
+        retry={{ retrying: isRetrying(query), onRetry: () => void query.refetch() }} />
         : <p role="status" className={styles.wordsNotice}>{t.words.loading}</p>
           : <>
             <div aria-busy={updating}>

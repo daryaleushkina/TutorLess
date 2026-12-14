@@ -84,7 +84,7 @@ export function AppGate(): ReactNode {
         live
         title={offline ? t.home.offlineTitle : t.signIn.failedTitle}
         text={offline ? t.signIn.offline : tooMany ? t.signIn.tooMany : t.home.failedText}
-        action={{ label: t.home.retry, onClick: session.retry }}
+        retry={{ retrying: session.retrying, onRetry: session.retry }}
       />
     );
   }

@@ -20,6 +20,8 @@ import { HistoryRow } from './HistoryRow';
 import { answeredSections, historyMeta, monthOf, sectionDelta, sectionNameLang } from './progress';
 import { useToday } from './useToday';
 import { isOffline } from '../../offline';
+import { isRetrying, useHeldError } from '../../heldError';
+import { RetryButton } from '../../components/RetryButton';
 import { MOCKS_KEY } from '../../mock/hooks';
 import { finishedAttempts, mockFormTitle, PastAttempt } from '../exam/PastAttempt';
 
@@ -36,12 +38,13 @@ export function ProgressScreen() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const month = monthOf(today);
   // Свежие данные при каждом входе на вкладку, как на главной: после тренировки цифры уже другие.
-  const progress = useQuery({ queryKey: ['progress', owner, exam],
-    queryFn: ({ signal }) => getProgress({ exam, tz, types: SUPPORTED_TYPES }, { signal }) });
-  const calendar = useQuery({ queryKey: calendarKey(owner, exam, month),
-    queryFn: ({ signal }) => getProgressCalendar({ exam, tz, month }, { signal }) });
-  const history = useQuery({ queryKey: ['history', owner, exam, HISTORY_LIMIT],
-    queryFn: ({ signal }) => getTrainingHistory({ exam, limit: HISTORY_LIMIT }, { signal }) });
+  // Отказ без данных держится до ответа перезапроса (#110): сигнал другой вкладки не мигает скелетом.
+  const progress = useHeldError(useQuery({ queryKey: ['progress', owner, exam],
+    queryFn: ({ signal }) => getProgress({ exam, tz, types: SUPPORTED_TYPES }, { signal }) }));
+  const calendar = useHeldError(useQuery({ queryKey: calendarKey(owner, exam, month),
+    queryFn: ({ signal }) => getProgressCalendar({ exam, tz, month }, { signal }) }));
+  const history = useHeldError(useQuery({ queryKey: ['history', owner, exam, HISTORY_LIMIT],
+    queryFn: ({ signal }) => getTrainingHistory({ exam, limit: HISTORY_LIMIT }, { signal }) }));
   // Пробник (#65): последняя законченная попытка с оценкой — из того же каталога, что вкладка «Экзамен» (общий кэш).
   // Экран его не ждёт и без него не ломается: карточка появляется, когда каталог пришёл.
   const gre = exam !== 'toefl';
@@ -70,7 +73,7 @@ export function ProgressScreen() {
       <span className={home.stateIcon}>{offline ? <OfflineIcon /> : <AlertIcon />}</span>
       <h2>{offline ? t.home.offlineTitle : t.progress.failedTitle}</h2>
       <p>{offline ? t.progress.offlineText : t.home.failedText}</p>
-      <button className={home.retry} type="button" onClick={retry}>{t.home.retry}</button>
+      <RetryButton className={home.retry} retrying={queries.some(isRetrying)} onRetry={retry} />
     </div> : <ProgressSkeleton />}
   </section>;
 }

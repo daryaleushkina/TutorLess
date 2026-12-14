@@ -16,6 +16,7 @@ import { reportError } from '../errors/report';
 import type { TelegramLaunch } from '../telegram/sdk';
 import { TRAINING_HEADERS } from '../training/capabilities';
 import type { SignOutOptions } from '../unsent';
+import { isRetrying, useHeldError } from '../heldError';
 
 export const SESSION_KEY = ['session'] as const;
 
@@ -39,7 +40,7 @@ export type Session =
   | { status: 'signedIn'; user: User }
   /** expired — сессия была и кончилась (сервер ответил 401): на экране входа — «Вход закончился». */
   | { status: 'signedOut'; expired: boolean; signedOutByUser?: true }
-  | { status: 'error'; error: unknown; retry: () => void };
+  | { status: 'error'; error: unknown; retry: () => void; retrying: boolean };
 
 interface SessionApi {
   session: Session;
@@ -81,11 +82,12 @@ async function loadSession(launch: Pick<TelegramLaunch, 'initDataRaw'> | null): 
 
 export function SessionProvider({ launch, children }: { launch: TelegramLaunch | null; children: ReactNode }): ReactNode {
   const queryClient = useQueryClient();
-  const query = useQuery({
+  // Отказ входа держится до ответа «Повторить» (#110): экран не сменяется на «Загрузку» и обратно.
+  const query = useHeldError(useQuery({
     queryKey: SESSION_KEY,
     queryFn: () => loadSession(launch),
     staleTime: Infinity,
-  });
+  }));
 
   // Ответ сервера не по договору при входе — ошибка у нас, а не у человека: в отчёт. Отказ подписи initData
   // (не просрочка) — тоже у нас: чужой токен бота на сервере, часы сервера.
@@ -97,7 +99,7 @@ export function SessionProvider({ launch, children }: { launch: TelegramLaunch |
   let session: Session;
   // Ошибка — раньше данных: мини-апп, который не смог войти заново, не должен показывать прошлую сессию.
   if (query.isError) {
-    session = { status: 'error', error: query.error, retry: () => void query.refetch() };
+    session = { status: 'error', error: query.error, retry: () => void query.refetch(), retrying: isRetrying(query) };
   } else if (query.data) {
     session = query.data.user ? { status: 'signedIn', user: query.data.user } : { status: 'signedOut', expired: query.data.expired, signedOutByUser: query.data.signedOutByUser };
   } else {

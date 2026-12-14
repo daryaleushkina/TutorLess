@@ -33,13 +33,15 @@ export function ExamHead({ title, closeLabel, onClose }: { title: string; closeL
   </header>;
 }
 
-/** Состояния загрузки на экранах пробника: без копии на устройстве и без сети — «Нет сети» с повтором. */
+/** Состояния загрузки на экранах пробника: без копии на устройстве и без сети — «Нет сети» с повтором. retry.retrying —
+ *  запрос уже идёт снова (isRetrying): на кнопке «Loading…» (#110). */
 export function ExamState({ storage, pending, offline, failed, retry }: {
-  storage: string; pending: boolean; offline: boolean; failed: boolean; retry: () => void;
+  storage: string; pending: boolean; offline: boolean; failed: boolean; retry: { retrying: boolean; onRetry: () => void };
 }): ReactNode {
   const text = EXAM_TEXT;
   if (storage === 'unavailable') return <StatusScreen title={text.storageTitle} text={text.storageText} />;
   if (pending) return <p role="status" className={styles.lead}>{text.loading}</p>;
-  if (offline || failed) return <StatusScreen live title={offline ? text.offlineTitle : text.failedTitle} text={offline ? text.offlineText : text.failedText} action={{ label: text.retry, onClick: retry }} />;
+  if (offline || failed) return <StatusScreen live title={offline ? text.offlineTitle : text.failedTitle} text={offline ? text.offlineText : text.failedText}
+    retry={{ ...retry, labels: { retry: text.retry, retrying: text.retrying } }} />;
   return <StatusScreen title={text.missing} />;
 }

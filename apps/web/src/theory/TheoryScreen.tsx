@@ -26,6 +26,7 @@ import type { TheoryOrigin } from './TheoryLink';
 import styles from './Theory.module.css';
 import training from '../training/Training.module.css';
 import { isOffline } from '../offline';
+import { isRetrying, useHeldError } from '../heldError';
 
 type TheorySearch = Partial<TheoryOrigin> & { language?: Locale };
 
@@ -60,7 +61,8 @@ export function TheoryScreen() {
   useEffect(() => { if (!viewer && opener.current) { opener.current.focus(); opener.current = null; } }, [viewer]);
   useBackButton(shell === 'telegram' && !viewer ? () => void navigate(parent) : null);
   useLeaveTheory();
-  const query = useTheory(topicId);
+  // Отказ без статьи держится до ответа перезапроса (#110).
+  const query = useHeldError(useTheory(topicId));
   const online = useOnline();
   const owner = useAccount().id;
   const client = useQueryClient();
@@ -78,15 +80,15 @@ export function TheoryScreen() {
   useEffect(() => { if (!article) setViewer(undefined); }, [article]);
   const language = search.language ?? locale;
   const setLanguage = (next: Locale) => void navigate({ to: '/theory/$topicId', params: { topicId }, search: { ...search, language: next }, replace: true });
-  const retry = { label: t.home.retry, onClick: () => void query.refetch() };
+  const retry = { retrying: isRetrying(query), onRetry: () => void query.refetch() };
   return <FocusLayout training session footer={article && <SessionFooter><TrainingActions primary={{ text: t.theory.practice, disabled: false,
     onClick: () => void navigate({ to: '/training/new', search: { section: article.section, topic: article.topicId } }) }} /></SessionFooter>}>
     <div className={styles.screen} data-shell={shell} data-section={article?.section}>
       {shell === 'site' && <Link {...parent} className={training.back}><BackIcon />{t.back}</Link>}
       {article ? <OpenDiagramContext value={openDiagram}><Article article={article} language={language} onLanguage={setLanguage} offline={networkDown} /></OpenDiagramContext>
-        : offline ? <StatusScreen live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.theory.offlineText} action={retry} />
+        : offline ? <StatusScreen live icon={<OfflineIcon />} title={t.home.offlineTitle} text={t.theory.offlineText} retry={retry} />
           : gone === 'missing' ? <StatusScreen title={t.theory.missingTitle} text={t.theory.missingText} />
-          : gone === 'forbidden' || query.isError ? <StatusScreen live icon={<AlertIcon />} title={t.theory.failedTitle} text={t.home.failedText} action={retry} />
+          : gone === 'forbidden' || query.isError ? <StatusScreen live icon={<AlertIcon />} title={t.theory.failedTitle} text={t.home.failedText} retry={retry} />
             : <p role="status" className={styles.loading}>{t.theory.loading}</p>}
       {article && viewer && <DiagramViewer view={viewer} onClose={closeDiagram} />}
     </div>
