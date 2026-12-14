@@ -228,7 +228,7 @@ func (s *Service) reserveEssay(ctx context.Context, r essayReservation) (run ess
 			return apperr.New(apperr.EssayEvalBusy, "other essays are being evaluated", nil)
 		}
 		if load.Failed >= l.FailedPerDay {
-			s.log.WarnContext(tctx, "essay failures limit", slog.String("user", r.user.ID.String()), slog.Int("failed", load.Failed))
+			s.log.WarnContext(tctx, "essay failures limit", slog.Int("failed", load.Failed))
 			return apperr.New(apperr.EssayScoringOff, "too many failed evaluations today", nil)
 		}
 		if quota.Remaining <= 0 {

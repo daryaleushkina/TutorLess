@@ -6,8 +6,9 @@ import (
 	"log/slog"
 )
 
-// Logger — тот же журнал, но каждая запись внутри запроса сама несёт его id (поле request_id из FromContext):
-// вызовам не нужно помнить о нём, и ни одна строка запроса не остаётся без id. Запись вне запроса (контекст
+// Logger — тот же журнал, но каждая запись внутри запроса сама несёт его id (поле request_id из FromContext) и, когда
+// человек уже вошёл, его id (user_id, ставит SetUser): вызовам не нужно помнить о них, и ни одна строка запроса не
+// остаётся без id (ревью s2b п. 21). Запись вне запроса (контекст
 // без сведений о запросе) не меняется. Повторная обёртка не дублирует поле, поэтому её можно звать в каждой
 // точке сборки.
 func Logger(l *slog.Logger) *slog.Logger {
@@ -27,6 +28,9 @@ func (h requestIDHandler) Handle(ctx context.Context, r slog.Record) error {
 		// id — первым полем записи, как его писали вызовы до обёртки: по нему строки запроса и ищут.
 		out := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
 		out.AddAttrs(slog.String("request_id", i.ID))
+		if user := i.user(); user != "" {
+			out.AddAttrs(slog.String("user_id", user))
+		}
 		r.Attrs(func(a slog.Attr) bool {
 			out.AddAttrs(a)
 			return true

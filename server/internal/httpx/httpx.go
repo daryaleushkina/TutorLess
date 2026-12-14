@@ -127,7 +127,6 @@ func Log(logger *slog.Logger, next http.Handler) http.Handler {
 			slog.Int("status", status),
 			slog.Int("bytes", rec.bytes),
 			slog.Duration("duration", time.Since(start)),
-			slog.String("user_id", info.user()),
 		)
 	})
 }

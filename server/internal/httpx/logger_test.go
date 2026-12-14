@@ -36,6 +36,22 @@ func TestLoggerAddsRequestID(t *testing.T) {
 	}
 }
 
+// Вошедший человек — в каждой строке запроса, без ручного поля у вызова.
+func TestLoggerAddsUser(t *testing.T) {
+	t.Parallel()
+	var buf strings.Builder
+	log := Logger(slog.New(slog.NewJSONHandler(&buf, nil)))
+	info := &Info{ID: "req-4"}
+	ctx := WithInfo(t.Context(), info)
+	log.InfoContext(ctx, "before sign-in")
+	info.SetUser("user-7")
+	log.InfoContext(ctx, "after sign-in")
+	lines := logLines(t, buf.String())
+	if _, ok := lines[0]["user_id"]; ok || lines[1]["user_id"] != "user-7" {
+		t.Fatalf("log lines = %s", buf.String())
+	}
+}
+
 func TestLoggerOutsideRequest(t *testing.T) {
 	t.Parallel()
 	var buf strings.Builder
