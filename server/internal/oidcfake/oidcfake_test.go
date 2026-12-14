@@ -36,11 +36,11 @@ func newFixture(t *testing.T, newSubject func() string) *fixture {
 		Issuer:    "http://" + srv.Listener.Addr().String(),
 		Clients:   map[string]func(string) bool{"web": Secret("web-secret"), "other": Secret("other-secret")},
 		Redirects: []string{testRedirect, "https://app.example/second"},
-		Claims: func(clientID, subject string) (map[string]any, error) {
-			if subject == "no-claims" {
+		Claims: func(g Grant) (map[string]any, error) {
+			if g.Subject == "no-claims" {
 				return nil, errors.New("no such person")
 			}
-			return map[string]any{"name": clientID + ":" + subject}, nil
+			return map[string]any{"name": g.ClientID + ":" + g.Subject}, nil
 		},
 		NewSubject: newSubject,
 		Now:        func() time.Time { return *f.now.Load() },
@@ -333,5 +333,21 @@ func getJSON(t *testing.T, srv *httptest.Server, path string, v any) {
 	defer func() { _ = resp.Body.Close() }()
 	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Брошенный вход (код без обмена) не копится: следующий вход убирает просроченные коды.
+func TestExpiredGrantsArePruned(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.code(t, "masha")
+	later := f.now.Load().Add(codeLife + time.Second)
+	f.now.Store(&later)
+	f.code(t, "masha")
+	f.p.mu.Lock()
+	n := len(f.p.grants)
+	f.p.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("%d grants kept, want only the fresh one", n)
 	}
 }

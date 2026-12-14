@@ -47,6 +47,9 @@ const (
 
 // Lock — исключительная блокировка ключа key в пространстве s до конца транзакции q.
 func Lock(ctx context.Context, q *db.Queries, s Space, key string) error {
+	if err := legacy(ctx, q, s, key, false); err != nil {
+		return err
+	}
 	if err := q.AdvisoryXactLock(ctx, db.AdvisoryXactLockParams{Space: int(s), Key: key}); err != nil {
 		return fmt.Errorf("lock %d/%q: %w", s, key, err)
 	}
@@ -55,8 +58,47 @@ func Lock(ctx context.Context, q *db.Queries, s Space, key string) error {
 
 // Share — разделяемая блокировка: разделяемые не ждут друг друга, исключительная ждёт их всех.
 func Share(ctx context.Context, q *db.Queries, s Space, key string) error {
+	if err := legacy(ctx, q, s, key, true); err != nil {
+		return err
+	}
 	if err := q.AdvisoryXactLockShared(ctx, db.AdvisoryXactLockSharedParams{Space: int(s), Key: key}); err != nil {
 		return fmt.Errorf("share lock %d/%q: %w", s, key, err)
+	}
+	return nil
+}
+
+// legacyContentKey — одноключевой замок содержимого заданий прежней версии («tutor» в ASCII).
+const legacyContentKey int64 = 0x7475746f72
+
+// legacy — тот же замок в виде прежней версии сервера, до нового и всегда первым (порядок одинаков у всех новых
+// процессов, а старый берёт только его). При выкладке blue-green старый процесс ещё отвечает: без этого резерв оценки
+// эссе или старт пробника на старой и новой версии не встали бы в одну очередь (лимит оценок на человека). Переходное:
+// убрать вместе с запросами Legacy* после того, как прежняя версия сойдёт с боя (#119).
+func legacy(ctx context.Context, q *db.Queries, s Space, key string, shared bool) error {
+	var err error
+	switch s {
+	case QuestionContent:
+		if shared {
+			err = q.LegacyXactLockKeyShared(ctx, legacyContentKey)
+		} else {
+			err = q.LegacyXactLockKey(ctx, legacyContentKey)
+		}
+	case TheoryImport:
+		err = q.LegacyXactLockHashtext(ctx, "theory_articles")
+	case RecallImport:
+		err = q.LegacyXactLockHashtext(ctx, "exam_recalls:"+key)
+	case EssayTopicsImport:
+		err = q.LegacyXactLockHashtext(ctx, "essay_topics_import")
+	case MockAttempts:
+		err = q.LegacyXactLockHashtextExtended(ctx, "mock-attempts:"+key)
+	case Essays:
+		err = q.LegacyXactLockHashtextExtended(ctx, "essays:"+key)
+	case EssayBudget:
+		err = q.LegacyXactLockHashtextExtended(ctx, "essay-budget")
+	default:
+	}
+	if err != nil {
+		return fmt.Errorf("lock %d/%q the old way: %w", s, key, err)
 	}
 	return nil
 }

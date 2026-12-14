@@ -34,7 +34,7 @@ type Provider struct {
 	issuer string
 
 	mu     sync.Mutex
-	claims map[string]map[string]any // subject → утверждения id_token сверх стандартных
+	claims map[string]map[string]any // код → утверждения id_token сверх стандартных
 }
 
 // Option меняет настройку провайдера до запуска.
@@ -55,10 +55,10 @@ func New(t testing.TB, opts ...Option) *Provider {
 		Issuer:    "http://" + srv.Listener.Addr().String(),
 		Clients:   map[string]func(string) bool{ClientID: oidcfake.Secret(ClientSecret)},
 		Redirects: []string{RedirectURI},
-		Claims: func(_, subject string) (map[string]any, error) {
+		Claims: func(g oidcfake.Grant) (map[string]any, error) {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			return p.claims[subject], nil
+			return p.claims[g.Code], nil
 		},
 	}
 	for _, opt := range opts {
@@ -94,7 +94,7 @@ func (p *Provider) Token(t testing.TB, aud, sub, nonce string, extra map[string]
 
 // Login — вход на странице провайдера за клиента сайта.
 type Login struct {
-	// Subject — кто входит (login_hint); его id_token получит Claims.
+	// Subject — кто входит (login_hint); id_token этого кода получит Claims.
 	Subject string
 	// Verifier — code_verifier PKCE: провайдер получит его S256, а обмен кода обязан прислать сам verifier.
 	Verifier string
@@ -106,9 +106,6 @@ type Login struct {
 // Code проходит страницу входа провайдера, как браузер, и возвращает код авторизации для адреса RedirectURI.
 func (p *Provider) Code(t testing.TB, l Login) string {
 	t.Helper()
-	p.mu.Lock()
-	p.claims[l.Subject] = l.Claims
-	p.mu.Unlock()
 	q := url.Values{
 		"response_type": {"code"}, "client_id": {ClientID}, "redirect_uri": {RedirectURI},
 		"code_challenge": {oidcfake.Challenge(l.Verifier)}, "code_challenge_method": {"S256"},
@@ -129,7 +126,12 @@ func (p *Provider) Code(t testing.TB, l Login) string {
 	if resp.StatusCode != http.StatusFound || err != nil || back.Query().Get("code") == "" {
 		t.Fatalf("provider sign-in page: %d, Location %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	return back.Query().Get("code")
+	code := back.Query().Get("code")
+	// Утверждения — этого кода: второй вход того же человека до обмена первого кода их не подменит.
+	p.mu.Lock()
+	p.claims[code] = l.Claims
+	p.mu.Unlock()
+	return code
 }
 
 // Config — настройка провайдера для сервера: аудитории приложения и сайта, клиент сайта с секретом.

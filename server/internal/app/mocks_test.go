@@ -383,6 +383,12 @@ func TestMockBatchKeepsTheLatestAnswerPerPosition(t *testing.T) {
 	if got := stored(); !same(got, wrong(3*time.Minute)) {
 		t.Fatalf("at the same time the last of the batch must win: %v", got)
 	}
+	// Смещение больше ±15:59 Go принимает, а Postgres — нет: момент уходит в базу в UTC.
+	far := keyAnswer(t, form, qid, 0, true, start.Add(4*time.Minute).In(time.FixedZone("far", 16*60*60)))
+	send(far)
+	if got := stored(); !same(got, far) {
+		t.Fatalf("an answer with +16:00: %v", got)
+	}
 }
 
 func TestMockRefusals(t *testing.T) {

@@ -6,6 +6,7 @@ package strictjson
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,66 +36,118 @@ func Into(data []byte, v any) error {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return errors.New("trailing data after the JSON value")
 	}
-	return exactKeys(data, reflect.TypeOf(v))
+	if !hasKeys(reflect.TypeOf(v)) {
+		return nil // []json.RawMessage и подобное: ключи проверит разбор каждого элемента
+	}
+	keys := json.NewDecoder(bytes.NewReader(data))
+	keys.UseNumber()
+	return exactKeys(keys, reflect.TypeOf(v))
 }
 
-var unmarshaler = reflect.TypeFor[json.Unmarshaler]()
+var (
+	unmarshaler     = reflect.TypeFor[json.Unmarshaler]()
+	textUnmarshaler = reflect.TypeFor[encoding.TextUnmarshaler]()
+)
 
-// exactKeys — ключи объектов в data записаны ровно как имена полей t (теги json), на любой глубине. Тип со своим
-// UnmarshalJSON, json.RawMessage и any разбирают себя сами — их не смотрим.
-func exactKeys(data []byte, t reflect.Type) error {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	if reflect.PointerTo(t).Implements(unmarshaler) {
-		return nil
-	}
-	// Значение уже разобрано в t, поэтому здесь либо null, либо объект или массив нужной формы.
-	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		return nil
+// hasKeys — есть ли в типе ключи для проверки: структура где-то внутри.
+func hasKeys(t reflect.Type) bool {
+	t = checked(t)
+	if t == nil {
+		return false
 	}
 	switch t.Kind() {
 	case reflect.Struct:
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(data, &obj); err != nil {
-			return fmt.Errorf("decode object: %w", err)
+		return true
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return hasKeys(t.Elem())
+	default:
+		return false
+	}
+}
+
+// exactKeys проходит значение по токенам: ключ объекта записан ровно как имя поля t (тег json) и не повторяется — на
+// любой глубине. Повтор отклоняется, а не сливается: encoding/json объединил бы поля двух одноимённых объектов, и ключ
+// в чужом регистре в первом из них проверка не увидела бы. Тип со своим UnmarshalJSON, json.RawMessage и any разбирают
+// себя сами — внутрь них проверка не заходит (t == nil).
+func exactKeys(dec *json.Decoder, t reflect.Type) error {
+	t = checked(t)
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("read JSON: %w", err)
+	}
+	switch tok {
+	case json.Delim('{'):
+		var fields map[string]reflect.Type
+		if t != nil && t.Kind() == reflect.Struct {
+			fields = fieldsOf(t)
 		}
-		fields := fieldsOf(t)
-		for key, value := range obj {
-			ft, ok := fields[key]
-			if !ok {
-				return fmt.Errorf("field %q is not spelled as in the format", key)
+		seen := map[string]bool{}
+		for dec.More() {
+			keyTok, err := dec.Token()
+			if err != nil {
+				return fmt.Errorf("read JSON: %w", err)
 			}
-			if err := exactKeys(value, ft); err != nil {
+			key, _ := keyTok.(string) // ключ объекта — всегда строка
+			var value reflect.Type
+			if t != nil {
+				if seen[key] {
+					return fmt.Errorf("field %q repeats", key)
+				}
+				seen[key] = true
+				switch t.Kind() {
+				case reflect.Struct:
+					ft, ok := fields[key]
+					if !ok {
+						return fmt.Errorf("field %q is not spelled as in the format", key)
+					}
+					value = ft
+				case reflect.Map:
+					value = t.Elem()
+				default:
+				}
+			}
+			if err := exactKeys(dec, value); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
 			}
 		}
-	case reflect.Slice, reflect.Array:
-		if t.Elem().Kind() == reflect.Uint8 {
-			return nil // []byte — строка base64
+		if _, err := dec.Token(); err != nil {
+			return fmt.Errorf("read JSON: %w", err)
 		}
-		var items []json.RawMessage
-		if err := json.Unmarshal(data, &items); err != nil {
-			return fmt.Errorf("decode array: %w", err)
+	case json.Delim('['):
+		var elem reflect.Type
+		if t != nil && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array) {
+			elem = t.Elem()
 		}
-		for i, item := range items {
-			if err := exactKeys(item, t.Elem()); err != nil {
+		for i := 0; dec.More(); i++ {
+			if err := exactKeys(dec, elem); err != nil {
 				return fmt.Errorf("[%d]: %w", i, err)
 			}
 		}
-	case reflect.Map:
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(data, &obj); err != nil {
-			return fmt.Errorf("decode object: %w", err)
-		}
-		for key, value := range obj {
-			if err := exactKeys(value, t.Elem()); err != nil {
-				return fmt.Errorf("%s: %w", key, err)
-			}
+		if _, err := dec.Token(); err != nil {
+			return fmt.Errorf("read JSON: %w", err)
 		}
 	default:
 	}
 	return nil
+}
+
+// checked — тип, ключи которого проверяются: без указателей; nil — внутрь не заходить (свой UnmarshalJSON или
+// UnmarshalText, json.RawMessage и прочие []byte, any).
+func checked(t reflect.Type) reflect.Type {
+	if t == nil {
+		return nil
+	}
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch {
+	case reflect.PointerTo(t).Implements(unmarshaler), reflect.PointerTo(t).Implements(textUnmarshaler), t.Kind() == reflect.Interface:
+		return nil
+	case t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8:
+		return nil
+	default:
+		return t
+	}
 }
 
 // fieldsOf — имена полей структуры в JSON и их типы, с полями встроенных структур без тега, как их видит encoding/json.

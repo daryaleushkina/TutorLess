@@ -973,3 +973,13 @@ func TestWriteRejects(t *testing.T) {
 		t.Fatalf("failed retire changed statuses: %s", got)
 	}
 }
+
+// Набор разработки — только задания тренировок: UpsertQuestion места не пишет, и задание пробника легло бы
+// тренировочным и попало в подбор.
+func TestOverwriteIsForTrainingsOnly(t *testing.T) {
+	t.Parallel()
+	_, err := ApplyTx(t.Context(), nil, Set{}, Options{Status: content.Approved, Usage: content.UsageMock, Overwrite: true})
+	if err == nil || !strings.Contains(err.Error(), "training development set") {
+		t.Fatalf("overwrite of mock questions: %v", err)
+	}
+}

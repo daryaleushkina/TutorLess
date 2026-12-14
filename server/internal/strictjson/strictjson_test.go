@@ -2,6 +2,7 @@ package strictjson
 
 import (
 	"encoding/json"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,7 @@ type doc struct {
 	Body    json.RawMessage    `json:"body"`
 	Any     any                `json:"any"`
 	Own     selfParsed         `json:"own"`
+	Addr    netip.Addr         `json:"addr"`
 	Skipped string             `json:"-"`
 	Plain   int
 }
@@ -39,7 +41,7 @@ type doc struct {
 func TestDecodeAcceptsAStrictDocument(t *testing.T) {
 	t.Parallel()
 	d, err := Decode[doc]([]byte(`{"kind":"k","id":"a","sources":[{"url":"u"}],"byLang":{"ru":{"url":"r"}},"main":null,
-		"body":{"Free":1},"any":{"X":2},"own":{"Whatever":3},"Plain":4}  `))
+		"body":{"Free":1},"any":{"X":2},"own":{"Whatever":3},"addr":"1.2.3.4","Plain":4}  `))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +64,11 @@ func TestDecodeRefuses(t *testing.T) {
 		{"extra brace", `{"id":"a"}}`, "after the JSON value"},
 		{"extra bracket", `{"id":"a"}]`, "after the JSON value"},
 		{"not JSON", `{"id":`, "decode"},
+		// Повтор не сливается с первым вхождением: иначе ключ в чужом регистре внутри первого прошёл бы незамеченным.
+		{"repeated object with a wrong case inside", `{"main":{"URL":"u"},"main":{"url":"u"}}`, `main: field "URL"`},
+		{"repeated object", `{"main":{"url":"u"},"main":{"name":"n"}}`, `"main" repeats`},
+		{"repeated field", `{"id":"a","id":"b"}`, `"id" repeats`},
+		{"repeated map key", `{"byLang":{"ru":{"url":"r"},"ru":{"url":"s"}}}`, `byLang: field "ru" repeats`},
 	} {
 		_, err := Decode[doc]([]byte(c.json))
 		if err == nil || !strings.Contains(err.Error(), c.want) {

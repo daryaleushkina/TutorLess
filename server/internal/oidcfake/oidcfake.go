@@ -46,8 +46,9 @@ type Options struct {
 	Redirects []string
 	// KeyID — kid ключа подписи; пусто — «k1».
 	KeyID string
-	// Claims — утверждения id_token сверх стандартных (имя, id Telegram); ошибка — invalid_grant. nil — без них.
-	Claims func(clientID, subject string) (map[string]any, error)
+	// Claims — утверждения id_token сверх стандартных (имя, id Telegram) для обмениваемого кода; ошибка —
+	// invalid_grant. nil — без них.
+	Claims func(g Grant) (map[string]any, error)
 	// NewSubject — subject входа без login_hint; nil — случайная строка.
 	NewSubject func() string
 	// Now — часы провайдера (срок кода, iat и exp id_token); nil — time.Now.
@@ -81,9 +82,15 @@ type Provider struct {
 	OmitIDToken atomic.Bool
 }
 
+// Grant — выданный код: кому и для кого. Claims получает его при обмене.
+type Grant struct {
+	Code, ClientID, Subject string
+}
+
 type grant struct {
-	clientID, redirectURI, challenge, nonce, subject string
-	expires                                          time.Time
+	Grant
+	redirectURI, challenge, nonce string
+	expires                       time.Time
 }
 
 // New — провайдер с новым ключом RSA.
@@ -196,10 +203,14 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	}
 	if !back.Has("error") {
 		code := randomString()
+		now := p.opts.Now()
 		p.mu.Lock()
+		// Брошенные входы не копятся: стенд e2e живёт весь прогон, а код без обмена иначе лежал бы до конца.
+		maps.DeleteFunc(p.grants, func(_ string, g grant) bool { return now.After(g.expires) })
 		p.grants[code] = grant{
-			clientID: q.Get("client_id"), redirectURI: q.Get("redirect_uri"), challenge: q.Get("code_challenge"),
-			nonce: q.Get("nonce"), subject: subject, expires: p.opts.Now().Add(codeLife),
+			Code: code, ClientID: q.Get("client_id"), Subject: subject,
+			redirectURI: q.Get("redirect_uri"), challenge: q.Get("code_challenge"), nonce: q.Get("nonce"),
+			expires: now.Add(codeLife),
 		}
 		p.mu.Unlock()
 		back.Set("code", code)
@@ -235,7 +246,7 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	now := p.opts.Now()
 	if r.PostForm.Get("grant_type") != "authorization_code" || !found || now.After(g.expires) ||
-		g.clientID != clientID || g.redirectURI != r.PostForm.Get("redirect_uri") ||
+		g.ClientID != clientID || g.redirectURI != r.PostForm.Get("redirect_uri") ||
 		subtle.ConstantTimeCompare([]byte(Challenge(r.PostForm.Get("code_verifier"))), []byte(g.challenge)) != 1 {
 		oauthError(w, "invalid_grant")
 		return
@@ -261,7 +272,7 @@ var errBadGrant = errors.New("oidcfake: grant has no valid claims")
 func (p *Provider) idToken(g grant, now time.Time) (string, error) {
 	claims := map[string]any{}
 	if p.opts.Claims != nil {
-		extra, err := p.opts.Claims(g.clientID, g.subject)
+		extra, err := p.opts.Claims(g.Grant)
 		if err != nil {
 			return "", fmt.Errorf("%w: %w", errBadGrant, err)
 		}
@@ -271,7 +282,7 @@ func (p *Provider) idToken(g grant, now time.Time) (string, error) {
 		claims["nonce"] = g.nonce
 	}
 	return p.Sign(jwt.Claims{
-		Issuer: p.opts.Issuer, Subject: g.subject, Audience: jwt.Audience{g.clientID},
+		Issuer: p.opts.Issuer, Subject: g.Subject, Audience: jwt.Audience{g.ClientID},
 		IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(time.Hour)),
 	}, claims)
 }

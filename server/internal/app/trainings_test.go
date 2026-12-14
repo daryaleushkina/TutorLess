@@ -547,6 +547,25 @@ func TestAnswerBatchRepeatsPosition(t *testing.T) {
 	}
 }
 
+// Часы устройства со смещением больше ±15:59 (Go их принимает, Postgres нет) — ответ записывается, а не 500: момент
+// уходит в базу в UTC.
+func TestAnswerWithAFarOffset(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seed(t)
+	token, _ := e.devSignIn(t, "far-offset", "")
+	s := e.start(t, token, map[string]any{"exam": "gre", "section": "quant", "questionTypes": []string{"multiple_choice"}, "count": 1, "mode": "practice"})
+	id, _ := s["id"].(string)
+	a := answer(0, []string{wrongOption(t, question(t, items(t, s)[0]))}, time.Now())
+	a["answeredAt"] = time.Now().In(time.FixedZone("far", 16*60*60)).Format(time.RFC3339Nano)
+	if r := e.submit(t, token, id, a); r.status != http.StatusNoContent {
+		t.Fatalf("submit with +16:00: %d %s", r.status, r.raw)
+	}
+	if got := items(t, rSession(t, e, token, id).body)[0]["answer"]; got == nil {
+		t.Fatal("the answer was not saved")
+	}
+}
+
 func TestCheckTrainingTimesOut(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)

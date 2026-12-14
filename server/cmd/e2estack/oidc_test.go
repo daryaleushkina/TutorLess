@@ -3,22 +3,24 @@ package main
 import (
 	"strconv"
 	"testing"
+
+	"github.com/daryaleushkina/greprepapp/server/internal/oidcfake"
 )
 
 // Сайт попадает в аккаунт мини-аппа по числовому id Telegram, поэтому вход Telegram без числа — отказ кода.
 func TestFakeClaims(t *testing.T) {
 	t.Parallel()
-	got, err := fakeClaims(fakeTelegramClient, "9000000000042")
+	got, err := fakeClaims(oidcfake.Grant{ClientID: fakeTelegramClient, Subject: "9000000000042"})
 	if err != nil || got["id"] != int64(9000000000042) || got["name"] != "E2E telegram" {
 		t.Fatalf("telegram: %v, %v", got, err)
 	}
-	if _, err := fakeClaims(fakeTelegramClient, "masha"); err == nil {
+	if _, err := fakeClaims(oidcfake.Grant{ClientID: fakeTelegramClient, Subject: "masha"}); err == nil {
 		t.Fatal("telegram sign-in with a non-numeric subject got claims")
 	}
-	if _, err := fakeClaims(fakeTelegramClient, "99999999999999999999"); err == nil {
+	if _, err := fakeClaims(oidcfake.Grant{ClientID: fakeTelegramClient, Subject: "99999999999999999999"}); err == nil {
 		t.Fatal("telegram id beyond int64 got claims")
 	}
-	got, err = fakeClaims("e2e-apple", "masha")
+	got, err = fakeClaims(oidcfake.Grant{ClientID: "e2e-apple", Subject: "masha"})
 	if err != nil || got["name"] != "E2E apple" || got["id"] != nil {
 		t.Fatalf("apple: %v, %v", got, err)
 	}

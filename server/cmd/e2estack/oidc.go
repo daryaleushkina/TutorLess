@@ -36,10 +36,10 @@ func newFakeProvider(issuer string, redirects []string) (*oidcfake.Provider, err
 
 // fakeClaims — имя по провайдеру; Telegram ещё отдаёт id человека числом (claim id) — по нему сайт попадает в
 // аккаунт мини-аппа, поэтому subject входа через Telegram — число.
-func fakeClaims(clientID, subject string) (map[string]any, error) {
-	claims := map[string]any{"name": "E2E " + strings.TrimPrefix(clientID, "e2e-")}
-	if clientID == fakeTelegramClient {
-		id, ok := new(big.Int).SetString(subject, 10)
+func fakeClaims(g oidcfake.Grant) (map[string]any, error) {
+	claims := map[string]any{"name": "E2E " + strings.TrimPrefix(g.ClientID, "e2e-")}
+	if g.ClientID == fakeTelegramClient {
+		id, ok := new(big.Int).SetString(g.Subject, 10)
 		if !ok || !id.IsInt64() {
 			return nil, errors.New("telegram subject is not a number")
 		}

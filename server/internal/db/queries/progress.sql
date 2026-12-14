@@ -60,7 +60,8 @@ WHERE u.user_id = sqlc.arg(user_id) AND u.exam_id = sqlc.arg(exam_id)
   AND u.question_type = ANY (sqlc.arg(known_types)::text[])
 ORDER BY s.position, array_position(sqlc.arg(type_order)::text[], u.question_type);
 
--- Самая слабая тема за окно — те же пороги, фильтр форм (question_fits) и ничьи по типам, что у GetHomeWeakSpot, но по теме.
+-- Самая слабая тема за окно — те же пороги и фильтр форм (question_fits), что у GetHomeWeakSpot, но по теме; тип темы
+-- выбирает порядок договора (type_order).
 -- Доля верных сравнивается в double precision: деление округляется корректно, поэтому равные дроби
 -- (3/10 и 6/20) дают равные значения, и ничью решает topic_id. COLLATE "C" — побайтовый порядок id,
 -- не зависящий от локали базы. Окно читает только тренировки с последним ответом в окне.

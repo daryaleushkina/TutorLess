@@ -273,11 +273,11 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 			// сессии, а не со startedAt сервера, поэтому задержка старта и сдвиг часов отбросили бы честные ответы
 			// последних секунд. Ввод закрывает таймер клиента; подделанный клиент подделал бы и answeredAt (ревью
 			// 10.12.2026, находка отклонена после обзора). Точность — микросекунды базы: ответы сравниваются так же,
-			// как их сравнит UPDATE.
+			// как их сравнит UPDATE. UTC: момент уходит в базу текстом JSON, а смещение больше ±15:59 Postgres не разберёт.
 			answer := savedAnswer{
 				Position: a.Position, OptionIDs: ids, NumericAnswer: numeric, SentenceID: optPtr(a.SentenceId),
 				DontKnow: a.DontKnow, Flagged: a.Flagged, ElapsedMs: a.ElapsedMs, Correct: verdict,
-				AnsweredAt: clampTime(a.AnsweredAt, tr.StartedAt, s.now()).Truncate(time.Microsecond),
+				AnsweredAt: clampTime(a.AnsweredAt, tr.StartedAt, s.now()).UTC().Truncate(time.Microsecond),
 			}
 			// На позицию — один ответ, тот, что остался бы при записи по очереди: в «Практике» первый, в «Проверке» —
 			// последний из самых поздних (более ранний не записался бы поверх, равный — записался бы).

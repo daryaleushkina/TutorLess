@@ -74,3 +74,42 @@ func TestLockQueues(t *testing.T) {
 		}
 	}
 }
+
+// Переход blue-green: замки прежней версии сервера (одноключевые, как их брал старый процесс) и новые встают в одну
+// очередь — старый процесс держит свой, новый ждёт; и наоборот.
+func TestLegacyLocksQueueWithTheOldServer(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := t.Context()
+	user := "00000000-0000-4000-8000-000000000001"
+	for _, c := range []struct {
+		name, old string
+		space     Space
+		key       string
+	}{
+		{"essays", `SELECT pg_advisory_xact_lock(hashtextextended('essays:' || '` + user + `'::uuid::text, 0))`, Essays, user},
+		{"mock attempts", `SELECT pg_advisory_xact_lock(hashtextextended('mock-attempts:' || '` + user + `'::uuid::text, 0))`, MockAttempts, user},
+		{"essay budget", `SELECT pg_advisory_xact_lock(hashtextextended('essay-budget', 0))`, EssayBudget, ""},
+		{"question content", `SELECT pg_advisory_xact_lock(500186771314)`, QuestionContent, ""},
+		{"theory", `SELECT pg_advisory_xact_lock(hashtext('theory_articles'))`, TheoryImport, ""},
+		{"recalls", `SELECT pg_advisory_xact_lock(hashtext('exam_recalls:' || 'gre'))`, RecallImport, "gre"},
+		{"essay topics", `SELECT pg_advisory_xact_lock(hashtext('essay_topics_import'))`, EssayTopicsImport, ""},
+	} {
+		old, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := old.Exec(ctx, c.old); err != nil {
+			t.Fatal(err)
+		}
+		tctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		err = pgx.BeginFunc(tctx, pool, func(tx pgx.Tx) error { return Lock(tctx, db.New(tx), c.space, c.key) })
+		cancel()
+		if err == nil {
+			t.Errorf("%s: the new server took the lock the old one holds", c.name)
+		}
+		if err := old.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

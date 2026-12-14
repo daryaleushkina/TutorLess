@@ -364,8 +364,9 @@ func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatc
 				return a, apperr.Invalid(fmt.Sprintf("position %d is outside the section", ans.Position), nil)
 			}
 			// Часы — по поправке клиента к серверу, но не раньше старта и не позже, чем ответ дошёл. Точность —
-			// микросекунды базы: ответы пачки сравниваются так же, как их сравнит UPDATE.
-			answeredAt := clampTime(ans.AnsweredAt, *target.StartedAt, now).Truncate(time.Microsecond)
+			// микросекунды базы: ответы пачки сравниваются так же, как их сравнит UPDATE. UTC: момент уходит в базу
+			// текстом JSON, а смещение больше ±15:59, которое принимает Go, Postgres не разберёт.
+			answeredAt := clampTime(ans.AnsweredAt, *target.StartedAt, now).UTC().Truncate(time.Microsecond)
 			if answeredAt.After(target.Deadline.Add(mockAnswerSlack)) {
 				continue // после конца времени ответ не засчитывается, а очередь устройства не застревает
 			}
@@ -397,7 +398,8 @@ func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatc
 				Flagged: ans.Flagged, AnsweredAt: answeredAt, ElapsedMs: ans.ElapsedMs, Correct: correct,
 			}
 			// На позицию — один ответ, тот, что остался бы при записи по очереди: последний из самых поздних (более
-			// ранний не записался бы поверх, равный — записался бы).
+			// ранний не записался бы поверх, равный — записался бы). Сохранённый с тем же временем UPDATE тоже заменит
+			// (answered_at <=), как замена при записи по очереди.
 			if i, ok := slot[ans.Position]; ok {
 				if !answer.AnsweredAt.Before(saved[i].AnsweredAt) {
 					saved[i] = answer

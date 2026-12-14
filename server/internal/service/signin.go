@@ -156,7 +156,7 @@ func (s *Service) signIn(ctx context.Context, r signInRequest) (*api.SessionHead
 }
 
 // openSession — новая сессия аккаунта: срок по виду клиента, токен — кукой сайта или в теле. ctx — с общим сроком
-// входа (dbTimeout).
+// входа (dbTimeout); inTx его не продлевает — срок транзакции не позже общего.
 func (s *Service) openSession(ctx context.Context, user db.User, r signInRequest) (*api.SessionHeaders, error) {
 	now := s.now()
 	token, hash := auth.NewSessionToken()

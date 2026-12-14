@@ -191,7 +191,8 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status
 
 // Overwrite записывает набор разработки: каждое задание получает ровно status, в том числе снятое, а темы, тексты и
 // рисунки — содержимое из файла. Так seed-dev возвращает задания, снятые retire-dev-seed. Для пакетов из репозитория
-// контента — только Apply.
+// контента — только Apply. Блокировки и сверка id с мини-проверками теории — как у Apply: задание набора с id проверки
+// статьи — отказ.
 func Overwrite(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status) error {
 	_, err := applyInTx(ctx, pool, s, Options{Status: status, Overwrite: true})
 	return err
@@ -234,6 +235,10 @@ func ApplyTx(ctx context.Context, q *db.Queries, s Set, o Options) (Result, erro
 	}
 	if !o.Usage.Valid() {
 		return Result{}, errors.New("usage must be training or mock")
+	}
+	// Набор разработки — задания тренировок: UpsertQuestion места не пишет, и задание пробника легло бы тренировочным.
+	if o.Overwrite && o.Usage != content.UsageTraining {
+		return Result{}, errors.New("overwrite is for the training development set only")
 	}
 	// Проверка и здесь, а не только в Parse: набор, собранный в коде, тоже не пройдёт в базу непроверенным.
 	if err := Validate(s); err != nil {
