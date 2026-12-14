@@ -97,6 +97,8 @@ struct SessionSummary: View {
     let wide: Bool
     var onReview: () -> Void = {}
     @Environment(\.openTheory) private var openTheory
+    /// Сессия кончилась под пальцем — диктор начинает с итога (веб фокусирует заголовок со счётом).
+    @AccessibilityFocusState private var scoreFocused: Bool
     private var section: StudySection { StudySection(screen.training.session.section) }
 
     var body: some View {
@@ -147,6 +149,7 @@ struct SessionSummary: View {
         }
         .foregroundStyle(Color(.text)).frame(maxWidth: GPLayout.contentMax, alignment: .leading)
         .accessibilityElement(children: .contain).accessibilityIdentifier("summary")
+        .onAppear { scoreFocused = true }
     }
 
     private var card: some View {
@@ -165,6 +168,7 @@ struct SessionSummary: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel(Text(verbatim: "\(result.correct) \(TrainingCopy.correctOf(result.total))"))
             .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused($scoreFocused)
             FlowLayout(spacing: GPSpace.s8) {
                 ForEach(screen.training.session.items, id: \.position) { item in
                     let chosen = screen.training.answers[item.position]?.optionIds ?? []

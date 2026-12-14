@@ -389,8 +389,7 @@ struct TrainingTypeSheet: View {
             .contentShape(RoundedRectangle(cornerRadius: GPRadius.m))
         }
         .buttonStyle(PressScaleStyle()).foregroundStyle(Color(.text))
-        .accessibilityValue(selected ? Text("Выбран") : Text("Не выбран"))
-        .accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier(id)
+        .accessibilityValue(selected ? Text("Выбран") : Text("Не выбран")).accessibilityIdentifier(id)
     }
 }
 
@@ -502,7 +501,7 @@ struct TrainingTopicsView: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(Color(.text))
                 // Флажок, как `role="checkbox"` веба: диктор слышит и выбранную, и снятую тему.
-                .accessibilityAddTraits(selected ? [.isToggle, .isSelected] : .isToggle)
+                // Состояние флажка — значением (как `aria-checked` веба), без второго признака «выбрано».
                 .accessibilityValue(selected ? Text("Выбрана") : Text("Не выбрана"))
                 .accessibilityIdentifier("builder.topic.\(topic.id)")
             }

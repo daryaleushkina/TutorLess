@@ -2,8 +2,8 @@ import GPAPI
 import SwiftUI
 
 /// Шапка сессии и разбора в стиле B (R3–R20, `SessionHeader` веба): ✕, метка раздела и «тип» или режим, «N из M»,
-/// таймер «Проверки», стрелки назад и вперёд и полоса прогресса. Системная навигация в тренировке скрыта и на Mac:
-/// выход — ✕ слева, как на сайте (решение Даши 15.12.2026).
+/// таймер «Проверки», стрелки назад и вперёд и полоса прогресса. Выход — ✕ слева, как на сайте (решение Даши
+/// 15.12.2026); системная полоса — `trainingChrome()`.
 struct SessionHeader: View {
     let section: Components.Schemas.Section
     let label: String
@@ -110,6 +110,7 @@ extension View {
                     Text("Тренировка").gpText(\.meta).foregroundStyle(Color(.text2))
                 }
             }
+            .navigationBarBackButtonHidden(true)
         #endif
     }
 }

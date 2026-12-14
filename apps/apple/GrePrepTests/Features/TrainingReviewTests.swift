@@ -16,6 +16,34 @@ struct TrainingReviewTests {
     let reports = Reports()
 
     #if os(iOS)
+        /// ←/→ страницы вопроса разбора на iPad — только у видимой включённой страницы.
+        @Test func ipadArrowsBelongOnlyToVisibleReviewPage() throws {
+            let controller = ArrowKeyResponder()
+            var steps: [Int] = []
+            controller.configure(enabled: true, left: { steps.append(-1) }, right: { steps.append(1) })
+            #expect(controller.keyCommands == nil)
+            controller.beginAppearanceTransition(true, animated: false)
+            controller.endAppearanceTransition()
+            let commands = try #require(controller.keyCommands)
+            #expect(commands.count == 2 && commands.allSatisfy(\.wantsPriorityOverSystemBehavior))
+            for command in commands {
+                let action = try #require(command.action)
+                #expect(UIApplication.shared.sendAction(action, to: controller, from: command, for: nil))
+            }
+            #expect(steps == [-1, 1])
+            controller.configure(enabled: false, left: { steps.append(-1) }, right: { steps.append(1) })
+            #expect(controller.keyCommands == nil)
+            for command in commands {
+                let action = try #require(command.action)
+                #expect(UIApplication.shared.sendAction(action, to: controller, from: command, for: nil))
+            }
+            #expect(steps == [-1, 1])
+            controller.beginAppearanceTransition(false, animated: false)
+            controller.endAppearanceTransition()
+            controller.configure(enabled: true, left: { steps.append(-1) }, right: { steps.append(1) })
+            #expect(controller.keyCommands == nil)
+        }
+
         @Test func ipadCommandsBelongOnlyToVisibleReview() throws {
             let controller = ReviewKeyResponder()
             var moves: [Int] = []

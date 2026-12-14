@@ -39,6 +39,8 @@ struct TrainingReviewView: View {
 
 private struct TrainingReviewContent: View {
     @Bindable var model: ReviewModel
+    /// Модель объяснения на весь разбор: язык RU/EN не сбрасывается ни при ↑/↓, ни при переходе к другому вопросу.
+    @State private var explanation: TrainingViewModelState<SessionModel>
     @State private var opened: Int?
     @State private var reportPosition: Int?
     @State private var theory: TheoryRoute?
@@ -47,6 +49,15 @@ private struct TrainingReviewContent: View {
     @State private var wideWindow = false
     let onClose: () -> Void
     let onSummary: () -> Void
+
+    init(model: ReviewModel, onClose: @escaping () -> Void, onSummary: @escaping () -> Void) {
+        self.model = model
+        _explanation = State(
+            wrappedValue: TrainingViewModelState { SessionModel(id: model.id, trainings: model.trainings) })
+        self.onClose = onClose
+        self.onSummary = onSummary
+    }
+
     private var usesSwiftUIKeyboard: Bool {
         #if os(macOS)
             hasKeyboard
@@ -69,7 +80,7 @@ private struct TrainingReviewContent: View {
                                         .frame(maxWidth: GPLayout.contentMax / 2)
                                     if let p = model.selectedPosition, let screen = model.screen(p) {
                                         ReviewQuestionView(
-                                            screen: screen, trainings: model.trainings, slow: model.isSlow(p),
+                                            screen: screen, explanation: explanation.value, slow: model.isSlow(p),
                                             onReport: { reportPosition = p }
                                         )
                                         .id(p).frame(maxWidth: GPLayout.contentMax)
@@ -93,7 +104,8 @@ private struct TrainingReviewContent: View {
             .navigationDestination(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
                 if let p = opened {
                     TrainingReviewItemView(
-                        model: model, position: p, onClose: { opened = nil }, onSummary: onSummary)
+                        model: model, position: p, explanation: explanation.value, onClose: { opened = nil },
+                        onSummary: onSummary)
                 }
             }
             .onChange(of: wide, initial: true) { _, value in wideWindow = value }
@@ -141,6 +153,7 @@ private struct TrainingReviewContent: View {
         }
         .onAppear { keyboardFocus = usesSwiftUIKeyboard }
         .onChange(of: hasKeyboard) { _, _ in keyboardFocus = usesSwiftUIKeyboard }
+        .onChange(of: model.selectedPosition) { _, _ in explanation.value.whyNotOpen = false }
         .onChange(of: model.training == nil, initial: true) { _, missing in
             if missing, model.trainings.closeMissingReview(model.id, epoch: model.epoch) { onClose() }
         }
@@ -262,29 +275,16 @@ private struct ReviewFilters: View {
     let total: Int
 
     var body: some View {
-        HStack(spacing: 0) {
-            segment(.all, title: "Все · \(total)", id: "review.filter.all")
-            segment(.mistakes, title: "Ошибки · \(model.mistakes.count)", id: "review.filter.mistakes")
-            segment(.flagged, title: "Отмеченные · \(model.flagged.count)", id: "review.filter.flagged")
-        }
-        .padding(GPSpace.s4)
-        .background(Color(.surface2), in: Capsule())
-        .accessibilityElement(children: .contain).accessibilityLabel("Показать")
-        .accessibilityIdentifier("review.filter")
-    }
-
-    private func segment(_ filter: ReviewModel.Filter, title: LocalizedStringKey, id: String) -> some View {
-        let selected = model.filter == filter
-        return Button {
-            model.filter = filter
-        } label: {
-            Text(title).gpText(\.seg).lineLimit(1).minimumScaleFactor(0.8)
-                .foregroundStyle(selected ? Color(.bg) : Color(.text3))
-                .padding(.horizontal, GPSpace.s8).frame(maxWidth: .infinity, minHeight: GPSize.tapTarget)
-                .background(selected ? Color(.text) : Color.clear, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier(id)
+        ChoiceSegments(
+            label: "Показать",
+            options: [
+                (ReviewModel.Filter.all, String(interface: "Все · \(total)")),
+                (.mistakes, String(interface: "Ошибки · \(model.mistakes.count)")),
+                (.flagged, String(interface: "Отмеченные · \(model.flagged.count)")),
+            ],
+            selected: model.filter, fills: true, id: "review.filter",
+            optionIDs: ["review.filter.all", "review.filter.mistakes", "review.filter.flagged"]
+        ) { model.filter = $0 }
     }
 }
 
@@ -422,11 +422,17 @@ struct TrainingReviewItemView: View {
     @Environment(\.hasHardwareKeyboard) private var hasKeyboard
     private static let swipeDistance: CGFloat = 60
 
-    init(model: ReviewModel, position: Int, onClose: @escaping () -> Void = {}, onSummary: @escaping () -> Void = {}) {
+    /// explanation — модель разбора всего списка (язык RU/EN общий); без неё — своя.
+    init(
+        model: ReviewModel, position: Int, explanation: SessionModel? = nil, onClose: @escaping () -> Void = {},
+        onSummary: @escaping () -> Void = {}
+    ) {
         self.model = model
         _position = State(initialValue: position)
         _explanation = State(
-            wrappedValue: TrainingViewModelState { SessionModel(id: model.id, trainings: model.trainings) })
+            wrappedValue: TrainingViewModelState {
+                explanation ?? SessionModel(id: model.id, trainings: model.trainings)
+            })
         self.onClose = onClose
         self.onSummary = onSummary
     }
@@ -493,7 +499,13 @@ struct TrainingReviewItemView: View {
                 .background(Color(.bg).ignoresSafeArea())
                 .environment(\.gpWideLayout, wide)
             } else {
-                ContentUnavailableView("Тренировки нет на устройстве", systemImage: "tray").background(Color(.bg))
+                // Своей шапки здесь нет, а полоса скрыта — выход кнопкой.
+                ContentUnavailableView {
+                    Label("Тренировки нет на устройстве", systemImage: "tray")
+                } actions: {
+                    Button("Закрыть", action: onClose).buttonStyle(SecondaryCapsuleStyle())
+                }
+                .background(Color(.bg))
             }
         }
         .trainingChrome()

@@ -161,6 +161,10 @@ private struct TrainingSessionContent: View {
             // Новый вопрос — фокус диктора на «Вопрос N из M», как фокус веба на заголовке вопроса.
             headerFocused = true
         }
+        // Время вышло, пока открыт лист «Выйти из проверки?», — лист уходит: «время продолжит идти» уже неправда.
+        .onChange(of: model.screen?.training.isFinished) { _, finished in
+            if finished == true { confirmation = false }
+        }
         .onChange(of: model.screen?.revealed) { _, revealed in
             // «Проверить» сменилась на «Дальше» под пальцем: диктор переходит к вердикту.
             if revealed == true, model.screen?.browsingPast == false { verdictFocused = true }
@@ -328,7 +332,6 @@ private struct TrainingSessionContent: View {
             .buttonStyle(ToolCapsuleStyle(pressed: s.flagged))
             .accessibilityValue(s.flagged ? Text("отмечен") : Text("не отмечен"))
             .accessibilityHint(s.flagged ? Text("Снять отметку") : Text("Отметить, чтобы вернуться"))
-            .accessibilityAddTraits(s.flagged ? .isSelected : [])
             .accessibilityIdentifier("question.flag")
         }
     }
@@ -410,12 +413,8 @@ private struct TrainingSessionContent: View {
     }
 
     private func primary() {
-        guard let s = model.screen else { return }
-        if s.showsTimeout {
-            model.acknowledgeTimeout()
-        } else if let result = s.result {
-            if result.review.isEmpty { onClose() } else { repeatMistakes() }
-        } else if s.browsingPast {
+        guard let s = model.screen, !s.training.isFinished else { return }
+        if s.browsingPast {
             model.returnToCurrent()
         } else if s.training.isCheck || s.revealed {
             model.next()
@@ -468,6 +467,7 @@ struct SessionOverviewSheet: View {
     let model: SessionModel
     let screen: SessionModel.Screen
     @State private var confirming: Bool
+    @AccessibilityFocusState private var titleFocused: Bool
 
     init(model: SessionModel, screen: SessionModel.Screen, confirming: Bool = false) {
         self.model = model
@@ -481,7 +481,9 @@ struct SessionOverviewSheet: View {
         TrainingSheetContent(
             title: confirming
                 ? String(interface: "Без ответа: \(unanswered). Завершить?") : String(interface: "Вопросы"),
-            onClose: { model.closeOverview() }
+            // ✕ и Escape в подтверждении возвращают к сетке вопросов, а не закрывают весь лист (как диалог веба).
+            onClose: { if confirming { confirming = false } else { model.closeOverview() } },
+            titleFocus: $titleFocused
         ) {
             if confirming {
                 SheetActions(
@@ -509,6 +511,8 @@ struct SessionOverviewSheet: View {
             }
         }
         .accessibilityIdentifier("overview")
+        // Подтверждение подменяет содержимое под пальцем — диктор переходит к его заголовку.
+        .onChange(of: confirming) { _, _ in titleFocused = true }
     }
 
     private func cell(_ index: Int) -> some View {
@@ -616,6 +620,8 @@ struct SheetActions: View {
 struct TrainingSheetContent<Content: View>: View {
     let title: String
     let onClose: () -> Void
+    /// Фокус диктора на заголовке, когда лист подменяет содержимое под пальцем (подтверждение в «Вопросах»).
+    var titleFocus: AccessibilityFocusState<Bool>.Binding?
     @ViewBuilder let content: () -> Content
     @State private var height: CGFloat = GPSize.opt * 4
 
@@ -643,6 +649,7 @@ struct TrainingSheetContent<Content: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: GPSpace.s12) {
                 Text(verbatim: title).gpText(\.h2).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+                    .optionalAccessibilityFocus(titleFocus)
                 Button(action: onClose) {
                     Image(systemName: "xmark").font(.system(size: GPSize.iconSm, weight: .semibold))
                         .frame(width: GPSize.tapTarget, height: GPSize.tapTarget).contentShape(Rectangle())
@@ -664,6 +671,8 @@ struct SessionTimeout: View {
     let screen: SessionModel.Screen
     let wide: Bool
     let onSummary: () -> Void
+    /// Сессия кончилась под пальцем — диктор начинает с «Время вышло» (веб фокусирует заголовок).
+    @AccessibilityFocusState private var titleFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -672,6 +681,7 @@ struct SessionTimeout: View {
                     Image(systemName: "clock").font(.system(size: GPSpace.s40, weight: .regular))
                         .foregroundStyle(Color(.text2)).accessibilityHidden(true)
                     Text("Время вышло").gpText(\.h1).accessibilityAddTraits(.isHeader)
+                        .accessibilityFocused($titleFocused)
                     Text(
                         "Ответы сохранены: \(screen.answeredCount) из \(screen.training.total). Остальные засчитаны как без ответа — их разберём вместе со всеми."
                     )
@@ -691,6 +701,7 @@ struct SessionTimeout: View {
             .frame(maxWidth: wide ? GPLayout.sessionMax : GPLayout.contentMax).frame(maxWidth: .infinity)
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("session.timeout")
+        .onAppear { titleFocused = true }
     }
 }
 

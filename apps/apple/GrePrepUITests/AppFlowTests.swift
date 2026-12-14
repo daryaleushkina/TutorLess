@@ -284,7 +284,7 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["builder.topics"].label.contains("2 из 3"), app.buttons["builder.topics"].label)
         app.buttons["builder.topics"].tap()
         XCTAssertTrue(app.buttons["builder.topics.done"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["builder.topic.cause-effect"].isSelected)
+        XCTAssertFalse(isChosen(app.buttons["builder.topic.cause-effect"]))
         XCTAssertTrue(app.buttons["builder.difficulty.Средняя"].isSelected)
         app.buttons["builder.topics.done"].tap()
         XCTAssertTrue(app.buttons["builder.start"].label.contains("4 вопроса"), app.buttons["builder.start"].label)
@@ -341,14 +341,16 @@ final class AppFlowTests: XCTestCase {
         // Контраст: в открытом наборе все ответы — A, средних заданий ровно три. Три пропуска — одно трудное задание
         // сходства, у двух пропусков — A и D.
         let wanted = topics ?? [threeBlanks ? "similarity-signals" : "contrast-signals"]
+        // Строки тем — флажки со значением «Выбрана / Не выбрана»: без них размер сессии не сузится, и сценарий упадёт
+        // дальше с непонятной причиной.
+        XCTAssertGreaterThan(all.count, 1, "нет строк тем")
         for element in all.allElementsBoundByIndex
-        where element.isSelected != wanted.contains(String(element.identifier.dropFirst(prefix.count))) {
+        where isChosen(element) != wanted.contains(String(element.identifier.dropFirst(prefix.count))) {
             element.tap()
         }
-        // Иначе сессия молча взяла бы задание другой темы, и сценарий упал бы с непонятной причиной.
         for element in all.allElementsBoundByIndex {
             let expected = wanted.contains(String(element.identifier.dropFirst(prefix.count)))
-            XCTAssertEqual(element.isSelected, expected, element.identifier)
+            XCTAssertEqual(isChosen(element), expected, element.identifier)
         }
         if let level = difficulty ?? (topics == nil ? (threeBlanks ? "Трудная" : "Средняя") : nil) {
             tapSegment(app.buttons["builder.difficulty.\(level)"])
@@ -364,6 +366,8 @@ final class AppFlowTests: XCTestCase {
         start.tap()
         XCTAssertTrue(app.staticTexts["session.progress"].waitForExistence(timeout: 10))
     }
+
+    private func isChosen(_ topic: XCUIElement) -> Bool { topic.value as? String == "Выбрана" }
 
     /// Сегмент стиля B — кнопка с признаком «выбран»: нажали и дождались выбора.
     private func tapSegment(_ segment: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
@@ -743,8 +747,12 @@ final class AppFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["sheet.primary"].waitForExistence(timeout: 5))
         try capture("exit")
         app.buttons["sheet.secondary"].tap()
-        XCTAssertTrue(app.staticTexts["session.progress"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["sheet.primary"].exists)
+        // «Продолжить» закрывает лист и оставляет в той же сессии с тем же выбором.
+        let closed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: app.buttons["sheet.primary"])
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+        XCTAssertTrue(app.buttons["option.A"].isSelected)
+        XCTAssertFalse(app.buttons["home.continue"].exists)
         app.buttons["session.close"].tap()
         XCTAssertTrue(app.buttons["sheet.primary"].waitForExistence(timeout: 5))
         app.buttons["sheet.primary"].tap()
