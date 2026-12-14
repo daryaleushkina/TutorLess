@@ -1,4 +1,4 @@
-import { useMatch, useRouter, type ErrorComponentProps } from '@tanstack/react-router';
+import { useMatch, useRouter, useRouterState, type ErrorComponentProps } from '@tanstack/react-router';
 import { FullScreenStatus } from '../components/FullScreenStatus';
 import { StatusScreen } from '../components/StatusScreen';
 import { OfflineIcon } from '../components/icons';
@@ -13,6 +13,8 @@ export function SectionUnavailable({ error }: ErrorComponentProps) {
   const { t } = useI18n();
   const router = useRouter();
   const inTabs = useMatch({ from: '/app/tabs', shouldThrow: false });
+  // Повтор без перезагрузки — новая загрузка маршрута: пока она идёт, на кнопке «Загружаем…» (#110), как у запросов.
+  const loading = useRouterState({ select: (state) => state.isLoading });
   if (!(error instanceof SectionLoadError)) return <Crashed />;
   const Status = inTabs ? StatusScreen : FullScreenStatus;
   // Пакет разделов повторяется новым адресом (sections.ts). Кусок экрана — тем же адресом Vite, а браузер (WebKit) помнит
@@ -20,5 +22,5 @@ export function SectionUnavailable({ error }: ErrorComponentProps) {
   // попытка, перезагрузка выгрузила бы приложение.
   const retry = () => { if (error instanceof ScreenChunkError && navigator.onLine) location.reload(); else void router.invalidate(); };
   return <div className={styles.screen}><Status live icon={<OfflineIcon />} title={t.home.offlineTitle}
-    action={{ label: t.home.retry, onClick: retry }} /></div>;
+    retry={{ retrying: loading, onRetry: retry }} /></div>;
 }

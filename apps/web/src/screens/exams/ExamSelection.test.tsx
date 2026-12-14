@@ -101,11 +101,11 @@ test('метка экзамена Telegram выбирает только изв�
 test('T3: сетевой отказ каталога отличается от серверного', async () => {
   fakeServer({ ...fresh, 'GET /api/exams': () => { throw new TypeError('offline'); } });
   const { screen } = await renderApp({ path: '/training' });
-  // Сообщение и кнопка — по отдельности: у кнопки повтора в разметке есть скрытая вторая подпись («Загружаем…», #110),
-  // которую не видно и не слышно, а сырой текст блока её содержит.
-  const alert = screen.getByRole('alert');
-  await expect.element(alert).toMatchTextContent(/^Нет сети — выбрать экзамен получится, когда она вернётся\./);
-  await expect.element(alert.getByRole('button', { name: 'Попробовать снова', exact: true })).toBeVisible();
+  // Отказ — в alert, кнопка повтора — рядом, а не в нём (#110): alert читается целиком, и смена подписи кнопки на
+  // «Загружаем…» перечитывала бы его.
+  await expect.element(screen.getByRole('alert')).toHaveTextContent('Нет сети — выбрать экзамен получится, когда она вернётся.');
+  await expect.element(screen.getByRole('alert').getByRole('button')).not.toBeInTheDocument();
+  await expect.element(screen.getByRole('button', { name: 'Попробовать снова', exact: true })).toBeVisible();
 });
 
 test('T7: затемнение закрывает шторку', async () => {

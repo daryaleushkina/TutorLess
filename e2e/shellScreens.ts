@@ -45,6 +45,9 @@ export async function homeNoNetworkScreen(page: Page) {
   await page.route('**/api/home?**', (route) => route.abort('internetdisconnected'));
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Нет сети', exact: true })).toBeVisible();
+  // «Нет сети» видно с первой неудачи, а автоматические повторы ещё идут — на кнопке «Загружаем…» (#110). Снимок — экрана
+  // после них: ждём «Попробовать снова», иначе кадр зависел бы от того, успели ли повторы кончиться.
+  await expect(page.getByRole('button', { name: 'Попробовать снова', exact: true })).toBeVisible();
   await checkScreen(page, 'home-offline');
 }
 

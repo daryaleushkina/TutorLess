@@ -23,6 +23,27 @@ it('список, поиск, карточка без пустых частей 
   await expect.element(screen.getByRole('searchbox')).toHaveValue('zor');
 });
 
+// #110: обновление показанного списка не удалось — повтор той же кнопкой «Загружаем…» до ответа, а не выключенной кнопкой,
+// с которой слетает фокус.
+it('обновление списка не удалось — повтор: «Загружаем…» до ответа, список на месте', async () => {
+  let reply = (): Response | Promise<Response> => json({ words: [{ id, lemma: 'zorble' }] });
+  let release = (_response: Response) => {};
+  fakeServer({ ...session, 'GET /api/words': () => reply() });
+  const { screen, queryClient } = await renderApp({ path: '/words' });
+  await expect.element(screen.getByRole('link', { name: 'zorble', exact: true })).toBeVisible();
+  reply = () => apiError(500, 'internal');
+  await queryClient.refetchQueries({ queryKey: ['words'] });
+  const retry = screen.getByRole('button', { name: 'Попробовать снова', exact: true });
+  await expect.element(retry).toBeVisible();
+  reply = () => new Promise<Response>((resolve) => { release = resolve; });
+  (retry.element() as HTMLButtonElement).click();
+  await expect.element(screen.getByRole('button', { name: 'Загружаем…', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect.element(screen.getByRole('link', { name: 'zorble', exact: true })).toBeVisible();
+  release(json({ words: [{ id, lemma: 'zorble' }] }));
+  await expect.element(screen.getByRole('button', { name: 'Загружаем…', exact: true })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole('button', { name: 'Попробовать снова', exact: true })).not.toBeInTheDocument();
+});
+
 it('ошибка списка и повтор', async () => {
   let fail = true;
   fakeServer({ ...session, 'GET /api/words': () => fail ? apiError(500, 'internal') : json({ words: [{ id, lemma: 'zorble' }] }) });

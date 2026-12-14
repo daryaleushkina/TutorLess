@@ -21,7 +21,9 @@ export function RetryButton({ retrying, onRetry, className, labels }: Props): Re
   const text = labels ?? { retry: t.home.retry, retrying: t.home.retrying };
   return <button type="button" className={`${styles.retry}${className ? ` ${className}` : ''}`} aria-disabled={retrying || undefined}
     onClick={() => { if (!retrying) onRetry(); }}>
-    <span>{retrying ? text.retrying : text.retry}</span>
-    <span aria-hidden="true">{retrying ? text.retry : text.retrying}</span>
+    <span className={styles.labels}>
+      <span>{retrying ? text.retrying : text.retry}</span>
+      <span aria-hidden="true">{retrying ? text.retry : text.retrying}</span>
+    </span>
   </button>;
 }

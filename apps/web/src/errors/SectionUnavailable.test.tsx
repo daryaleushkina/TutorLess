@@ -3,11 +3,12 @@ import { fakeServer, json, renderApp, OPTIONS, user } from '../test/app';
 import { retryableModule, ScreenChunkError, screenChunk, SectionLoadError } from '../sections';
 import { SectionUnavailable } from './SectionUnavailable';
 
-const state = vi.hoisted(() => ({ unavailable: true }));
+const state = vi.hoisted(() => ({ unavailable: true, held: undefined as Promise<void> | undefined }));
 vi.mock('../sections', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../sections')>();
   return { ...actual, loadSections: async () => {
     if (state.unavailable) throw new actual.SectionLoadError(new TypeError('Failed to fetch dynamically imported module'));
+    await state.held;
     return actual.loadSections();
   } };
 });
@@ -28,7 +29,13 @@ describe('недоступный пакет разделов', () => {
     await expect.element(screen.getByRole('heading', { name: 'Нет сети', exact: true })).toBeVisible();
     state.unavailable = false;
     window.dispatchEvent(new Event('online'));
+    // #110: пока пакет грузится заново, «Нет сети» на месте, а та же кнопка — «Загружаем…».
+    let release = () => {};
+    state.held = new Promise<void>((resolve) => { release = resolve; });
     await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await expect.element(screen.getByRole('button', { name: 'Загружаем…', exact: true })).toHaveAttribute('aria-disabled', 'true');
+    await expect.element(screen.getByRole('heading', { name: 'Нет сети', exact: true })).toBeVisible();
+    release();
     await expect.element(screen.getByText('После первой тренировки здесь появятся точность по разделам, слабые темы и календарь занятий.')).toBeVisible();
     await screen.getByRole('link', { name: 'Тренировка', exact: true }).click();
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();

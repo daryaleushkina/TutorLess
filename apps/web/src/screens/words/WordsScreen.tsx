@@ -11,6 +11,7 @@ import { TodayBlock } from './TodayBlock';
 import styles from '../screens.module.css';
 import { isOffline } from '../../offline';
 import { isRetrying, useHeldError } from '../../heldError';
+import { RetryButton } from '../../components/RetryButton';
 
 export function WordsScreen() {
   const { t } = useI18n();
@@ -70,8 +71,7 @@ export function WordsScreen() {
                 : query.isRefetchError && <p role="status" className={styles.wordsNotice}>{t.home.staleFailed}</p>}
             {hasMore && <button type="button" className={styles.wordsMore} disabled={query.isFetching || query.isPlaceholderData || input !== q}
               onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? t.words.loading : query.isFetchNextPageError ? t.home.retry : t.words.more}</button>}
-            {query.isRefetchError && <button type="button" className={styles.wordsMore} disabled={query.isFetching}
-              onClick={() => void query.refetch()}>{t.home.retry}</button>}
+            {query.isRefetchError && <RetryButton className={styles.wordsMore} retrying={isRetrying(query)} onRetry={() => void query.refetch()} />}
           </>}
   </div>;
 }
