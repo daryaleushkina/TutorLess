@@ -71,7 +71,7 @@ func (s *Service) ReportClientError(ctx context.Context, req *api.ClientError) e
 	}
 	if !s.clientErrors.allow(userID, httpx.FromContext(ctx).Client) {
 		s.clientErrors.dropped.Do(func() {
-			s.log.LogAttrs(ctx, slog.LevelWarn, "client errors over the cap: not stored", slog.Bool("anonymous", userID == nil))
+			s.log.LogAttrs(ctx, slog.LevelWarn, "client errors over the cap: not stored", slog.Bool("anonymous", userID == nil)) //nomutant:conditionals-negation logging: поле записи журнала
 		})
 		return nil
 	}

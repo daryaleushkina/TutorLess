@@ -79,17 +79,25 @@ func (s *Service) authenticate(ctx context.Context, token string) (context.Conte
 	if err != nil {
 		return ctx, apperr.New(apperr.Unavailable, "database unavailable", fmt.Errorf("load session: %w", err))
 	}
-	idle := s.sessionIdle(row.ClientKind)
-	if every := touchInterval(idle); now.Sub(row.LastSeenAt) > every {
-		// Продление — по возможности: его сбой не валит запрос с живой сессией, до конца срока ещё далеко.
-		_, err := s.q.TouchSession(qctx, db.TouchSessionParams{Now: now, IdleExpiresAt: now.Add(idle), TokenHash: hash, SeenBefore: now.Add(-every)})
-		if err != nil {
-			s.log.LogAttrs(ctx, slog.LevelWarn, "touch session failed", slog.String("error", err.Error()))
-		}
-	}
+	s.touch(qctx, hash, row.ClientKind, row.LastSeenAt, now)
 	user := row.User
 	httpx.FromContext(ctx).SetUser(user.ID.String())
 	return context.WithValue(ctx, principalKey{}, principal{user: user, tokenHash: hash}), nil
+}
+
+// touch продлевает простой сессии не чаще touchInterval. Параллельные запросы одной сессии прочли один и тот же
+// lastSeen: запись достаётся первому (условие SeenBefore в TouchSession), остальные ничего не пишут. Продление — по
+// возможности: его сбой не валит запрос с живой сессией, до конца срока ещё далеко.
+func (s *Service) touch(ctx context.Context, hash []byte, kind api.ClientKind, lastSeen, now time.Time) {
+	idle := s.sessionIdle(kind)
+	every := touchInterval(idle)
+	if now.Sub(lastSeen) <= every {
+		return
+	}
+	_, err := s.q.TouchSession(ctx, db.TouchSessionParams{Now: now, IdleExpiresAt: now.Add(idle), TokenHash: hash, SeenBefore: now.Add(-every)})
+	if err != nil {
+		s.log.LogAttrs(ctx, slog.LevelWarn, "touch session failed", slog.String("error", err.Error()))
+	}
 }
 
 // telegramSessionIdle — простой сессии мини-аппа. Токен живёт только в памяти webview: после закрытия его
