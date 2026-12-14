@@ -7,12 +7,11 @@ import (
 	"time"
 	_ "time/tzdata" // База IANA доступна и в образе без системного пакета tzdata.
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
-	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/localdate"
 )
 
 const weakSpotWindow = 30 * 24 * time.Hour
@@ -26,45 +25,6 @@ const (
 
 // пауза дольше — человек отошёл
 const maxAnswerGap = 5 * time.Minute
-
-// firstLocalDateInstant принимает календарную дату в UTC. Ищем по интервалам постоянного
-// смещения: time.Date для отсутствующей или повторной полуночи выбирает произвольную сторону перехода.
-// Если пропущена целая дата, границей служит начало следующей существующей даты.
-func firstLocalDateInstant(date time.Time, zone *time.Location) time.Time {
-	// Смещения IANA меньше суток: предыдущая дата UTC заведомо предшествует нужной местной.
-	cursor := date.AddDate(0, 0, -1).In(zone)
-	for {
-		_, offset := cursor.Zone()
-		midnight := date.Add(-time.Duration(offset) * time.Second).In(zone)
-		if midnight.Before(cursor) {
-			// Переход перескочил полночь; новый интервал начинается с первого существующего момента даты.
-			midnight = cursor
-		}
-		_, next := cursor.ZoneBounds()
-		if next.IsZero() || midnight.Before(next) {
-			return midnight
-		}
-		cursor = next
-	}
-}
-
-// mondayDate — местная дата понедельника текущей недели как полночь UTC. Дату вычисляем без зоны, чтобы
-// отсутствующая полночь не сместила её назад; момент начала даёт firstLocalDateInstant.
-func mondayDate(now time.Time, zone *time.Location) time.Time {
-	local := now.In(zone)
-	date := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
-	return date.AddDate(0, 0, -(int(local.Weekday())+6)%7)
-}
-
-// weekBounds считает календарные даты, а не 168 часов: неделя с переводом часов имеет другую длину.
-func weekBounds(now time.Time, zone *time.Location) (start, end time.Time, dayStarts []time.Time) {
-	monday := mondayDate(now, zone)
-	dayStarts = make([]time.Time, 7)
-	for i := range dayStarts {
-		dayStarts[i] = firstLocalDateInstant(monday.AddDate(0, 0, i), zone)
-	}
-	return dayStarts[0], firstLocalDateInstant(monday.AddDate(0, 0, 7), zone), dayStarts
-}
 
 func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.Home, error) {
 	p, err := s.trainee(ctx)
@@ -86,7 +46,7 @@ func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.H
 		return nil, err
 	}
 	now := s.now()
-	start, end, dayStarts := weekBounds(now, zone)
+	start, end, dayStarts := localdate.WeekBounds(now, zone)
 	result := api.Home{Exam: api.NewOptExam(exam)}
 	err = s.readSnapshot(ctx, func(qctx context.Context, q *db.Queries) error {
 		result.LastTraining = api.NilLastTraining{Null: true}
@@ -132,27 +92,4 @@ func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.H
 		return nil, fmt.Errorf("get home: %w", err)
 	}
 	return &result, nil
-}
-
-// clientZone — зона клиента из встроенной базы IANA Go. SQL получает готовые границы суток: пакет зон
-// Postgres может не знать старые имена (например, Asia/Saigon) или содержать другие правила перевода часов.
-func (s *Service) clientZone(name string) (*time.Location, error) {
-	// Local — настройка процесса, а не зона клиента; пустое имя LoadLocation трактует как UTC.
-	if name == "" || name == "Local" {
-		return nil, apperr.Invalid("unknown time zone", nil)
-	}
-	zone, err := s.zones.get(name)
-	if err != nil {
-		return nil, apperr.Invalid("unknown time zone", err)
-	}
-	return zone, nil
-}
-
-// activityParams — дни и время занятий в окне [start, end) по правилам WeekStats: неделя главной и месяц
-// календаря.
-func activityParams(userID uuid.UUID, exam api.Exam, start, end time.Time, dayStarts []time.Time) db.GetActivityParams {
-	return db.GetActivityParams{
-		UserID: userID, ExamID: string(exam), DayStarts: dayStarts, WindowStart: start, WindowEnd: end,
-		MaxGapSeconds: int(maxAnswerGap / time.Second),
-	}
 }

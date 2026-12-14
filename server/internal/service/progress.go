@@ -11,6 +11,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/localdate"
 )
 
 // progressBeforeWindow — «+N % за 2 недели»: точность сейчас против точности 14 суток назад (решение Даши
@@ -34,19 +35,6 @@ var questionTypeOrder = func() []string {
 	return out
 }()
 
-// progressWeekStarts — понедельники восьми последних недель (местные даты, полночь UTC) и первые моменты
-// этих дат в зоне, от старой недели к текущей.
-func progressWeekStarts(now time.Time, zone *time.Location) (mondays, starts []time.Time) {
-	current := mondayDate(now, zone)
-	mondays = make([]time.Time, progressWeeks)
-	starts = make([]time.Time, progressWeeks)
-	for i := range mondays {
-		mondays[i] = current.AddDate(0, 0, -7*(progressWeeks-1-i))
-		starts[i] = firstLocalDateInstant(mondays[i], zone)
-	}
-	return mondays, starts
-}
-
 // GetProgress — точность разделов и типов, её изменение за 2 недели, недельный график и слабая тема (G1).
 func (s *Service) GetProgress(ctx context.Context, params api.GetProgressParams) (*api.Progress, error) {
 	p, err := s.trainee(ctx)
@@ -65,7 +53,7 @@ func (s *Service) GetProgress(ctx context.Context, params api.GetProgressParams)
 		return nil, err
 	}
 	now := s.now()
-	mondays, starts := progressWeekStarts(now, zone)
+	mondays, starts := localdate.WeekStarts(now, zone, progressWeeks)
 	result := api.Progress{WeakTopic: api.NilWeakTopic{Null: true}}
 	err = s.readSnapshot(ctx, func(qctx context.Context, q *db.Queries) error {
 		rows, err := q.GetProgressSections(qctx, db.GetProgressSectionsParams{
@@ -165,11 +153,8 @@ func monthBounds(month api.Month, zone *time.Location) (dayStarts []time.Time, e
 	if err != nil {
 		return nil, time.Time{}, apperr.Invalid("invalid month", err)
 	}
-	next := first.AddDate(0, 1, 0)
-	for date := first; date.Before(next); date = date.AddDate(0, 0, 1) {
-		dayStarts = append(dayStarts, firstLocalDateInstant(date, zone))
-	}
-	return dayStarts, firstLocalDateInstant(next, zone), nil
+	dayStarts, end = localdate.MonthDays(first, zone)
+	return dayStarts, end, nil
 }
 
 // GetProgressCalendar — дни месяца с ответами, минуты каждого дня и месяца по правилам WeekStats (G1). Пропуски не
