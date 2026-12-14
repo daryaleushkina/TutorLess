@@ -77,8 +77,8 @@ export async function telegramEvents(page: Page): Promise<string[]> {
 /** Человек теста со своей сессией: запросы к API от его имени (проверка endpoint — AGENTS.md, «Тесты»). */
 export interface Me {
   user: User;
-  /** Запрос к API от имени этого человека; ответ не 2xx — исключение с текстом ответа. */
-  api: (method: string, path: string, body?: unknown) => Promise<unknown>;
+  /** Запрос к API от имени этого человека; ответ не 2xx — исключение с текстом ответа. headers — свои заголовки запроса. */
+  api: (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<unknown>;
 }
 
 type Fixtures = TgOptions & {
@@ -159,9 +159,9 @@ export const test = base.extend<Fixtures>({
         if (!user) throw new Error('fixture me requires site: request the site fixture before using me');
         return user;
       };
-      const api = async (method: string, path: string, body?: unknown): Promise<unknown> => {
+      const api = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<unknown> => {
         currentUser();
-        const response = await context.request.fetch(`/api${path}`, { method, ...(body !== undefined && { data: body }) });
+        const response = await context.request.fetch(`/api${path}`, { method, headers, ...(body !== undefined && { data: body }) });
         if (!response.ok()) throw new Error(`${method} ${path}: ${response.status()} ${await response.text()}`);
         return response.status() === 204 ? undefined : await response.json();
       };
@@ -172,8 +172,8 @@ export const test = base.extend<Fixtures>({
     expect(res.status(), await res.text()).toBe(200);
     const { token, user } = schemas.Session.parse(await res.json());
     if (!token) throw new Error('fixture session without bearer token');
-    const api = async (method: string, path: string, body?: unknown): Promise<unknown> => {
-      const r = await request.fetch(`/api${path}`, { method, headers: { Authorization: `Bearer ${token}` }, ...(body !== undefined && { data: body }) });
+    const api = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<unknown> => {
+      const r = await request.fetch(`/api${path}`, { method, headers: { ...headers, Authorization: `Bearer ${token}` }, ...(body !== undefined && { data: body }) });
       if (!r.ok()) throw new Error(`${method} ${path}: ${r.status()} ${await r.text()}`);
       return r.status() === 204 ? undefined : await r.json();
     };

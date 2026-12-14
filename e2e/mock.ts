@@ -2,7 +2,8 @@
 // формы (server/internal/devseed/mock-form.json), чтобы пройти секцию верно и проверить маршрут второй секции.
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { schemas, type MockAttempt, type MockPartName } from '../packages/api-client/src';
+import { schemas, type MockAttempt, type MockGivenAnswer, type MockPartName } from '../packages/api-client/src';
+import { TRAINING_HEADERS } from '../apps/web/src/training/capabilities';
 import { checkScreen, expect, navLink, type Me } from './fixtures';
 
 interface DevQuestion { id: string; type: string; answer: string[]; numericAnswer?: { number: string }; options: { id: string; text: string }[] }
@@ -135,6 +136,55 @@ export async function resultWithoutScore(page: Page) {
   if (miniApp(page)) await page.locator('#tg-mock-back').click();
   else await page.getByRole('button', { name: 'Закрыть итог', exact: true }).click();
   await expect(page.getByRole('link', { name: /Пробный экзамен 1.*Quant.*без оценки/ })).toBeVisible();
+}
+
+/**
+ * Законченная мера Quant с примерным баллом — через API, без интерфейса (#65: «Прогресс» и «История» показывают уже
+ * законченную попытку): обе секции верно по ключу формы разработки, на каждый вопрос — больше 15 с. Заголовок
+ * возможностей — как у веба: без него сервер не выдал бы форму с новыми типами заданий.
+ */
+export async function finishedQuantMock(me: Me): Promise<string> {
+  const call = async (method: string, path: string, body?: unknown) => schemas.MockAttempt.parse(await me.api(method, path, body, TRAINING_HEADERS));
+  const { id } = await call('POST', '/mocks/attempts', { formId: 'dev-practice-1', scope: 'quant' });
+  for (const part of ['quant1', 'quant2'] as const) {
+    const items = (await call('POST', `/mocks/attempts/${id}/parts/${part}/start`)).parts.find((p) => p.part === part)!.items!;
+    const at = new Date().toISOString();
+    const answers = items.map(({ position, question }): MockGivenAnswer => {
+      const key = questions.get(question.id)!;
+      return { position, optionIds: key.numericAnswer ? [] : key.answer, ...(key.numericAnswer && { numericAnswer: key.numericAnswer }), flagged: false, answeredAt: at, elapsedMs: THINK_MS };
+    });
+    await me.api('POST', `/mocks/attempts/${id}/parts/${part}/answers`, { answers }, TRAINING_HEADERS);
+    await call('POST', `/mocks/attempts/${id}/parts/${part}/finish`, { finishedAt: new Date().toISOString(), timedOut: false });
+  }
+  return id;
+}
+
+/**
+ * Клавиши пробника на сайте (#66), как в тренировке: буква выбирает вариант и ответ уходит на сервер, Enter и стрелка
+ * вправо — следующий вопрос, стрелка влево — прежний; в Review клавиши вопроса не работают.
+ */
+export async function mockKeys(page: Page, me: Me) {
+  const id = await startMock(page, 'quant');
+  const question = (n: number) => page.getByRole('heading', { name: new RegExp(`^Question ${n} of \\d+$`) });
+  await expect(question(1)).toBeFocused();
+  await page.keyboard.press('a');
+  await expect(page.getByRole('radio', { name: 'Quantity A is greater.', exact: true })).toBeChecked();
+  await expect.poll(async () => (await attempt(me, id)).parts[0]?.items?.[0]?.answer?.optionIds).toEqual(['A']);
+  await page.keyboard.press('Enter');
+  await expect(question(2)).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(question(1)).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(question(2)).toBeFocused();
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  const review = page.getByRole('heading', { name: /^1 of \d+ answered$/ });
+  await expect(review).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('b');
+  await expect(review).toBeVisible();
+  await page.getByRole('button', { name: 'Return to question 2', exact: true }).click();
+  await expect(question(2)).toBeFocused();
+  expect((await attempt(me, id)).parts[0]?.items?.[1]?.answer?.optionIds ?? []).toEqual([]);
 }
 
 /** Возврат посреди секции: тот же вопрос, время шло; «Продолжить» на вкладке — туда же. */

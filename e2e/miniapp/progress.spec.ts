@@ -1,6 +1,6 @@
 // «Прогресс»: вся история (G7) и тренировка из истории (G8) через интерфейс, против настоящего сервера.
 import { test } from '../fixtures';
-import { historyFlow, historyPages, seedProgress } from '../progress';
+import { historyFlow, historyPages, mockInProgress, seedProgress } from '../progress';
 
 test('«Вся история» → тренировка → вопрос → разбор и обратно', async ({ miniApp: page, me }) => {
   await seedProgress(me);
@@ -11,3 +11,5 @@ test('«Показать ещё» догружает старые трениро
   await seedProgress(me);
   await historyPages(page);
 });
+
+test('пробник: карточка в «Прогрессе» и блок во «Всей истории» ведут к итогу', async ({ miniApp: page, me }) => { await mockInProgress(page, me); });

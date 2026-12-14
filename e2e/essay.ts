@@ -190,6 +190,43 @@ export async function essaySignOutKeepsDraft(page: Page, me: Me) {
   await expect.poll(async () => (await essay(me, id)).body).toBe(kept);
 }
 
+/** Черновик эссе на устройстве (essay/drafts.ts, draftKey). */
+const draftOnDevice = (page: Page, id: string) => page.evaluate((key) => localStorage.getItem(key), `greprep.essay-draft.${id}`);
+
+/**
+ * Удалить эссе тренировки (#78, решение Даши 14.12.2026): пустой черновик — сразу, без окна; оценённое — через окно, в
+ * котором фокус на «Отмене». После удаления эссе нет ни в «Моих эссе», ни на сервере (404), ни на устройстве, а
+ * потраченная оценка не вернулась.
+ */
+export async function essayDelete(page: Page, me: Me) {
+  await openTopics(page);
+  await page.getByRole('button', { name: 'Случайная тема' }).click();
+  await expect(field(page)).toBeVisible();
+  const empty = essayId(page);
+  await page.getByRole('button', { name: 'Удалить эссе', exact: true }).click();
+  await expect(page).toHaveURL(/\/exam$/);
+  await expect(me.api('GET', `/essays/${empty}`)).rejects.toThrow(/: 404 /);
+
+  await openTopics(page);
+  await page.getByRole('button', { name: 'Случайная тема' }).click();
+  await field(page).fill(ESSAY);
+  const id = essayId(page);
+  await expect.poll(async () => (await essay(me, id)).body).toBe(ESSAY);
+  await page.getByRole('button', { name: 'Отправить на оценку' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
+  await page.getByRole('button', { name: 'Удалить эссе', exact: true }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Удалить эссе?' });
+  await expect(dialog).toHaveAccessibleDescription('Эссе, его оценка и советы удалятся насовсем. Потраченная оценка не вернётся.');
+  await expect(dialog.getByRole('button', { name: 'Отмена', exact: true })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect(page).toHaveURL(/\/exam$/);
+  await expect(page.getByRole('link', { name: /^Эссе\s*Analyze an Issue.*19\sиз\s20/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Мои эссе' })).toHaveCount(0);
+  await expect(me.api('GET', `/essays/${id}`)).rejects.toThrow(/: 404 /);
+  expect(await draftOnDevice(page, id)).toBeNull();
+  expect(schemas.EssayList.parse(await me.api('GET', '/essays'))).toMatchObject({ items: [], quota: { used: 1, remaining: 19 } });
+}
+
 /**
  * Эссе пробника: «Оценить эссе» на итоге X7 → полоса → советы на X10 только для чтения; в «Моих эссе» — «Пробник».
  * Служебная пометка в эссе пробника (ревью s2b п. 3, решение Даши 10.12.2026) вырезается перед оценкой, и разбор
