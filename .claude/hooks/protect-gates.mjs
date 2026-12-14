@@ -627,9 +627,30 @@ function globAgainstKnown(pattern, deps) {
   } catch {
     return [pattern];
   }
-  const candidates = knownRoots(deps).flatMap((root) => [root, ...protectedUnder(root, '')]);
+  const roots = new Set([...knownRoots(deps), ...prefixRoots(pattern, deps)]);
+  const candidates = [...roots].flatMap((root) => [root, ...protectedUnder(root, '')]);
   const hits = candidates.filter((candidate) => re.test(candidate));
   return hits.length ? hits : [pattern];
+}
+
+/**
+ * Checkout TutorLess по постоянному началу абсолютной маски: сам checkout, если начало внутри него
+ * (/tmp/TutorLess-x/scripts/*\/gate), иначе checkout на два уровня ниже (/tmp/TutorLess-*\/scripts/hooks/gate) —
+ * соседнее дерево, не известное по папкам команды и сессии (обзор 14.12.2026). Обход ограничен dirsBelow.
+ * @param {string} pattern @param {Required<Deps>} deps
+ * @returns {string[]}
+ */
+function prefixRoots(pattern, deps) {
+  const parts = pattern.split('/');
+  const first = parts.findIndex((part) => /[*?[]/.test(part));
+  const prefix = parts.slice(0, first < 0 ? parts.length : first).join('/') || '/';
+  try {
+    const where = deps.locate(prefix);
+    if (where) return [where.root];
+  } catch {
+    return [];
+  }
+  return isDirectory(prefix) ? dirsBelow(prefix, 2, isCheckout).found : [];
 }
 
 /** Код без строковых литералов и комментариев (# и //): чтобы искать в нём вызовы, а не слова текста. */
@@ -650,11 +671,18 @@ function broadCode(text) {
   const interpreter = path.basename(text.slice(0, text.indexOf('\n') >>> 0));
   // Слова в строках и комментариях — не вызовы: «glob patterns» в тексте замены не делает код вторым уровнем.
   const bare = withoutLiterals(text);
-  return BROAD_CODE.test(bare) || BROAD_MODULES.test(text) || (/^(?:perl|ruby)/.test(interpreter) && (BROAD_SCRIPT.test(bare) || SCRIPT_SUBST.test(text)));
+  // Path('scripts').replace('old') переносит папку, как os.replace (обзор 14.12.2026). От str.replace(old, new) он
+  // отличается одним аргументом без имени: код с pathlib и .replace(цель) — второй уровень, а read_text().replace(a, b)
+  // в обычной правке скриптом — нет.
+  const pathReplace = /\bpathlib\b|\bPath\b/.test(bare) && /\.replace\s*\(\s*[^,()=\s][^,()=]*\)/.test(bare);
+  return BROAD_CODE.test(bare) || BROAD_MODULES.test(text) || pathReplace || (/^(?:perl|ruby)/.test(interpreter) && (BROAD_SCRIPT.test(bare) || SCRIPT_SUBST.test(text)));
 }
 
 /** Слово кода похоже на маску пути: есть косая черта и хотя бы одна часть без * ? [ (scripts/*\/gate, а не * или *\/). */
 const codeGlob = (/** @type {string} */ token) => token.includes('/') && token.split('/').some((part) => part && !/[*?[]/.test(part));
+
+/** Папка — checkout TutorLess: хук охраны и AGENTS.md на месте. */
+const isCheckout = (/** @type {string} */ dir) => fs.existsSync(path.join(dir, '.claude/hooks/protect-gates.mjs')) && fs.existsSync(path.join(dir, 'AGENTS.md'));
 
 /**
  * Что под папкой find (или шаблона xargs -I). Папка над деревьями (~/work/tutorless) — охраняемое каждого checkout ниже;
@@ -665,7 +693,7 @@ const codeGlob = (/** @type {string} */ token) => token.includes('/') && token.s
 function underFind(start, deps) {
   const where = deps.locate(start);
   if (where) return protectedUnder(start, lower(where.rel));
-  const below = dirsBelow(start, 2, (d) => fs.existsSync(path.join(d, '.claude/hooks/protect-gates.mjs')) && fs.existsSync(path.join(d, 'AGENTS.md')));
+  const below = dirsBelow(start, 2, isCheckout);
   if (below.truncated) return null;
   // Известные checkout глубже двух уровней (find ~ -name gate -delete из сессии в ~/work/tutorless) — тоже под ней.
   const real = realDir(start);
@@ -789,12 +817,13 @@ function decideBash(command, deps) {
         // Явный путь — журналу дерево этого пути, а не папки сессии (обзор 13.12.2026).
         const value = expandTilde(piece);
         const candidates = /[$`]/.test(value) ? [] : [...(path.isAbsolute(value) ? [value] : []), ...(dir === null ? [] : [path.resolve(dir, value)])];
-        for (const candidate of candidates) {
+        // Маска (/…/TutorLess-fix-?/scripts/hooks/gate) — её совпадения в известных и соседних checkout (обзор 14.12.2026).
+        search: for (const candidate of candidates.flatMap((c) => (/[*?[]/.test(c) ? globAgainstKnown(c, deps) : [c]))) {
           try {
             const where = deps.locate(candidate);
             if (where?.rel) {
               deps.found = where;
-              break;
+              break search;
             }
           } catch {
             // путь не разобрать — дерево возьмёт main() по папке команды
@@ -887,10 +916,12 @@ export function gateWrites(input, options) {
   for (const { text, dir, code } of scan.opaque) {
     const ancestors = code && !broadCode(text) ? CODE_ANCESTORS : ANCESTORS;
     for (const token of [...pathTokens(text), ...(code ? joinedLiterals(text) : [])]) {
-      if (/[$`\u0000*?[{]/.test(token)) continue;
+      if (/[$`\u0000{]/.test(token)) continue;
       const value = expandTilde(token);
-      if (path.isAbsolute(value)) add(value, ancestors, true);
-      else if (dir !== null) add(path.resolve(dir, value), ancestors, true);
+      const abs = path.isAbsolute(value) ? value : dir === null ? null : path.resolve(dir, value);
+      if (abs === null) continue;
+      // Маска — её совпадения с гейтом известных и соседних checkout, без обхода диска (обзор 14.12.2026).
+      for (const p of /[*?[]/.test(abs) ? globAgainstKnown(abs, deps) : [abs]) add(p, ancestors, true);
     }
   }
   return found;

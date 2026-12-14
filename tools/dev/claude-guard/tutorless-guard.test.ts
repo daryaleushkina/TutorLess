@@ -277,8 +277,14 @@ describe('tutorless-guard: вопрос protect-gates старой версии 
       }
     });
 
-    it('cp из одного дерева в гейт другого из папки над ними — строка дереву цели', () => {
-      expect(trees(home, 'cp TutorLess/scripts/hooks/gate TutorLess-x/scripts/hooks/gate', 'Команда пишет в scripts/hooks/gate (дерево TutorLess-x) (cp) — git-хук.')).toEqual(['TutorLess-x']);
+    // Какие пути пишутся, диспетчер не разбирает: строка каждому дереву, названному путём, — и цели, и источнику.
+    it('cp из одного дерева в гейт другого из папки над ними — строка дереву цели (и источнику)', () => {
+      expect(trees(home, 'cp TutorLess/scripts/hooks/gate TutorLess-x/scripts/hooks/gate', 'Команда пишет в scripts/hooks/gate (дерево TutorLess-x) (cp) — git-хук.')).toEqual(['TutorLess', 'TutorLess-x']);
+    });
+
+    // Шестой круг 14.12.2026: старый хук называет только первую цель — вторая тоже получает строку.
+    it('две цели в разных деревьях, старый хук назвал первую — строка обоим', () => {
+      expect(trees(home, 'cp /tmp/a TutorLess/scripts/hooks/gate; cp /tmp/b TutorLess-x/scripts/hooks/gate', 'Команда пишет в scripts/hooks/gate (cp) — git-хук.')).toEqual(['TutorLess', 'TutorLess-x']);
     });
 
     it('общая папка git основного checkout из дерева — строка и основному, и дереву', () => {

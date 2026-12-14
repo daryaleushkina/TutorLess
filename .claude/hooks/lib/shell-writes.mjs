@@ -113,6 +113,8 @@ const WRITE_API = new RegExp(
     String.raw`\b(?:write|append)\w*\s*\(`, // writeFileSync, write_text, appendFile, f.write(
     String.raw`\b(?:copy|cp|rename|move|unlink|remove|rm|rmdir|rmtree|truncate|chmod|chown|symlink|link|utime)\w*\s*\(`,
     String.raw`\bos\.replace\s*\(`, // os.replace('/tmp/g', 'scripts/hooks/gate') — перенос поверх
+    // Path('scripts').replace('old') — перенос; у str.replace аргументов два (обзор 14.12.2026).
+    String.raw`\.replace\s*\(\s*[^,()=\s][^,()=]*\)`,
     String.raw`\b(?:system|exec\w*|spawn\w*|popen\w*)\s*\(`,
     String.raw`\bshutil\.|\bsubprocess\b|\bchild_process\b|\bcreateWriteStream\b|\bsysopen\b|\bFile\.(?:write|open)|\bIO\.write`,
     String.raw`\bprint[^;\n]*>`, // awk: print > "file"

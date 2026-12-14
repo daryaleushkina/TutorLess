@@ -261,6 +261,12 @@ export function journalRoots(reason, root, input, isTutorLess) {
     const tree = candidates.find((c) => c !== null && path.basename(c) === name && isDir(c) && isTutorLess(fs.realpathSync.native(c)));
     if (tree) roots[0] = fs.realpathSync.native(tree);
   }
+  // Старый хук останавливается на первой цели (cp a TutorLess/…; cp b TutorLess-x/…), а какие пути команды пишутся,
+  // диспетчер не разбирает: строка каждому checkout TutorLess, названному путём в команде. Лишняя строка дереву
+  // источника лучше пропущенной у дерева цели (обзор 14.12.2026).
+  for (const named of targets(input, cwd).paths.map(repoRoot)) {
+    if (named && !roots.includes(named) && isTutorLess(named)) roots.push(named);
+  }
   // Общая папка git: ещё checkout хука и папки команды — echo x > ../TutorLess/.git/hooks/pre-push из TutorLess-x
   // находит checkout TutorLess по пути, а правка действует и на TutorLess-x.
   if (/(?:^|\s)\.git(?:\/(?!worktrees\/)|\s|$)/.test(reason)) {

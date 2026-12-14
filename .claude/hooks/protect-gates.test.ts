@@ -604,6 +604,8 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     ['yq -i -P .github/workflows/deploy.yml', '.github/workflows/deploy.yml'],
     // Пятый круг: unlink(…, recursive = TRUE) в R удаляет папку — код второго уровня.
     [`Rscript -e "unlink('scripts', recursive = TRUE)"`, 'scripts'],
+    // Шестой круг 14.12.2026: Path.replace(цель) переносит папку.
+    [`python3 -c "from pathlib import Path; Path('scripts').replace('old-scripts')"`, 'scripts'],
   ])('yq без выражения в операндах и R: %s', (command, shown) => {
     expect(hook(bash(command)).reason).toContain(shown);
   });
@@ -930,6 +932,18 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     } finally {
       fs.rmSync(link, { force: true });
     }
+  });
+
+  // Шестой круг 14.12.2026: абсолютная маска соседнего дерева (не папки команды и не сессии) — его гейт.
+  it.each([
+    ['маска внутри дерева', (b: string) => `${b}/scripts/*/gate`],
+    ['маска в имени дерева', (b: string) => `${path.dirname(b)}/TutorLess-fix-?/scripts/hooks/gate`],
+  ])('журнал: %s соседа в коде — правка его гейта и строка с его именем', (_kind, mask) => {
+    expect(hook(bash(`python3 -c "import glob, os; [os.remove(f) for f in glob.glob('${mask(sibling)}')]"`)).out).toMatchObject({ tree: 'TutorLess-fix-x', reason: expect.stringContaining('scripts/hooks/gate') });
+  });
+
+  it('обычная правка скриптом через pathlib и str.replace(a, b) — не второй уровень и без строки журнала', () => {
+    expect(hook(bash(`python3 -c "from pathlib import Path; p = Path('apps/web/x.ts'); p.write_text(p.read_text().replace('server', 'scripts'))"`)).out).toBeNull();
   });
 
   // Пятый круг 14.12.2026: find по папке над деревьями правит гейт каждого — строка каждому.
