@@ -100,8 +100,8 @@ func (s *Service) authenticate(ctx context.Context, token string) (context.Conte
 const telegramSessionIdle = 7 * 24 * time.Hour
 
 // sessionIdle — срок простоя сессии по виду клиента.
-func (s *Service) sessionIdle(clientKind string) time.Duration {
-	if clientKind == string(api.ClientKindTelegram) {
+func (s *Service) sessionIdle(clientKind api.ClientKind) time.Duration {
+	if clientKind == api.ClientKindTelegram {
 		return min(s.cfg.SessionIdle, telegramSessionIdle)
 	}
 	return s.cfg.SessionIdle

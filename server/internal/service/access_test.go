@@ -179,9 +179,10 @@ func TestTraineeAccessBeforeStorage(t *testing.T) {
 	t.Parallel()
 	s := &Service{now: time.Now}
 	for _, who := range []struct {
-		name, role string
-		code       apperr.Code
-		status     int
+		name   string
+		role   api.Role
+		code   apperr.Code
+		status int
 	}{{"signed out", "", apperr.Unauthorized, 401}, {"editor", "editor", apperr.Forbidden, 403}} {
 		ctx := t.Context()
 		if who.role != "" {

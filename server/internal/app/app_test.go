@@ -59,7 +59,7 @@ func newEnvWithClock(t *testing.T, mutate func(*config.Config), now func() time.
 		mutate(&cfg)
 	}
 	log := slog.New(slog.DiscardHandler)
-	oidc := auth.NewOIDC(nil, cfg.Telegram, cfg.Apple, cfg.Google)
+	oidc := auth.NewOIDC(nil, auth.ProvidersFrom(cfg))
 	a, err := New(cfg, pool, oidc, log, now, opts...)
 	if err != nil {
 		t.Fatal(err)

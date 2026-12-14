@@ -4,13 +4,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 )
 
 // Доступ к тренировкам — по списку ролей: роль, которой в нём нет, получает отказ, а не доступ молча.
 func TestCanTrain(t *testing.T) {
 	t.Parallel()
-	for role, want := range map[string]bool{"user": true, "admin": true, "editor": false, "": false} {
+	for role, want := range map[api.Role]bool{api.RoleUser: true, api.RoleAdmin: true, "editor": false, "": false} {
 		if got := canTrain(db.User{Role: role}); got != want {
 			t.Errorf("canTrain(%q) = %v, want %v", role, got, want)
 		}

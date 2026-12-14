@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/google/uuid"
 )
 
@@ -20,7 +21,7 @@ VALUES ($1, $2, $3, $4, $4, $5, $6)
 type CreateSessionParams struct {
 	TokenHash         []byte
 	UserID            uuid.UUID
-	ClientKind        string
+	ClientKind        api.ClientKind
 	Now               time.Time
 	IdleExpiresAt     time.Time
 	AbsoluteExpiresAt time.Time
@@ -92,7 +93,7 @@ type GetLiveSessionParams struct {
 
 type GetLiveSessionRow struct {
 	TokenHash     []byte
-	ClientKind    string
+	ClientKind    api.ClientKind
 	LastSeenAt    time.Time
 	IdleExpiresAt time.Time
 	User          User

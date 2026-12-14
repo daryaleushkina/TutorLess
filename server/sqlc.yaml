@@ -44,6 +44,13 @@ sql:
             go_type:
               type: int
               pointer: true
+          # Роль, язык и вид клиента — типы договора (ogen): сравнения без string(api.X), опечатка не собирается.
+          - column: users.role
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/api.Role
+          - column: users.locale
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/api.Locale
+          - column: sessions.client_kind
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/api.ClientKind
           # Статус контента — свой тип (internal/content): опечатка в статусе не собирается.
           - column: questions.status
             go_type: github.com/daryaleushkina/greprepapp/server/internal/content.Status

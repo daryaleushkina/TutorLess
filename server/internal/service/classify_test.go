@@ -10,6 +10,7 @@ import (
 	"github.com/ogen-go/ogen/validate"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
+	"github.com/daryaleushkina/greprepapp/server/internal/auth"
 )
 
 func TestClassify(t *testing.T) {
@@ -45,7 +46,8 @@ func TestClassify(t *testing.T) {
 
 func TestProviderTitle(t *testing.T) {
 	t.Parallel()
-	for p, want := range map[string]string{"apple": "Apple", "google": "Google", "telegram": "Telegram", "dev": "Telegram"} {
+	// Неизвестный провайдер (dev) — своим именем, а не «Telegram».
+	for p, want := range map[auth.Provider]string{auth.ProviderApple: "Apple", auth.ProviderGoogle: "Google", auth.ProviderTelegram: "Telegram", auth.ProviderDev: "dev"} {
 		if got := providerTitle(p); got != want {
 			t.Errorf("providerTitle(%q) = %q, want %q", p, got, want)
 		}

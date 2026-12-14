@@ -529,9 +529,9 @@ func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minu
 	task := essay.Task{Claim: in.claim, Instructions: in.instructions, User: s.essays.caller(u)}
 	run, existing, err := s.reserveEssay(ctx, essayReservation{user: u, kind: "score", params: db.CreateEssayEvaluationParams{
 		EssayID: e.ID, UserID: u.ID, Kind: "score", Model: scorer.Model(),
-		PromptVersion: essay.ScorePromptVersion + "+" + essay.TipsPromptVersion, Locale: u.Locale,
+		PromptVersion: essay.ScorePromptVersion + "+" + essay.TipsPromptVersion, Locale: string(u.Locale),
 		EssayBody: in.body, Minutes: minutes, IgnoredFragments: in.ignored,
-		ReserveMicros: s.essays.price.ScoreReserve(task, in.body, u.Locale),
+		ReserveMicros: s.essays.price.ScoreReserve(task, in.body, string(u.Locale)),
 	}})
 	if err != nil {
 		return nil, err
@@ -545,7 +545,7 @@ func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minu
 	}
 	row, err := runEssayEvaluation(ctx, s, run, release,
 		func(ctx context.Context) (scored, essay.Usage, error) {
-			return scoreAndTips(ctx, scorer, task, in.body, u.Locale)
+			return scoreAndTips(ctx, scorer, task, in.body, string(u.Locale))
 		},
 		func(ctx context.Context, v scored, usage essay.Usage) (db.EssayEvaluation, error) {
 			return s.finishScore(ctx, run.id, cal, v.score, v.tips, usage)
@@ -710,9 +710,9 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 	// Копию эссе проверка абзаца не хранит: её никто не читает, а это треть таблицы и лишние личные данные (п. 14).
 	run, _, err := s.reserveEssay(ctx, essayReservation{user: p.user, kind: "rewrite", params: db.CreateEssayEvaluationParams{
 		EssayID: e.ID, UserID: p.user.ID, Kind: "rewrite", Model: scorer.Model(), PromptVersion: essay.RewritePromptVersion,
-		Locale: p.user.Locale, EssayBody: "", Paragraph: &paragraph, BeforeText: &before, AfterText: &after,
+		Locale: string(p.user.Locale), EssayBody: "", Paragraph: &paragraph, BeforeText: &before, AfterText: &after,
 		IgnoredFragments: []string{},
-		ReserveMicros:    s.essays.price.RewriteReserve(task, tip, modelBefore, modelAfter, p.user.Locale),
+		ReserveMicros:    s.essays.price.RewriteReserve(task, tip, modelBefore, modelAfter, string(p.user.Locale)),
 	}})
 	if err != nil {
 		return nil, err
@@ -723,7 +723,7 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 	}
 	res, err := runEssayEvaluation(ctx, s, run, release,
 		func(ctx context.Context) (essay.RewriteAnswer, essay.Usage, error) {
-			answer, usage, err := scorer.Rewrite(ctx, task, tip, modelBefore, modelAfter, p.user.Locale)
+			answer, usage, err := scorer.Rewrite(ctx, task, tip, modelBefore, modelAfter, string(p.user.Locale))
 			if err != nil {
 				return answer, usage, fmt.Errorf("rewrite: %w", err)
 			}

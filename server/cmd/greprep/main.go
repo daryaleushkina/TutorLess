@@ -506,7 +506,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	}
 	defer pool.Close()
 
-	oidc := auth.NewOIDC(nil, cfg.Telegram, cfg.Apple, cfg.Google)
+	oidc := auth.NewOIDC(nil, auth.ProvidersFrom(cfg))
 	apiServer, err := app.New(cfg, pool, oidc, log, time.Now)
 	if err != nil {
 		return err

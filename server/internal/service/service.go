@@ -110,8 +110,8 @@ func (s *Service) apiUser(ctx context.Context, u db.User) (api.User, error) {
 	return api.User{
 		ID:         u.ID,
 		Name:       u.Name,
-		Role:       api.Role(u.Role),
-		Locale:     api.Locale(u.Locale),
+		Role:       u.Role,
+		Locale:     u.Locale,
 		Identities: linked,
 		ActiveExam: activeExam,
 	}, nil
@@ -138,7 +138,7 @@ func (s *Service) GetToday(ctx context.Context) (*api.Today, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := today.ForNewUser(s.now(), p.user.Locale)
+	plan := today.ForNewUser(s.now(), string(p.user.Locale))
 	steps := make([]api.TodayStep, 0, len(plan.Steps))
 	for _, st := range plan.Steps {
 		steps = append(steps, api.TodayStep{
@@ -158,7 +158,7 @@ func (s *Service) GetReviewQueue(ctx context.Context) (*api.ReviewQueue, error) 
 	if err != nil {
 		return nil, err
 	}
-	if p.user.Role != string(api.RoleAdmin) {
+	if p.user.Role != api.RoleAdmin {
 		return nil, apperr.Denied("admin only")
 	}
 	return &api.ReviewQueue{Items: []api.ReviewItem{}}, nil

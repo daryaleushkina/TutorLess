@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/google/uuid"
 )
 
@@ -33,8 +34,8 @@ INSERT INTO users (name, role, locale) VALUES ($1, $2, $3) RETURNING id, name, r
 
 type CreateUserParams struct {
 	Name   string
-	Role   string
-	Locale string
+	Role   api.Role
+	Locale api.Locale
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -174,7 +175,7 @@ UPDATE users SET role = $2 WHERE id = $1
 
 type SetUserRoleParams struct {
 	ID   uuid.UUID
-	Role string
+	Role api.Role
 }
 
 func (q *Queries) SetUserRole(ctx context.Context, arg SetUserRoleParams) error {

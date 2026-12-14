@@ -7,6 +7,7 @@ package db
 import (
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -312,7 +313,7 @@ type ScoreScale struct {
 type Session struct {
 	TokenHash         []byte
 	UserID            uuid.UUID
-	ClientKind        string
+	ClientKind        api.ClientKind
 	CreatedAt         time.Time
 	LastSeenAt        time.Time
 	IdleExpiresAt     time.Time
@@ -375,8 +376,8 @@ type UsedIDToken struct {
 type User struct {
 	ID         uuid.UUID
 	Name       string
-	Role       string
-	Locale     string
+	Role       api.Role
+	Locale     api.Locale
 	CreatedAt  time.Time
 	ActiveExam *string
 }

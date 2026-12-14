@@ -19,7 +19,7 @@ func TestHandlerLogsRequestID(t *testing.T) {
 	t.Parallel()
 	var logs strings.Builder
 	cfg := config.Config{Env: config.EnvTest}
-	h, err := Handler(cfg, nil, auth.NewOIDC(nil, cfg.Telegram, cfg.Apple, cfg.Google), slog.New(slog.NewJSONHandler(&logs, nil)), time.Now)
+	h, err := Handler(cfg, nil, auth.NewOIDC(nil, auth.ProvidersFrom(cfg)), slog.New(slog.NewJSONHandler(&logs, nil)), time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}

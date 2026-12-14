@@ -29,7 +29,7 @@ func TestVerifyIDToken(t *testing.T) {
 	t.Parallel()
 	apple := oidctest.New(t)
 	telegram := oidctest.New(t)
-	o := NewOIDC(apple.Srv.Client(), telegram.Config(), apple.Config(), config.Provider{})
+	o := NewOIDC(apple.Srv.Client(), Providers{Telegram: telegram.Config(), Apple: apple.Config()})
 	ctx := t.Context()
 
 	t.Run("valid apple token, second audience", func(t *testing.T) {
@@ -68,7 +68,10 @@ func TestVerifyIDToken(t *testing.T) {
 	})
 
 	invalid := []struct {
-		name, provider, token, nonce string
+		name     string
+		provider Provider
+		token    string
+		nonce    string
 	}{
 		{"wrong audience", "apple", apple.Token(t, "someone.else", "s", hashedNonce, nil), nonce},
 		{"wrong nonce", "apple", apple.Token(t, "app.bundle", "s", "other-nonce-0123456789", nil), nonce},
@@ -102,7 +105,7 @@ func TestVerifyIDToken(t *testing.T) {
 func TestExpiredIDToken(t *testing.T) {
 	t.Parallel()
 	p := oidctest.New(t)
-	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
+	o := NewOIDC(p.Srv.Client(), Providers{Apple: p.Config()})
 	past := time.Now().Add(-2 * time.Hour)
 	raw, err := jwt.Signed(p.Signer).Claims(jwt.Claims{
 		Issuer: p.Srv.URL, Subject: "s", Audience: jwt.Audience{"app.bundle"},
@@ -119,7 +122,7 @@ func TestExpiredIDToken(t *testing.T) {
 func TestDiscoveryFailureIsRetried(t *testing.T) {
 	t.Parallel()
 	p := oidctest.New(t)
-	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
+	o := NewOIDC(p.Srv.Client(), Providers{Apple: p.Config()})
 	o.discoveryRetry = 0 // пауза после неудачи — в TestDiscoveryFailureIsShared
 	p.Broken.Store(true)
 	if _, err := o.VerifyIDToken(t.Context(), "apple", p.Token(t, "app.bundle", "s", hashedNonce, nil), nonce); !errors.Is(err, ErrProviderUnavailable) {
@@ -134,12 +137,12 @@ func TestDiscoveryFailureIsRetried(t *testing.T) {
 func TestExchangeCode(t *testing.T) {
 	t.Parallel()
 	p := oidctest.New(t)
-	o := NewOIDC(p.Srv.Client(), p.Config(), config.Provider{}, config.Provider{})
+	o := NewOIDC(p.Srv.Client(), Providers{Telegram: p.Config()})
 	ctx := t.Context()
 	const verifier = "pkce-verifier-0123456789-0123456789-0123456789"
 
 	p.CodeToken.Store(p.Token(t, "web.services", "s", "", map[string]any{"id": 7}))
-	id, err := o.ExchangeCode(ctx, "telegram", oidctest.GoodCode, verifier, "https://app.example/auth/callback", "")
+	id, err := o.ExchangeCode(ctx, CodeExchange{Provider: "telegram", Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://app.example/auth/callback"})
 	if err != nil {
 		t.Fatalf("ExchangeCode: %v", err)
 	}
@@ -150,18 +153,18 @@ func TestExchangeCode(t *testing.T) {
 		t.Fatalf("code_verifier sent = %q, want %q (PKCE)", got, verifier)
 	}
 
-	if _, err := o.ExchangeCode(ctx, "telegram", oidctest.GoodCode, verifier, "https://evil.example/cb", ""); !errors.Is(err, ErrRedirectNotAllowed) {
+	if _, err := o.ExchangeCode(ctx, CodeExchange{Provider: "telegram", Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://evil.example/cb"}); !errors.Is(err, ErrRedirectNotAllowed) {
 		t.Fatalf("foreign redirect: err = %v, want ErrRedirectNotAllowed", err)
 	}
 	p.CodeToken.Store("")
-	if _, err := o.ExchangeCode(ctx, "telegram", oidctest.GoodCode, verifier, "https://app.example/auth/callback", ""); !errors.Is(err, ErrInvalidIDToken) {
+	if _, err := o.ExchangeCode(ctx, CodeExchange{Provider: "telegram", Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://app.example/auth/callback"}); !errors.Is(err, ErrInvalidIDToken) {
 		t.Fatalf("no id_token: err = %v, want ErrInvalidIDToken", err)
 	}
 	p.CodeToken.Store(p.Token(t, "web.services", "s", "n-1", map[string]any{"id": 7}))
-	if _, err := o.ExchangeCode(ctx, "telegram", oidctest.GoodCode, verifier, "https://app.example/auth/callback", "n-2-mismatch"); !errors.Is(err, ErrInvalidIDToken) {
+	if _, err := o.ExchangeCode(ctx, CodeExchange{Provider: "telegram", Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://app.example/auth/callback", Nonce: "n-2-mismatch"}); !errors.Is(err, ErrInvalidIDToken) {
 		t.Fatalf("nonce mismatch: err = %v, want ErrInvalidIDToken", err)
 	}
-	if _, err := o.ExchangeCode(ctx, "google", oidctest.GoodCode, verifier, "https://app.example/auth/callback", ""); !errors.Is(err, ErrProviderUnavailable) {
+	if _, err := o.ExchangeCode(ctx, CodeExchange{Provider: "google", Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://app.example/auth/callback"}); !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("unconfigured: err = %v, want ErrProviderUnavailable", err)
 	}
 }
@@ -171,7 +174,7 @@ func TestExchangeCode(t *testing.T) {
 func TestDiscoveryFailureIsShared(t *testing.T) {
 	t.Parallel()
 	p := oidctest.New(t)
-	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
+	o := NewOIDC(p.Srv.Client(), Providers{Apple: p.Config()})
 	p.Broken.Store(true)
 	hold := make(chan struct{})
 	p.HoldDiscovery.Store(&hold)
@@ -201,7 +204,7 @@ func TestDiscoveryFailureIsShared(t *testing.T) {
 func TestDiscoveryWaitHonoursContext(t *testing.T) {
 	t.Parallel()
 	p := oidctest.New(t)
-	o := NewOIDC(p.Srv.Client(), config.Provider{}, p.Config(), config.Provider{})
+	o := NewOIDC(p.Srv.Client(), Providers{Apple: p.Config()})
 	hold := make(chan struct{})
 	p.HoldDiscovery.Store(&hold)
 	t.Cleanup(func() { close(hold) })                                            // провайдер молчит до конца теста
@@ -236,9 +239,9 @@ func TestExchangeCodeFailures(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			p := oidctest.New(t)
-			o := NewOIDC(p.Srv.Client(), p.Config(), config.Provider{}, config.Provider{})
+			o := NewOIDC(p.Srv.Client(), Providers{Telegram: p.Config()})
 			c.fail(p)
-			_, err := o.ExchangeCode(t.Context(), "telegram", c.code, "pkce-verifier-0123456789-0123456789-0123456789", "https://app.example/auth/callback", "")
+			_, err := o.ExchangeCode(t.Context(), CodeExchange{Provider: ProviderTelegram, Code: c.code, CodeVerifier: "pkce-verifier-0123456789-0123456789-0123456789", RedirectURI: "https://app.example/auth/callback"})
 			if !errors.Is(err, c.want) {
 				t.Fatalf("err = %v, want %v", err, c.want)
 			}
@@ -258,11 +261,11 @@ func TestExchangeCodeSignsAppleClientSecret(t *testing.T) {
 	cfg := p.Config()
 	cfg.ClientSecret = ""
 	cfg.SigningKey = &config.SigningKey{TeamID: "TEAM123456", KeyID: "KEY1234567", Key: key}
-	o := NewOIDC(p.Srv.Client(), config.Provider{}, cfg, config.Provider{})
+	o := NewOIDC(p.Srv.Client(), Providers{Apple: cfg})
 	const verifier = "pkce-verifier-0123456789-0123456789-0123456789"
 	exchange := func() string {
 		p.CodeToken.Store(p.Token(t, "web.services", "apple-web", "", nil))
-		if _, err := o.ExchangeCode(t.Context(), "apple", oidctest.GoodCode, verifier, "https://app.example/auth/callback", ""); err != nil {
+		if _, err := o.ExchangeCode(t.Context(), CodeExchange{Provider: ProviderApple, Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://app.example/auth/callback"}); err != nil {
 			t.Fatalf("ExchangeCode: %v", err)
 		}
 		secret, _ := p.LastClientSecret.Load().(string)

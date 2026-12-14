@@ -26,7 +26,7 @@ func (s *Service) SignInWithTelegramMiniApp(ctx context.Context, req *api.Telegr
 	if err != nil {
 		return nil, apperr.New(apperr.InvalidInitData, "init data rejected", err)
 	}
-	id := auth.Identity{Provider: "telegram", Subject: fmt.Sprint(data.User.ID), Name: data.User.DisplayName()}
+	id := auth.Identity{Provider: auth.ProviderTelegram, Subject: fmt.Sprint(data.User.ID), Name: data.User.DisplayName()}
 	res, err := s.signIn(ctx, signInRequest{
 		identity:   id,
 		locale:     telegramLocale(data.User.LanguageCode),
@@ -41,7 +41,7 @@ func (s *Service) SignInWithTelegramMiniApp(ctx context.Context, req *api.Telegr
 
 // SignInWithIdToken — вход по id_token, полученному на устройстве.
 func (s *Service) SignInWithIdToken(ctx context.Context, req *api.IdTokenSignIn) (*api.SessionHeaders, error) {
-	id, err := s.oidc.VerifyIDToken(ctx, string(req.Provider), req.IdToken, req.Nonce)
+	id, err := s.oidc.VerifyIDToken(ctx, auth.Provider(req.Provider), req.IdToken, req.Nonce)
 	if err != nil {
 		return nil, oidcError(err)
 	}
@@ -72,7 +72,9 @@ func useIDToken(ctx context.Context, q *db.Queries, id auth.Identity) error {
 
 // SignInWithAuthorizationCode — вход по коду авторизации: обмен на сервере, секрет на устройство не уходит.
 func (s *Service) SignInWithAuthorizationCode(ctx context.Context, req *api.AuthorizationCodeSignIn) (*api.SessionHeaders, error) {
-	id, err := s.oidc.ExchangeCode(ctx, string(req.Provider), req.Code, req.CodeVerifier, req.RedirectUri, req.Nonce.Or(""))
+	id, err := s.oidc.ExchangeCode(ctx, auth.CodeExchange{
+		Provider: auth.Provider(req.Provider), Code: req.Code, CodeVerifier: req.CodeVerifier, RedirectURI: req.RedirectUri, Nonce: req.Nonce.Or(""),
+	})
 	if err != nil {
 		return nil, oidcError(err)
 	}
@@ -91,7 +93,7 @@ func (s *Service) SignInForDevelopment(ctx context.Context, req *api.DevSignIn) 
 		return nil, apperr.New(apperr.NotFound, "not found", nil)
 	}
 	r := signInRequest{
-		identity:   auth.Identity{Provider: "dev", Subject: req.Name, Name: req.Name},
+		identity:   auth.Identity{Provider: auth.ProviderDev, Subject: req.Name, Name: req.Name},
 		locale:     clientLocale(req.Locale),
 		transport:  req.Transport,
 		clientKind: req.ClientKind.Or(defaultClientKind(req.Transport)),
@@ -103,7 +105,7 @@ func (s *Service) SignInForDevelopment(ctx context.Context, req *api.DevSignIn) 
 		return nil, err
 	}
 	// Роль подмены — только здесь, между аккаунтом и сессией: боевой вход о ролях ничего не знает.
-	if role := string(req.Role.Or(api.RoleUser)); role != user.Role {
+	if role := req.Role.Or(api.RoleUser); role != user.Role {
 		if err := s.q.SetUserRole(tctx, db.SetUserRoleParams{ID: user.ID, Role: role}); err != nil {
 			return nil, fmt.Errorf("set dev role: %w", err)
 		}
@@ -158,7 +160,7 @@ func (s *Service) signIn(ctx context.Context, r signInRequest) (*api.SessionHead
 func (s *Service) openSession(ctx context.Context, user db.User, r signInRequest) (*api.SessionHeaders, error) {
 	now := s.now()
 	token, hash := auth.NewSessionToken()
-	idle := now.Add(s.sessionIdle(string(r.clientKind)))
+	idle := now.Add(s.sessionIdle(r.clientKind))
 	absolute := now.Add(s.cfg.SessionAbsolute)
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
@@ -170,7 +172,7 @@ func (s *Service) openSession(ctx context.Context, user db.User, r signInRequest
 		if err := q.CreateSession(ctx, db.CreateSessionParams{
 			TokenHash:         hash,
 			UserID:            user.ID,
-			ClientKind:        string(r.clientKind),
+			ClientKind:        r.clientKind,
 			Now:               now,
 			IdleExpiresAt:     idle,
 			AbsoluteExpiresAt: absolute,
@@ -201,7 +203,7 @@ func (s *Service) findOrCreateUser(ctx context.Context, r signInRequest) (db.Use
 	// Две попытки: если два первых входа одного человека пришли одновременно, второй упрётся в
 	// уникальность способа входа — тогда аккаунт уже есть, и его надо просто прочитать.
 	for range 2 {
-		user, err := s.q.GetUserByIdentity(ctx, db.GetUserByIdentityParams{Provider: r.identity.Provider, Subject: r.identity.Subject})
+		user, err := s.q.GetUserByIdentity(ctx, db.GetUserByIdentityParams{Provider: string(r.identity.Provider), Subject: r.identity.Subject})
 		if err == nil {
 			return user, nil
 		}
@@ -226,11 +228,11 @@ func (s *Service) createUser(ctx context.Context, r signInRequest) (db.User, err
 			name = providerTitle(r.identity.Provider)
 		}
 		var err error
-		user, err = q.CreateUser(ctx, db.CreateUserParams{Name: name, Role: string(api.RoleUser), Locale: string(r.locale)})
+		user, err = q.CreateUser(ctx, db.CreateUserParams{Name: name, Role: api.RoleUser, Locale: r.locale})
 		if err != nil {
 			return fmt.Errorf("create user: %w", err)
 		}
-		err = q.CreateIdentity(ctx, db.CreateIdentityParams{Provider: r.identity.Provider, Subject: r.identity.Subject, UserID: user.ID})
+		err = q.CreateIdentity(ctx, db.CreateIdentityParams{Provider: string(r.identity.Provider), Subject: r.identity.Subject, UserID: user.ID})
 		if err != nil {
 			return fmt.Errorf("create identity: %w", err)
 		}
@@ -242,14 +244,17 @@ func (s *Service) createUser(ctx context.Context, r signInRequest) (db.User, err
 	return user, nil
 }
 
-func providerTitle(provider string) string {
+// providerTitle — имя аккаунта, когда провайдер имени не дал. Неизвестный провайдер — своим именем, а не «Telegram».
+func providerTitle(provider auth.Provider) string {
 	switch provider {
-	case "apple":
+	case auth.ProviderTelegram:
+		return "Telegram"
+	case auth.ProviderApple:
 		return "Apple"
-	case "google":
+	case auth.ProviderGoogle:
 		return "Google"
 	default:
-		return "Telegram"
+		return string(provider)
 	}
 }
 

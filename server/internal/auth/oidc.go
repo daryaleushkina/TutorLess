@@ -38,9 +38,35 @@ var (
 // валит вход.
 const maxNameRunes = 128
 
+// Provider — провайдер входа: как в identities.provider и в договоре (IdentityProvider), плюс dev — вход подменой.
+type Provider string
+
+const (
+	ProviderTelegram Provider = "telegram"
+	ProviderApple    Provider = "apple"
+	ProviderGoogle   Provider = "google"
+	ProviderDev      Provider = "dev"
+)
+
+// Providers — настройки провайдеров OIDC по имени поля: три одинаковых позиционных параметра легко переставить.
+type Providers struct {
+	Telegram, Apple, Google config.Provider
+}
+
+// ProvidersFrom — провайдеры из настроек сервера.
+func ProvidersFrom(cfg config.Config) Providers {
+	return Providers{Telegram: cfg.Telegram, Apple: cfg.Apple, Google: cfg.Google}
+}
+
+// CodeExchange — код авторизации с его PKCE для ExchangeCode: пять строк подряд позиционно легко перепутать.
+type CodeExchange struct {
+	Provider                               Provider
+	Code, CodeVerifier, RedirectURI, Nonce string
+}
+
 // Identity — проверенный способ входа: провайдер и неизменный id человека у него.
 type Identity struct {
-	Provider string
+	Provider Provider
 	Subject  string
 	Name     string
 	// TokenHash и Expiry — SHA-256 проверенного содержимого id_token и его срок: сервис принимает каждый токен
@@ -71,7 +97,9 @@ const outboundTimeout = 10 * time.Second
 // перечитывает, когда встречает незнакомый ключ.
 type OIDC struct {
 	client    *http.Client
-	providers map[string]*oidcProvider
+	providers map[Provider]*oidcProvider
+	// now — часы: срок подписанного секрета Apple и пауза после неудачной разведки (тесты подменяют).
+	now func() time.Time
 	// discoveryRetry — пауза после неудачной разведки провайдера: пока он лежит, входы сразу получают
 	// «недоступен», а не ждут каждый по outboundTimeout.
 	discoveryRetry time.Duration
@@ -81,14 +109,12 @@ type OIDC struct {
 const defaultDiscoveryRetry = 10 * time.Second
 
 type oidcProvider struct {
-	name string
+	name Provider
 	cfg  config.Provider
 
-	mu       sync.Mutex
-	provider *oidc.Provider
-	// verifier создаётся один раз: у него общий кэш ключей. VerifierContext заводил бы новый кэш на
-	// каждый вход и каждый раз скачивал ключи заново.
-	verifier *oidc.IDTokenVerifier
+	mu sync.Mutex
+	// ready — итог удачной разведки; пишется один раз под замком и дальше не меняется.
+	ready *discovered
 	// loading закрывается, когда идущая разведка закончилась; nil — разведка не идёт.
 	loading chan struct{}
 	// failed и failedAt — последняя неудача разведки (для паузы discoveryRetry).
@@ -97,6 +123,13 @@ type oidcProvider struct {
 	// secret и secretRenewAt — подписанный client_secret Apple и когда его перевыпустить.
 	secret        string
 	secretRenewAt time.Time
+}
+
+// discovered — описание провайдера и проверка его id_token. verifier создаётся один раз: у него общий кэш ключей.
+// VerifierContext заводил бы новый кэш на каждый вход и каждый раз скачивал ключи заново.
+type discovered struct {
+	provider *oidc.Provider
+	verifier *oidc.IDTokenVerifier
 }
 
 // Подписанный client_secret живёт час и перевыпускается за 10 минут до конца: Apple принимает до полугода, но
@@ -138,12 +171,12 @@ func (p *oidcProvider) clientSecret(now time.Time) (string, error) {
 
 // NewOIDC — проверка для настроенных провайдеров. Сеть при создании не трогается: адреса ключей
 // получаются при первом входе, чтобы недоступный провайдер не мешал серверу стартовать.
-func NewOIDC(client *http.Client, telegram, apple, google config.Provider) *OIDC {
+func NewOIDC(client *http.Client, providers Providers) *OIDC {
 	if client == nil {
 		client = &http.Client{Timeout: outboundTimeout}
 	}
-	o := &OIDC{client: client, providers: map[string]*oidcProvider{}, discoveryRetry: defaultDiscoveryRetry}
-	for name, cfg := range map[string]config.Provider{"telegram": telegram, "apple": apple, "google": google} {
+	o := &OIDC{client: client, providers: map[Provider]*oidcProvider{}, now: time.Now, discoveryRetry: defaultDiscoveryRetry}
+	for name, cfg := range map[Provider]config.Provider{ProviderTelegram: providers.Telegram, ProviderApple: providers.Apple, ProviderGoogle: providers.Google} {
 		if cfg.Enabled() {
 			o.providers[name] = &oidcProvider{name: name, cfg: cfg}
 		}
@@ -154,7 +187,7 @@ func NewOIDC(client *http.Client, telegram, apple, google config.Provider) *OIDC
 // discover — описание провайдера (/.well-known/openid-configuration). Сетевой запрос идёт без замка: одновременные
 // входы ждут одну и ту же попытку (каждый — не дольше своего контекста), а после неудачи до конца паузы
 // discoveryRetry сразу получают «недоступен». Удача запоминается навсегда.
-func (o *OIDC) discover(ctx context.Context, name string) (*oidcProvider, *oidc.Provider, error) {
+func (o *OIDC) discover(ctx context.Context, name Provider) (*oidcProvider, *discovered, error) {
 	p, ok := o.providers[name]
 	if !ok {
 		return nil, nil, fmt.Errorf("%w: %s is not configured", ErrProviderUnavailable, name)
@@ -162,11 +195,11 @@ func (o *OIDC) discover(ctx context.Context, name string) (*oidcProvider, *oidc.
 	for {
 		p.mu.Lock()
 		switch {
-		case p.provider != nil:
-			prov := p.provider
+		case p.ready != nil:
+			ready := p.ready
 			p.mu.Unlock()
-			return p, prov, nil
-		case p.failed != nil && time.Since(p.failedAt) < o.discoveryRetry:
+			return p, ready, nil
+		case p.failed != nil && o.now().Sub(p.failedAt) < o.discoveryRetry:
 			err := p.failed
 			p.mu.Unlock()
 			return nil, nil, err
@@ -195,25 +228,25 @@ func (o *OIDC) discover(ctx context.Context, name string) (*oidcProvider, *oidc.
 		close(loading)
 		if err != nil {
 			p.failed = fmt.Errorf("%w: discover %s: %w", ErrProviderUnavailable, name, err)
-			p.failedAt = time.Now()
+			p.failedAt = o.now()
 			err := p.failed
 			p.mu.Unlock()
 			return nil, nil, err
 		}
 		// Получателей у провайдера несколько (у Apple — bundle ID приложения и Services ID сайта), поэтому
 		// встроенная проверка одного client ID выключена и делается в verify по списку.
-		p.provider = prov
-		p.verifier = prov.Verifier(&oidc.Config{SkipClientIDCheck: true})
+		ready := &discovered{provider: prov, verifier: prov.Verifier(&oidc.Config{SkipClientIDCheck: true})}
+		p.ready = ready
 		p.failed = nil
 		p.mu.Unlock()
-		return p, prov, nil
+		return p, ready, nil
 	}
 }
 
 // VerifyIDToken проверяет id_token, полученный клиентом на устройстве (родная кнопка Apple,
 // Credential Manager Google). rawNonce — сырой nonce; в токене должен быть его NonceHash. Так id_token
 // без сырого nonce бесполезен, а одноразовость токена сервис проверяет по Identity.TokenHash.
-func (o *OIDC) VerifyIDToken(ctx context.Context, provider, rawIDToken, rawNonce string) (Identity, error) {
+func (o *OIDC) VerifyIDToken(ctx context.Context, provider Provider, rawIDToken, rawNonce string) (Identity, error) {
 	if len(rawNonce) < minNonceLen {
 		return Identity{}, fmt.Errorf("%w: nonce must be at least %d characters", ErrInvalidIDToken, minNonceLen)
 	}
@@ -222,28 +255,29 @@ func (o *OIDC) VerifyIDToken(ctx context.Context, provider, rawIDToken, rawNonce
 
 // ExchangeCode меняет код авторизации на id_token (PKCE) и проверяет его. Секрет клиента живёт только
 // на сервере. nonce — если клиент его посылал.
-func (o *OIDC) ExchangeCode(ctx context.Context, provider, code, codeVerifier, redirectURI, nonce string) (Identity, error) {
-	p, prov, err := o.discover(ctx, provider)
+func (o *OIDC) ExchangeCode(ctx context.Context, x CodeExchange) (Identity, error) {
+	provider := x.Provider
+	p, ready, err := o.discover(ctx, provider)
 	if err != nil {
 		return Identity{}, err
 	}
-	if !slices.Contains(p.cfg.RedirectURIs, redirectURI) {
-		return Identity{}, fmt.Errorf("%w: %q", ErrRedirectNotAllowed, redirectURI)
+	if !slices.Contains(p.cfg.RedirectURIs, x.RedirectURI) {
+		return Identity{}, fmt.Errorf("%w: %q", ErrRedirectNotAllowed, x.RedirectURI)
 	}
-	secret, err := p.clientSecret(time.Now())
+	secret, err := p.clientSecret(o.now())
 	if err != nil {
 		return Identity{}, err
 	}
 	conf := oauth2.Config{
 		ClientID:     p.cfg.ClientID,
 		ClientSecret: secret,
-		Endpoint:     prov.Endpoint(),
-		RedirectURL:  redirectURI,
+		Endpoint:     ready.provider.Endpoint(),
+		RedirectURL:  x.RedirectURI,
 		Scopes:       []string{oidc.ScopeOpenID},
 	}
 	ectx, cancel := context.WithTimeout(context.WithValue(ctx, oauth2.HTTPClient, o.client), outboundTimeout)
 	defer cancel()
-	tok, err := conf.Exchange(ectx, code, oauth2.VerifierOption(codeVerifier))
+	tok, err := conf.Exchange(ectx, x.Code, oauth2.VerifierOption(x.CodeVerifier))
 	if err != nil {
 		// Отказ входа — только invalid_grant: код протух, чужой или уже обменян (RFC 6749, 5.2). invalid_client,
 		// unauthorized_client, 429, 5xx, сеть и срок — сбой у нас или у провайдера: 503 и запись Error в журнал,
@@ -257,11 +291,11 @@ func (o *OIDC) ExchangeCode(ctx context.Context, provider, code, codeVerifier, r
 	if !ok || raw == "" {
 		return Identity{}, fmt.Errorf("%w: %s returned no id_token", ErrInvalidIDToken, provider)
 	}
-	return o.verify(ctx, provider, raw, nonce)
+	return o.verify(ctx, provider, raw, x.Nonce)
 }
 
-func (o *OIDC) verify(ctx context.Context, provider, rawIDToken, nonce string) (Identity, error) {
-	p, _, err := o.discover(ctx, provider)
+func (o *OIDC) verify(ctx context.Context, provider Provider, rawIDToken, nonce string) (Identity, error) {
+	p, ready, err := o.discover(ctx, provider)
 	if err != nil {
 		return Identity{}, err
 	}
@@ -270,7 +304,7 @@ func (o *OIDC) verify(ctx context.Context, provider, rawIDToken, nonce string) (
 	}
 	vctx, cancel := context.WithTimeout(ctx, outboundTimeout)
 	defer cancel()
-	tok, err := p.verifier.Verify(vctx, rawIDToken)
+	tok, err := ready.verifier.Verify(vctx, rawIDToken)
 	if err != nil {
 		return Identity{}, fmt.Errorf("%w: %s: %w", ErrInvalidIDToken, provider, err)
 	}
@@ -294,7 +328,7 @@ func (o *OIDC) verify(ctx context.Context, provider, rawIDToken, nonce string) (
 		return Identity{}, fmt.Errorf("%w: %s: claims: %w", ErrInvalidIDToken, provider, err)
 	}
 	subject := tok.Subject
-	if provider == "telegram" {
+	if provider == ProviderTelegram {
 		if claims.TelegramID == nil || *claims.TelegramID <= 0 {
 			return Identity{}, fmt.Errorf("%w: telegram token without id", ErrInvalidIDToken)
 		}

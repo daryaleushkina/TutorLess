@@ -24,7 +24,7 @@ import (
 // подписки встанет сюда, а не в каждый обработчик. Незнакомая роль — отказ: новая роль не получает доступ
 // молча.
 func canTrain(u db.User) bool {
-	return u.Role == string(api.RoleUser) || u.Role == string(api.RoleAdmin)
+	return u.Role == api.RoleUser || u.Role == api.RoleAdmin
 }
 
 func (s *Service) trainee(ctx context.Context) (principal, error) {
