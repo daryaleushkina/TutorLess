@@ -13,7 +13,7 @@ import (
 // Платное (задания, слова, звук, занятия, главная, эссе) отдаётся только с правами тренировок, и права проверяются до
 // похода в базу: у сервиса нет пула, любой запрос к ней уронил бы тест. Без входа — 401, незнакомая роль — 403
 // (canTrain). Клиент с новыми типами заданий (заголовок возможностей) прав не получает. Новый обработчик с
-// s.trainee — строка здесь.
+// s.trainee — строка здесь. Удаление своего эссе прав не требует (TestDeleteEssayWithoutTrainingRights).
 func TestTrainingRightsBeforeStorage(t *testing.T) {
 	t.Parallel()
 	s := &Service{now: time.Now}
@@ -83,9 +83,8 @@ func TestTrainingRightsBeforeStorage(t *testing.T) {
 			_, err := s.SaveEssay(ctx, &api.EssayBody{}, api.SaveEssayParams{})
 			return err
 		},
-		"ListEssays":  func(ctx context.Context) error { _, err := s.ListEssays(ctx); return err },
-		"GetEssay":    func(ctx context.Context) error { _, err := s.GetEssay(ctx, api.GetEssayParams{}); return err },
-		"DeleteEssay": func(ctx context.Context) error { return s.DeleteEssay(ctx, api.DeleteEssayParams{}) },
+		"ListEssays": func(ctx context.Context) error { _, err := s.ListEssays(ctx); return err },
+		"GetEssay":   func(ctx context.Context) error { _, err := s.GetEssay(ctx, api.GetEssayParams{}); return err },
 		"EvaluateEssay": func(ctx context.Context) error {
 			_, err := s.EvaluateEssay(ctx, &api.EssayEvaluate{}, api.EvaluateEssayParams{})
 			return err

@@ -322,12 +322,14 @@ func (s *Service) essayView(ctx context.Context, q *db.Queries, userID, id uuid.
 }
 
 // DeleteEssay — удалить эссе тренировки насовсем (#78, решение Даши 14.12.2026): эссе, его текст и всё, что модель о
-// нём написала. Оценки остаются без текстов и без ссылки на эссе: потраченная оценка не возвращается в лимит, её цена
-// остаётся в потолке трат. Под той же блокировкой человека, что резерв оценки: удаление не встанет между проверкой
+// нём написала. Оценки остаются без текстов (их стирает база, миграция 00022) и без ссылки на эссе: потраченная оценка
+// не возвращается в лимит, её цена остаётся в потолке трат. Под той же блокировкой человека, что резерв оценки: удаление не встанет между проверкой
 // «оценка не идёт» и записью новой оценки. Эссе пробника — часть попытки (409 essay_read_only); идёт оценка — 409
 // essay_evaluation_pending; чужого или уже удалённого нет — 404.
 func (s *Service) DeleteEssay(ctx context.Context, params api.DeleteEssayParams) error {
-	p, err := s.trainee(ctx)
+	// Без прав тренировок — тоже (решение Даши 14.12.2026): удалить свои личные данные можно и после того, как права
+	// кончились; смотреть и писать эссе — по-прежнему с правами (s.trainee).
+	p, err := principalFrom(ctx)
 	if err != nil {
 		return err
 	}
@@ -354,9 +356,6 @@ func (s *Service) DeleteEssay(ctx context.Context, params api.DeleteEssayParams)
 		}
 		if evaluating {
 			return apperr.New(apperr.EssayEvalPending, "this essay is being evaluated", nil)
-		}
-		if err := q.ScrubEssayEvaluations(tctx, e.ID); err != nil {
-			return fmt.Errorf("scrub essay evaluations: %w", err)
 		}
 		n, err := q.DeleteTrainingEssay(tctx, db.DeleteTrainingEssayParams{ID: e.ID, UserID: p.user.ID})
 		if err != nil {
