@@ -49,7 +49,6 @@ struct MainView: View {
     var refreshesOnAppear = true
     @State private var navigation: ShellNavigation
     @State private var trainingEntry: TrainingEntry?
-    @State private var essayEntry: EssayEntry?
     private let initialExamPicker: Bool
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
@@ -82,12 +81,12 @@ struct MainView: View {
                 shell.fullScreenCover(item: $trainingEntry, onDismiss: refreshHome) { entry in
                     TrainingFlow(entry: entry, trainings: app.trainings) { trainingEntry = nil }
                 }
-                .fullScreenCover(item: $essayEntry, onDismiss: refreshEssays) { entry in
-                    EssayFlowView(session: entry.session) { essayEntry = nil }
+                .fullScreenCover(item: $navigation.essay, onDismiss: refreshEssays) { entry in
+                    EssayFlowView(session: entry.session) { navigation.closeEssay(entry.id) }
                 }
             #else
                 ZStack {
-                    let covered = trainingEntry != nil || essayEntry != nil
+                    let covered = trainingEntry != nil || navigation.essay != nil
                     shell.accessibilityHidden(covered).allowsHitTesting(!covered)
                     if let trainingEntry {
                         TrainingFlow(entry: trainingEntry, trainings: app.trainings) {
@@ -95,11 +94,13 @@ struct MainView: View {
                             refreshHome()
                         }.background(Color(.bg))
                     }
-                    if let essayEntry {
-                        EssayFlowView(session: essayEntry.session) {
-                            self.essayEntry = nil
-                            refreshEssays()
-                        }.background(Color(.bg))
+                    if let entry = navigation.essay {
+                        EssayFlowView(session: entry.session) {
+                            if navigation.closeEssay(entry.id) { refreshEssays() }
+                        }
+                        .background(Color(.bg))
+                        // Своё состояние у экрана каждого эссе: окно подтверждения и загрузка не переходят к другому.
+                        .id(entry.id)
                     }
                 }
             #endif
@@ -194,7 +195,7 @@ struct MainView: View {
                 } else if tab == .exam, model.exam == .gre {
                     EssayHomeView(
                         model: model.essays, onTopics: { navigation.openEssayTopics() },
-                        onOpen: { essayEntry = EssayEntry(EssaySession(id: $0.id, essays: model.essays)) })
+                        onOpen: { navigation.openEssay(EssaySession(id: $0.id, essays: model.essays)) })
                 } else {
                     SectionPlaceholderView(tab: tab)
                 }
@@ -226,7 +227,7 @@ struct MainView: View {
                 case .profile: SettingsView(model: model)
                 case .essayTopics:
                     EssayTopicsView(essays: model.essays) { essay in
-                        essayEntry = EssayEntry(EssaySession(essay: essay, essays: model.essays))
+                        navigation.openEssay(EssaySession(essay: essay, essays: model.essays))
                         navigation.closeEssayTopics()
                     }
                 }

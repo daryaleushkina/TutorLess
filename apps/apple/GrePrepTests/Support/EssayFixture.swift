@@ -162,3 +162,9 @@ func temporaryEssayDrafts() -> EssayDrafts {
         directory: FileManager.default.temporaryDirectory.appending(
             path: "Application Support \(UUID().uuidString)/trainings/essays"))
 }
+
+/// Текст эссе на устройстве, прочитанный сразу, без очереди хранилища: ожидающая проверка не может ждать `await`.
+func essayDraftBody(_ drafts: EssayDrafts, _ id: String = EssayFixture.id) -> String? {
+    guard let data = try? Data(contentsOf: drafts.directory.appending(path: id + ".json")) else { return nil }
+    return (try? JSONDecoder().decode(EssayDrafts.Draft.self, from: data))?.body
+}

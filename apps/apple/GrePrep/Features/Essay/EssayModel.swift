@@ -39,6 +39,9 @@ final class EssayModel {
     private(set) var loading = false
     /// Список не обновился: без сети или ошибка. Уже показанный список остаётся.
     private(set) var problem: EssayProblem?
+    /// Эссе, удалённые за этот вход (#78). Отметка общая для всех экранов: окно Mac или iPad с тем же эссе узнаёт об
+    /// удалении в другом окне, закрывается и больше ничего не пишет ни на устройство, ни на сервер.
+    private(set) var deletedIDs: Set<String> = []
     @ObservationIgnored let api: API
     @ObservationIgnored let network: NetworkMonitor
     @ObservationIgnored let drafts: EssayDrafts
@@ -87,7 +90,8 @@ final class EssayModel {
         do {
             let list = try await api.essays()
             guard !retired else { return }
-            items = list.items
+            // Список, ушедший до удаления, ещё помнит удалённое эссе: строка не возвращается до следующего круга.
+            items = list.items.filter { !deletedIDs.contains($0.id) }
             quota = list.quota
             problem = nil
         } catch {
@@ -104,15 +108,19 @@ final class EssayModel {
     /// Эссе с сервера — по часам устройства в момент получения ответа (#79, `EssayText.onDevice`).
     func received(_ essay: Essay) -> Essay { EssayText.onDevice(essay, receivedAt: now()) }
 
-    /// Эссе удалено (#78): строка «Моих эссе» уходит сразу, не дожидаясь списка с сервера (его сверяет закрытие эссе,
-    /// `MainView.refreshEssays`), копия текста на устройстве — тоже. Сбой удаления копии — в отчёт без текста: она
-    /// стирается вместе с тренировками при выходе, а открыть её больше нечем.
+    /// Эссе удалено (#78): отметка для всех экранов этого эссе — до первой паузы, чтобы ни одно отложенное сохранение не
+    /// успело записать текст; строка «Моих эссе» уходит сразу, не дожидаясь списка с сервера (его сверяет закрытие
+    /// эссе, `MainView.refreshEssays`), копия текста на устройстве — тоже. Сбой удаления копии — в отчёт без текста:
+    /// она стирается вместе с тренировками при выходе, а открыть её больше нечем.
     func forget(_ id: String) async {
+        deletedIDs.insert(id)
         items?.removeAll { $0.id == id }
         do { try await drafts.remove(id) } catch {
             report("essay draft remove failed: \(TrainingStore.reason(error))")
         }
     }
+
+    func isDeleted(_ id: String) -> Bool { deletedIDs.contains(id) }
 
     func retire(keepingDrafts: Bool = false) {
         retired = true

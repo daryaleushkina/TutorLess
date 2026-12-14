@@ -34,12 +34,26 @@ final class EssaySession {
     /// Выбранный для правки абзац — индекс в тексте эссе (`essay.body`, абзацы — непустые строки).
     private(set) var paragraph = 0
     private(set) var checking = false
-    /// «Удалить эссе» (#78): запрос в пути — кнопка недоступна.
+    /// «Удалить эссе» (#78): запрос в пути — недоступны и она, и «Закрыть», «Готово», «Отправить на оценку»: поздний
+    /// ответ не застаёт на экране другое эссе, а удаляемое не уходит на оценку.
     private(set) var deleting = false
-    /// Эссе удалено: экран закрывается, набранное больше никуда не пишется — ни на устройство, ни на сервер.
-    private(set) var deleted = false
-    /// Удалить не получилось: причина — сразу под шапкой, удалить можно снова.
-    private(set) var deleteProblem: EssayDeleteProblem?
+    /// Эссе удалено — в этом окне или в другом окне с тем же эссе (Mac, iPad; `EssayModel.deletedIDs`): экраны
+    /// закрываются, набранное больше никуда не пишется — ни на устройство, ни на сервер.
+    var deleted: Bool { essays.isDeleted(id) }
+    /// Удалить не получилось: причина — сразу под шапкой, удалить можно снова. Отказ уходит, когда стал неправдой:
+    /// правка текста, отправка на оценку и её результат, правка абзаца; «нет сети» — с возвратом сети
+    /// (`networkReturned`) или первым ответом сервера на любой запрос, как отказ старта тренировки (`ShellModel`).
+    private(set) var deleteProblem: EssayDeleteProblem? {
+        get {
+            deleteRefusal == .offline && essays.api.connection.revision != deleteRefusalRevision ? nil : deleteRefusal
+        }
+        set {
+            deleteRefusal = newValue
+            deleteRefusalRevision = essays.api.connection.revision
+        }
+    }
+    private var deleteRefusal: EssayDeleteProblem?
+    private var deleteRefusalRevision = 0
     private var text = ""
     private var edits: [Int: String] = [:]
     @ObservationIgnored private var serverBody = ""
@@ -86,6 +100,7 @@ final class EssaySession {
             let value = API.prefix(newValue, EssayText.maximumLength)
             guard value != text, editable else { return }
             text = value
+            deleteProblem = nil
             editedAt = nextStamp()
             scheduleSaves()
         }
@@ -221,18 +236,26 @@ final class EssaySession {
         sentAt = max(sentAt, mark)
         do {
             try await essays.api.saveEssay(id, body: body, savedAt: mark)
-            guard !essays.retired else { return false }
+            // Удалено, пока сохранение было в пути: экрана уже нет, писать некуда.
+            guard !essays.retired, !deleted else { return false }
             serverBody = body
             saveProblem = nil
             return true
         } catch {
-            guard !essays.retired else { return false }
+            guard !essays.retired, !deleted else { return false }
             saveProblem = essays.handle(error, route: "essay-save")
             return false
         }
     }
 
     // MARK: - Удаление (#78)
+
+    /// Сеть вернулась: «нет сети — удалить можно, когда сеть вернётся» уже неправда, а набранное уходит на сервер
+    /// сейчас, а не через 2 с.
+    func networkReturned() async {
+        if deleteRefusal == .offline { deleteProblem = nil }
+        await flush()
+    }
 
     /// Кнопка «Удалить эссе» — у эссе тренировки, на письме и на оценке; во время отправки на оценку (`evaluating`) её
     /// нет: оценка уже ушла на сервер, и он ответил бы 409 (решение Даши 14.12.2026).
@@ -248,8 +271,9 @@ final class EssaySession {
     }
 
     /// Удалить эссе на сервере, затем его строку в «Моих эссе» и копию текста на устройстве. Эссе, которого на сервере
-    /// уже нет (404 — удалено с другого устройства), считается удалённым. true — удалено, экран закрывается. Отказ
-    /// оставляет эссе как было: отложенные сохранения идут своим чередом, а набранное не теряется.
+    /// уже нет (404 `not_found` — удалено с другого устройства), считается удалённым. true — удалено: экраны этого
+    /// эссе закрываются сами (`deleted`). Отказ оставляет эссе как было: отложенные сохранения идут своим чередом, а
+    /// набранное не теряется.
     func delete() async -> Bool {
         guard canDelete, !deleting else { return false }
         deleting = true
@@ -259,19 +283,20 @@ final class EssaySession {
             try await essays.api.deleteEssay(id)
         } catch {
             guard !essays.retired else { return false }
-            // Уже удалено (404) — то же, что удалено сейчас.
-            guard case .server(404, _, _) = error else {
+            // Уже удалено — 404 с кодом договора `not_found`. 404 без него — ответ не нашего сервера (страница прокси):
+            // эссе на месте, как на вебе (`removeEssay`) и в Android.
+            guard case .server(404, "not_found", _) = error else {
                 deleteProblem = deleteFailure(error)
                 return false
             }
         }
         guard !essays.retired else { return false }
-        // Сначала — отметка: сохранение, что ещё ждёт паузы, или уход с экрана (flush) не вернут текст на устройство.
-        deleted = true
         localTask?.cancel()
         localTask = nil
         serverTask?.cancel()
         serverTask = nil
+        // Отметку «удалено» forget ставит до первой паузы: сохранение, что ещё ждёт паузы, уход с экрана (flush) или
+        // второе окно с этим эссе не вернут текст ни на устройство, ни на сервер.
         await essays.forget(id)
         return true
     }
@@ -290,8 +315,9 @@ final class EssaySession {
 
     /// «Отправить на оценку»: меньше 50 слов — сразу ответ без запроса; иначе текст — на сервер, затем оценка.
     func submit() async {
-        guard editable, let essay else { return }
+        guard editable, !deleting, let essay else { return }
         problem = nil
+        deleteProblem = nil
         guard words >= EssayText.minimumWords else {
             problem = .tooShort
             return
@@ -322,6 +348,7 @@ final class EssaySession {
 
     private func scored(_ evaluation: EssayEvaluation, quota: EssayQuota?) {
         guard !essays.retired else { return }
+        deleteProblem = nil
         // Текст эссе — тот, что оценён: правка абзаца сверяется с сервером по нему, а не по тексту при старте.
         essay?.body = evaluation.body
         essay?.evaluation = evaluation
@@ -413,6 +440,8 @@ final class EssaySession {
     }
 
     private func settle(_ fresh: Essay, after before: Essay, origin: Phase, failure: EssayProblem?) {
+        // Оценка или проверка абзаца кончилась: «эссе сейчас оценивается» больше не правда.
+        deleteProblem = nil
         if let evaluation = fresh.evaluation, evaluation.id != before.evaluation?.id {
             essay = fresh
             scored(evaluation, quota: nil)
@@ -449,6 +478,7 @@ final class EssaySession {
     func startRewrite() {
         guard canRewrite else { return }
         problem = nil
+        deleteProblem = nil
         let first = evaluation?.tips.first?.paragraph ?? 0
         paragraph = paragraphs.indices.contains(first) ? first : 0
         phase = .rewriting

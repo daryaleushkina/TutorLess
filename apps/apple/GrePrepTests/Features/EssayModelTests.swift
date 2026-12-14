@@ -980,9 +980,11 @@ struct EssayModelTests {
     }
 
     @Test(
-        "проверка абзаца: 502 и 503 с кодом договора — окончательный отказ, текст правки остаётся",
+        "проверка абзаца: 502, 503 и «две оценки других эссе» — окончательный отказ, текст правки остаётся",
         arguments: [
             (503, "essay_scoring_unavailable", EssayProblem.unavailable), (502, "essay_scoring_failed", .scoringFailed),
+            // #80: проверку этого абзаца сервер не начинал — ждать нечего, «Читаем эссе…» не показывается.
+            (409, "essay_evaluations_busy", .busy),
         ])
     func rewriteFailures(status: Int, code: String, problem: EssayProblem) async {
         server.on("POST /api/essays/\(EssayFixture.id)/rewrites", .json(status, Fixture.error(code)))
@@ -1278,6 +1280,182 @@ struct EssayModelTests {
         failGate.open()
         #expect(!(await failed.value))
         #expect(failing.deleteProblem == nil)
+    }
+
+    @Test(
+        "удалить: 404 не с кодом not_found (страница прокси, чужой ответ) — не «уже удалено», эссе и текст на месте",
+        arguments: [StubServer.Reply.json(404, Fixture.error("http_404")), .status(404)])
+    func deleteForeign404(reply: StubServer.Reply) async throws {
+        let drafts = temporaryEssayDrafts()
+        let essays = essayModel(server, drafts: drafts)
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        await essays.load()
+        try await drafts.save(EssayFixture.id, .init(body: "Device text", savedAt: EssayFixture.started))
+        server.on(deletePath, reply)
+        let session = EssaySession(essay: EssayFixture.essay(body: "Server text"), essays: essays)
+        #expect(!(await session.delete()))
+        #expect(!session.deleted)
+        #expect(session.deleteProblem == .failed)
+        #expect(essays.items == EssayFixture.summaries)
+        #expect(try await drafts.load(EssayFixture.id)?.body == "Device text")
+    }
+
+    @Test("отказ удаления уходит, когда стал неправдой: правка текста, отправка на оценку, правка абзаца")
+    func deleteProblemClearsOnAction() async {
+        server.on(deletePath, .json(500, Fixture.error("internal")))
+        let session = EssaySession(
+            essay: EssayFixture.essay(body: "Server text"),
+            essays: essayModel(server, sleep: { _ in try await Task.sleep(for: .seconds(60)) }))
+        #expect(!(await session.delete()))
+        #expect(session.deleteProblem == .failed)
+        session.body = "Server text, edited"
+        #expect(session.deleteProblem == nil, "человек пишет дальше — отказ удаления уже не о том")
+        #expect(!(await session.delete()))
+        #expect(session.deleteProblem == .failed)
+        await session.submit()
+        #expect(session.problem == .tooShort)
+        #expect(session.deleteProblem == nil, "отправка на оценку — под шапкой больше не висит отказ удаления")
+
+        server.on(deletePath, .json(409, Fixture.error("essay_evaluation_pending")))
+        let review = EssaySession(
+            essay: EssayFixture.essay(evaluation: EssayFixture.evaluation()), essays: essayModel(server))
+        #expect(!(await review.delete()))
+        #expect(review.deleteProblem == .evaluating)
+        review.startRewrite()
+        #expect(review.deleteProblem == nil)
+        review.backToReview()
+        #expect(review.deleteProblem == nil, "назад к советам — прежний отказ не возвращается")
+    }
+
+    @Test("отказ удаления уходит и с оценкой, пришедшей ожиданием")
+    func deleteProblemClearsWhenScored() async {
+        server.on(deletePath, .failure(.notConnectedToInternet))
+        server.on(evaluatePath, .failure(.networkConnectionLost))
+        server.on(
+            essayPath, .json(200, ShellFixture.json(EssayFixture.essay(evaluation: EssayFixture.evaluation()))))
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        let session = EssaySession(essay: EssayFixture.essay(), essays: essayModel(server))
+        #expect(!(await session.delete()))
+        #expect(session.deleteProblem == .offline)
+        await session.submit()
+        #expect(session.phase == .review)
+        #expect(session.deleteProblem == nil)
+    }
+
+    @Test("«Нет сети — удалить можно, когда сеть вернётся» уходит с возвратом сети или первым прошедшим запросом")
+    func deleteOfflineClearsWhenOnline() async {
+        let essays = essayModel(server, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
+        server.on(deletePath, .failure(.notConnectedToInternet))
+        let session = EssaySession(essay: EssayFixture.essay(body: "Server text"), essays: essays)
+        #expect(!(await session.delete()))
+        #expect(session.deleteProblem == .offline)
+        await session.networkReturned()
+        #expect(session.deleteProblem == nil, "сеть вернулась — строка «нет сети» уже неправда")
+
+        // Сеть по монитору была, а сервер не отвечал (прокси 502 — тоже «нет сети»): строку снимает ответ сервера.
+        #expect(!(await session.delete()))
+        #expect(session.deleteProblem == .offline)
+        server.on("GET /api/essays", .json(200, EssayFixture.listJSON()))
+        await essays.load()
+        #expect(session.deleteProblem == nil)
+
+        // «Эссе сейчас оценивается» сеть не снимает: оценка от неё не кончится.
+        server.on(deletePath, .json(409, Fixture.error("essay_evaluation_pending")))
+        #expect(!(await session.delete()))
+        await session.networkReturned()
+        await essays.load()
+        #expect(session.deleteProblem == .evaluating)
+    }
+
+    @Test("пока эссе удаляется, на оценку оно не уходит")
+    func noSubmitWhileDeleting() async {
+        let gate = StubServer.Gate()
+        server.on(deletePath, .gated(gate, 204, ""))
+        server.on(evaluatePath, .json(200, evaluated()))
+        let session = EssaySession(essay: EssayFixture.essay(), essays: essayModel(server))
+        let deleting = Task { await session.delete() }
+        await eventually { session.deleting }
+        await session.submit()
+        #expect(session.phase == .writing)
+        #expect(server.requests(evaluatePath).isEmpty)
+        gate.open()
+        #expect(await deleting.value)
+    }
+
+    @Test("сохранение ушло на сервер до удаления: после 204 удаления ничего не пишется ни на сервер, ни на устройство")
+    func heldSaveDuringDelete() async throws {
+        let bodyPath = "PUT /api/essays/\(EssayFixture.id)/body"
+        let drafts = temporaryEssayDrafts()
+        let essays = essayModel(server, drafts: drafts, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
+        let gate = StubServer.Gate()
+        server.on(bodyPath, .gated(gate, 204, ""), .status(204))
+        server.on(deletePath, .status(204))
+        let session = EssaySession(essay: EssayFixture.essay(body: "Server text"), essays: essays)
+        session.body = "Typed"
+        let first = Task { await session.flush() }
+        await eventually { server.requests(bodyPath).count == 1 }
+        // Дописанное ждёт первое сохранение в очереди, а копия на устройстве уже записана.
+        session.body = "Typed more"
+        let second = Task { await session.flush() }
+        await eventually { essayDraftBody(drafts) == "Typed more" }
+        #expect(await session.delete())
+        #expect(!essayDraftExists(drafts))
+        gate.open()
+        _ = await first.value
+        #expect(!(await second.value), "очередь после удаления на сервер не идёт")
+        #expect(server.requests(bodyPath).count == 1)
+        #expect(!essayDraftExists(drafts))
+        #expect(session.saveProblem == nil)
+    }
+
+    @Test("два окна с одним эссе (Mac, iPad): удалено в одном — второе больше ничего не пишет")
+    func deleteInAnotherWindow() async throws {
+        let bodyPath = "PUT /api/essays/\(EssayFixture.id)/body"
+        let drafts = temporaryEssayDrafts()
+        let essays = essayModel(server, drafts: drafts, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
+        EssayFixture.stub(server, essay: EssayFixture.essay(body: "Server text"))
+        server.on(bodyPath, .status(204))
+        server.on(deletePath, .status(204))
+        let first = EssaySession(id: EssayFixture.id, essays: essays)
+        let second = EssaySession(id: EssayFixture.id, essays: essays)
+        await first.load()
+        await second.load()
+        // Во втором окне набрано, а пауза автосохранения ещё идёт.
+        second.body = "Typed in the second window"
+        #expect(await first.delete())
+        #expect(second.deleted, "второе окно знает об удалении и закрывается")
+        #expect(!second.canDelete)
+        second.body = "Typed after the delete"
+        #expect(second.body == "Typed in the second window")
+        #expect(!(await second.flush()))
+        #expect(server.requests(bodyPath).isEmpty)
+        #expect(!essayDraftExists(drafts))
+        #expect(server.requests(deletePath).count == 1)
+    }
+
+    @Test("эссе удалили в одном окне — экран того же эссе в другом окне закрывается, экран другого эссе — нет")
+    func otherWindowCloses() async throws {
+        let app = AppModel(
+            config: server.config(), tokens: MemoryTokenStore(), cache: temporaryCache(), network: NetworkMonitor(),
+            session: server.session)
+        let essays = essayModel(server, sleep: { _ in try await Task.sleep(for: .seconds(60)) })
+        server.on(deletePath, .status(204))
+        let first = EssaySession(essay: EssayFixture.essay(body: "Server text"), essays: essays)
+        let second = EssaySession(essay: EssayFixture.essay(body: "Server text"), essays: essays)
+        let otherID = "0b6c2a43-9d1e-4f7a-8b35-2c4e6d8f0a17"
+        var otherEssay = EssayFixture.essay(body: "Another essay")
+        otherEssay.id = otherID
+        let other = EssaySession(essay: otherEssay, essays: essays)
+        let sameWindow = EssayScreenProbe(session: second, app: app)
+        let otherWindow = EssayScreenProbe(session: other, app: app)
+        await sameWindow.render()
+        await otherWindow.render()
+        #expect(sameWindow.closes == 0)
+        #expect(await first.delete())
+        await sameWindow.render()
+        await otherWindow.render()
+        await eventually { sameWindow.closes == 1 }
+        #expect(otherWindow.closes == 0)
     }
 
     @Test("кнопка «Удалить эссе» — только у эссе тренировки на письме и оценке; пустой черновик — без окна")

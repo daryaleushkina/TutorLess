@@ -16,6 +16,8 @@ struct ShellNavigation {
     var sidebarSelection: SidebarDestination
     var paths: [AppTab: [ShellRoute]]
     private(set) var wide = false
+    /// Эссе поверх вкладок (письмо, оценка, правка абзаца); nil — закрыто.
+    var essay: EssayEntry?
 
     init(initialTab: AppTab = .training, profile: Bool = false) {
         selection = initialTab
@@ -58,6 +60,14 @@ struct ShellNavigation {
     /// Эссе начато: письмо — поверх вкладок, а под ним вкладка возвращается к «Моим эссе», где эссе появится.
     mutating func closeEssayTopics() {
         paths[.exam]?.removeAll { $0 == .essayTopics }
+    }
+    mutating func openEssay(_ session: EssaySession) { essay = EssayEntry(session) }
+    /// Закрыть эссе `id`, только если открыто именно оно: позднее закрытие прежнего эссе (ответ удаления, пришедший
+    /// после смены) не закрывает эссе, открытое после него. true — закрыто.
+    @discardableResult mutating func closeEssay(_ id: String) -> Bool {
+        guard essay?.id == id else { return false }
+        essay = nil
+        return true
     }
     mutating func openProfile(in tab: AppTab) {
         if wide {

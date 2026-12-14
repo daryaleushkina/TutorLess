@@ -58,30 +58,43 @@ struct EssayFlowView: View {
             if phase != .active { Task { await session.flush() } }
         }
         .onChange(of: app.network.isOnline) { _, online in
-            if online { Task { await session.flush() } }
+            if online { Task { await session.networkReturned() } }
         }
-        // Отказ удаления появляется под шапкой, когда окно уже закрыто: диктор объявляет его, а не молчит.
+        // Отказ удаления появляется под шапкой, пока окно подтверждения ещё закрывается: объявление высокого
+        // приоритета смена фокуса после окна не обрывает.
         .onChange(of: session.deleteProblem) { _, problem in
-            if let problem { AccessibilityNotification.Announcement(String(interface: problem.message)).post() }
+            if let problem { AccessibilityNotification.Announcement.alert(problem.message).post() }
+        }
+        // Эссе удалено — здесь или в другом окне с тем же эссе (Mac, iPad): экран закрывается, закрытие сверяет «Мои
+        // эссе». Закрывает только экран этого эссе: поздний ответ удаления не застанет на экране другое.
+        .onChange(of: session.deleted, initial: true) { _, deleted in
+            if deleted { onClose() }
         }
         .accessibilityIdentifier("essay.flow")
     }
 
     /// «Удалить эссе» (#78, решение Даши 14.12.2026): тихая иконка в шапке, потеря данных подтверждается окном;
     /// пустой черновик без оценки удаляется сразу.
-    private var deleteButton: some View {
-        Button {
-            if session.deletesWithoutAsking { delete() } else { confirmingDelete = true }
-        } label: {
-            Label("Удалить эссе", systemImage: "trash")
+    @ViewBuilder private var deleteButton: some View {
+        if session.deleting {
+            // Запрос в пути: на месте корзины — ход удаления, а не молча недоступные «Закрыть» и «Отправить».
+            ProgressView().controlSize(.small).accessibilityLabel(Text("Удаляем эссе…"))
+                .accessibilityIdentifier("essay.deleting")
+        } else {
+            Button {
+                if session.deletesWithoutAsking { delete() } else { confirmingDelete = true }
+            } label: {
+                Label("Удалить эссе", systemImage: "trash")
+            }
+            .accessibilityIdentifier("essay.delete")
         }
-        .disabled(session.deleting).accessibilityIdentifier("essay.delete")
     }
 
-    /// Удалено — назад, к «Моим эссе»: закрытие сверяет список с сервером. Набранное не сохраняется — его больше нет.
+    /// Удалено — экран закрывается сам (`session.deleted`), назад к «Моим эссе». Набранное не сохраняется — его больше
+    /// нет.
     private func delete() {
         let session = session
-        Task { if await session.delete() { onClose() } }
+        Task { await session.delete() }
     }
 
     private var title: Text {
@@ -100,8 +113,9 @@ struct EssayFlowView: View {
             Button(action: session.backToReview) { Label("Назад к советам", systemImage: "chevron.backward") }
                 .disabled(session.checking).accessibilityIdentifier("essay.back")
         case .loading, .unavailable, .writing, .evaluating, .review:
+            // Пока эссе удаляется, не закрыть: ответ удаления не должен застать на экране другое эссе.
             Button(action: close) { Label("Закрыть эссе", systemImage: "xmark") }
-                .accessibilityIdentifier("essay.close")
+                .disabled(session.deleting).accessibilityIdentifier("essay.close")
         }
     }
 
@@ -277,7 +291,9 @@ private struct EssayWritingView: View {
                 } label: {
                     Text("Отправить на оценку")
                 }
-                .buttonStyle(PrimaryCapsuleStyle()).disabled(limitReached).accessibilityIdentifier("essay.submit")
+                // Удаляемое эссе на оценку не уходит.
+                .buttonStyle(PrimaryCapsuleStyle()).disabled(limitReached || session.deleting)
+                .accessibilityIdentifier("essay.submit")
                 EssayQuotaNote(quota: session.essays.quota, kind: .afterEvaluation)
             }
         }

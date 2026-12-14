@@ -45,6 +45,8 @@ struct EssayReviewView: View {
                         "essay.done")
                 }
             }
+            // Пока эссе удаляется, «Готово» не закрывает его, как и «Закрыть» в шапке, а правка абзаца не начинается.
+            .disabled(session.deleting)
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("essay.review")
     }

@@ -4217,6 +4217,16 @@
         }
       }
     },
+    "Удаляем эссе…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleting the essay…"
+          }
+        }
+      }
+    },
     "Не получилось удалить. Попробуйте ещё раз.": {
       "localizations": {
         "en": {

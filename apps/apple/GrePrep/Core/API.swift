@@ -295,7 +295,7 @@ struct API: Sendable {
     }
 
     /// Удалить эссе тренировки насовсем — с текстом, оценкой и советами (#78); потраченные оценки остаются в лимите.
-    /// Уже удалённое (404) экран считает удалённым сам: так отвечает и удаление с другого устройства.
+    /// Уже удалённое (404 с кодом `not_found`) экран считает удалённым сам: так отвечает и удаление с другого устройства.
     func deleteEssay(_ id: String) async throws(APIFailure) {
         let output = try await call { try await client.deleteEssay(path: .init(essayId: id)) }
         switch output {
