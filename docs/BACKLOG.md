@@ -34,7 +34,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#15](https://github.com/daryaleushkina/TutorLess/issues/15) Приложение Apple: правила вёрстки в тестах и прогон на iOS 18 в CI
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
-- [#102](https://github.com/daryaleushkina/TutorLess/issues/102) Убрать рудименты: архив дизайна, холст «Шагов», мёртвый код и устаревшие документы
 
 ## Дизайн
 
@@ -76,6 +75,5 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#83](https://github.com/daryaleushkina/TutorLess/issues/83) Apple: приложение называется «GrePrepApp», а не «Tutorless»
 - [#92](https://github.com/daryaleushkina/TutorLess/issues/92) Эссе в светлой теме: томатный и горчичный текст ниже 4,5 : 1
 - [#95](https://github.com/daryaleushkina/TutorLess/issues/95) Mac: подсказка клавиш на экране задания обещает не то
-- [#103](https://github.com/daryaleushkina/TutorLess/issues/103) setup-bot.mjs ставит веб-хук на путь Worker из LifeCommit, которого нет в сервере
 - [#107](https://github.com/daryaleushkina/TutorLess/issues/107) Эссе: черновик, целиком дошедший до сервера, остаётся на устройстве после удаления с другого устройства
 - [#109](https://github.com/daryaleushkina/TutorLess/issues/109) Apple: ошибки старта на главной тренировки не объявляются диктору
