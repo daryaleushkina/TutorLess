@@ -479,3 +479,34 @@ func TestSystemdWaitsForShutdown(t *testing.T) {
 		t.Fatalf("TimeoutStopSec %v, want at least shutdownTimeout %v and 10 s for the exit", stop, shutdownTimeout)
 	}
 }
+
+// serve с уборкой: остановка — и сервер, и уборка заканчиваются, serve возвращается, а не ждёт горутину уборки на
+// закрытии пула. Порт занят — ошибка listen до запуска уборки.
+func TestServeStopsWithCleanup(t *testing.T) {
+	t.Parallel()
+	cfg, _ := testConfig(t, config.EnvTest)
+	cfg.HTTPAddr = "127.0.0.1:0"
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, slog.New(slog.DiscardHandler), cfg) }()
+	time.Sleep(200 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve after stop: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("serve did not return after stop")
+	}
+
+	busy, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	cfg.HTTPAddr = busy.Addr().String()
+	if err := serve(t.Context(), slog.New(slog.DiscardHandler), cfg); err == nil || !strings.Contains(err.Error(), "listen:") {
+		t.Fatalf("serve on a busy port: %v", err)
+	}
+}

@@ -514,18 +514,21 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		return fmt.Errorf("listen: %w", err)
 	}
 
+	// Уборка живёт, пока живёт serve: и при ошибке сервера она останавливается и дожидается своего запроса до
+	// pool.Close (defer выше идёт последним).
+	cleanupCtx, stopCleanup := context.WithCancel(ctx)
 	cleanupDone := make(chan struct{})
 	go func() {
 		defer close(cleanupDone)
-		maintenance.Run(ctx, log, db.New(pool))
+		maintenance.Run(cleanupCtx, log, db.New(pool))
+	}()
+	defer func() {
+		stopCleanup()
+		<-cleanupDone
 	}()
 
 	log.Info("listening", slog.String("addr", cfg.HTTPAddr), slog.String("env", string(cfg.Env)), slog.String("version", cfg.Version))
-	if err := serveUntilStopped(ctx, srv, ln, apiServer.Drain); err != nil {
-		return err
-	}
-	<-cleanupDone
-	return nil
+	return serveUntilStopped(ctx, srv, ln, apiServer.Drain)
 }
 
 // shutdownTimeout — сколько идущие запросы и фоновые оценки эссе дорабатывают после сигнала остановки: самый долгий
