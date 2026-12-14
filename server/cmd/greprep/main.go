@@ -1,21 +1,5 @@
-// Команда greprep — сервер GrePrepApp.
-//
-//	greprep serve             — API на HTTP_ADDR (за Caddy)
-//	greprep migrate up        — применить новые миграции (выкладка делает это до переключения сборки)
-//	greprep migrate status    — какие миграции применены
-//	greprep import-words      — импорт приватного CSV словаря (--exam, --file, --limit, --status)
-//	greprep import-word-cards — карточки слов из приватного JSONL (--exam, --file); статус не меняется
-//	greprep import-word-audio — озвучка карточек: папка MP3 с manifest.jsonl (--exam, --dir); после карточек
-//	greprep import-recalls    — набор заданий экзамена со слов сдававших, внутренняя справка (--exam, --file)
-//	greprep import-questions  — импорт пакета заданий JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
-//	greprep import-mock-form  — импорт формы пробника: задания и раскладка секций (--file, --status, --confirm-reviewed)
-//	greprep import-theory     — импорт статей теории по темам JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
-//	greprep import-essay-topics — импорт своих тем эссе JSON из приватного репозитория контента (--file, --status, --confirm-reviewed)
-//	greprep essay-reference-check — сверка оценщика эссе на эталонах тем же путём, что в бою (--file, --out, --runs, --tiers)
-//	greprep seed-dev          — набор заданий, слов, форма пробника и статьи-образцы теории для разработки (локально и на стенде; в бою запрещено)
-//	greprep retire-dev-seed   — снять задания и форму пробника набора для разработки с показа (слова набора остаются); вернуть — seed-dev
-//	greprep retire-questions  — снять с показа названные задания (старую версию исправленного)
-//	greprep rebuild-stats     — пересобрать сводки статистики ответов с нуля и сказать, сколько строк расходилось (в бою можно)
+// Команда greprep — сервер GrePrepApp: API (serve), миграции и разовые команды импорта и обслуживания контента.
+// Список команд с аргументами — таблица commands ниже; её же печатает greprep без аргументов.
 //
 // Настройки — переменные окружения (server/.env.example).
 package main
@@ -70,50 +54,95 @@ func main() {
 	}
 }
 
+// command — команда greprep: аргументы для справки, что делает, и запуск. args — аргументы после имени команды;
+// команда без аргументов (args == "") лишние не принимает — проверка общая, в run.
+type command struct {
+	name, args, about string
+	run               func(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error
+}
+
+// commands — все команды greprep по порядку справки. Справка собирается отсюда и не расходится с разбором.
+var commands = []command{
+	{"serve", "", "API на HTTP_ADDR (за Caddy)", func(ctx context.Context, log *slog.Logger, cfg config.Config, _ []string) error {
+		return serve(ctx, log, cfg)
+	}},
+	{"migrate up", "", "применить новые миграции (выкладка делает это до переключения сборки)", func(ctx context.Context, log *slog.Logger, cfg config.Config, _ []string) error {
+		return migrateUp(ctx, log, cfg)
+	}},
+	{"migrate status", "", "какие миграции применены", func(ctx context.Context, log *slog.Logger, cfg config.Config, _ []string) error {
+		return migrateStatus(ctx, log, cfg)
+	}},
+	{"import-words", "--exam gre --file <csv> --limit 1000 [--status draft|approved]", "импорт приватного CSV словаря", importWords},
+	{"import-word-cards", "--exam gre --file <jsonl>", "карточки слов из приватного JSONL; статус не меняется", importWordCards},
+	{"import-word-audio", "--exam gre --dir <dir>", "озвучка карточек: папка MP3 с manifest.jsonl; после карточек", importWordAudio},
+	{"import-recalls", "--exam gre --file <json>", "задания экзамена со слов сдававших, внутренняя справка", importRecalls},
+	{"import-questions", "--file <json|-> [--status draft|approved [--confirm-reviewed]]", "пакет заданий JSON из приватного репозитория контента", withStdin(importQuestions)},
+	{"import-mock-form", "--file <json|-> [--status draft|approved [--confirm-reviewed]]", "форма пробника: задания и раскладка секций", withStdin(importMockForm)},
+	{"import-theory", "--file <json|-> [--status draft|approved [--confirm-reviewed]]", "статьи теории по темам JSON из приватного репозитория контента", withStdin(importTheory)},
+	{"import-essay-topics", "--file <json|-> [--status draft|approved [--confirm-reviewed]]", "свои темы эссе JSON из приватного репозитория контента", withStdin(importEssayTopics)},
+	{"essay-reference-check", "--file <essays.jsonl|-> --out <answers.jsonl> [--runs 3] [--jobs 4] [--tiers 1]", "сверка оценщика эссе на эталонах тем же путём, что в бою", withStdin(essayReferenceCheck)},
+	{"seed-dev", "", "набор заданий, слов, форма пробника, теория и темы эссе для разработки (локально и на стенде; в бою запрещено)", func(ctx context.Context, log *slog.Logger, cfg config.Config, _ []string) error {
+		return seedDev(ctx, log, cfg)
+	}},
+	{"retire-dev-seed", "", "снять задания и форму пробника набора для разработки с показа (слова остаются); вернуть — seed-dev", func(ctx context.Context, log *slog.Logger, cfg config.Config, _ []string) error {
+		return retireDevSeed(ctx, log, cfg)
+	}},
+	{"retire-questions", "<uuid> [<uuid> ...]", "снять с показа названные задания (старую версию исправленного)", retireQuestions},
+	{"rebuild-stats", "", "пересобрать сводки статистики ответов с нуля и сказать, сколько строк расходилось (в бою можно)", func(ctx context.Context, log *slog.Logger, cfg config.Config, _ []string) error {
+		return rebuildStats(ctx, log, cfg)
+	}},
+}
+
+// withStdin — команда, которая читает файл и из stdin («--file -»).
+func withStdin(f func(context.Context, *slog.Logger, config.Config, []string, io.Reader) error) func(context.Context, *slog.Logger, config.Config, []string) error {
+	return func(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
+		return f(ctx, log, cfg, args, os.Stdin)
+	}
+}
+
+// usage — справка: все команды с аргументами и тем, что они делают.
+func usage() error {
+	var b strings.Builder
+	b.WriteString("usage: greprep <command>")
+	for _, c := range commands {
+		b.WriteString("\n  " + c.name)
+		if c.args != "" {
+			b.WriteString(" " + c.args)
+		}
+		b.WriteString(" — " + c.about)
+	}
+	return errors.New(b.String())
+}
+
+// findCommand — команда по аргументам (имя из одного или двух слов: «migrate up») и её аргументы.
+func findCommand(args []string) (command, []string, error) {
+	for _, c := range commands {
+		words := strings.Fields(c.name)
+		if len(args) < len(words) || strings.Join(args[:len(words)], " ") != c.name {
+			continue
+		}
+		rest := args[len(words):]
+		if c.args == "" && len(rest) > 0 {
+			return command{}, nil, fmt.Errorf("%s takes no arguments, got %q", c.name, rest)
+		}
+		return c, rest, nil
+	}
+	return command{}, nil, fmt.Errorf("unknown command %q\n%w", args, usage())
+}
+
 func run(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: greprep serve | migrate up | migrate status | seed-dev | retire-dev-seed | import-words --exam gre --file <csv> --limit 1000 [--status draft|approved] | import-word-cards --exam gre --file <jsonl> | import-word-audio --exam gre --dir <dir> | import-recalls --exam gre --file <json> | import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-theory --file <json|-> [--status draft|approved [--confirm-reviewed]] | import-essay-topics --file <json|-> [--status draft|approved [--confirm-reviewed]] | essay-reference-check --file <essays.jsonl|-> --out <answers.jsonl> [--runs 3] [--jobs 4] [--tiers 1] | retire-questions <uuid> [<uuid> ...] | rebuild-stats")
+		return usage()
+	}
+	c, rest, err := findCommand(args)
+	if err != nil {
+		return err
 	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	switch {
-	case args[0] == "import-words":
-		return importWords(ctx, log, cfg, args[1:])
-	case args[0] == "import-word-cards":
-		return importWordCards(ctx, log, cfg, args[1:])
-	case args[0] == "import-word-audio":
-		return importWordAudio(ctx, log, cfg, args[1:])
-	case args[0] == "import-recalls":
-		return importRecalls(ctx, log, cfg, args[1:])
-	case args[0] == "import-questions":
-		return importQuestions(ctx, log, cfg, args[1:], os.Stdin)
-	case args[0] == "import-mock-form":
-		return importMockForm(ctx, log, cfg, args[1:], os.Stdin)
-	case args[0] == "essay-reference-check":
-		return essayReferenceCheck(ctx, log, cfg, args[1:], os.Stdin)
-	case args[0] == "import-essay-topics":
-		return importEssayTopics(ctx, log, cfg, args[1:], os.Stdin)
-	case args[0] == "import-theory":
-		return importTheory(ctx, log, cfg, args[1:], os.Stdin)
-	case args[0] == "serve":
-		return serve(ctx, log, cfg)
-	case args[0] == "migrate" && len(args) == 2 && args[1] == "up":
-		return migrateUp(ctx, log, cfg)
-	case args[0] == "migrate" && len(args) == 2 && args[1] == "status":
-		return migrateStatus(ctx, log, cfg)
-	case args[0] == "seed-dev" && len(args) == 1:
-		return seedDev(ctx, log, cfg)
-	case args[0] == "retire-dev-seed" && len(args) == 1:
-		return retireDevSeed(ctx, log, cfg)
-	case args[0] == "retire-questions":
-		return retireQuestions(ctx, log, cfg, args[1:])
-	case args[0] == "rebuild-stats" && len(args) == 1:
-		return rebuildStats(ctx, log, cfg)
-	default:
-		return fmt.Errorf("unknown command %q", args)
-	}
+	return c.run(ctx, log, cfg, rest)
 }
 
 // importWords разрешён в бою: CSV приходит из приватного хранилища, без включения в бинарник.
