@@ -209,80 +209,106 @@ type Result struct {
 // своего срока (service.dbTimeout, 5 с). Замер 07.12.2026 на локальном Postgres: пакет из 500 заданий целиком,
 // с разбором файла, — 0,4 с, из 2000 — 1,3 с; пакеты у нас — 100–500 заданий.
 func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status) (Result, error) {
-	return ApplyWith(ctx, pool, s, status, content.UsageTraining, nil)
+	return applyInTx(ctx, pool, s, Options{Status: status})
 }
 
-// ApplyWith — Apply с местом заданий и шагом after в той же транзакции после заданий (раскладка формы
-// пробника): ошибка шага отменяет и задания. Задания пробника в тренировки не попадают (решение Даши 07.12.2026), и
-// импорт не переносит задание из одного места в другое: иначе знакомые по тренировкам вопросы оказались бы в
-// пробнике или наоборот.
-func ApplyWith(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status, usage content.Usage, after func(context.Context, *db.Queries) error) (Result, error) {
-	if err := status.CheckImport(); err != nil {
+// Overwrite записывает набор разработки: каждое задание получает ровно status, в том числе снятое, а темы, тексты и
+// рисунки — содержимое из файла. Так seed-dev возвращает задания, снятые retire-dev-seed. Для пакетов из репозитория
+// контента — только Apply.
+func Overwrite(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status) error {
+	_, err := applyInTx(ctx, pool, s, Options{Status: status, Overwrite: true})
+	return err
+}
+
+// Options — как ложится пакет.
+type Options struct {
+	// Status — draft или approved (правила — у Apply).
+	Status content.Status
+	// Usage — где живут задания; пусто — тренировки. Задания пробника в тренировки не попадают (решение Даши
+	// 07.12.2026), и импорт не переносит задание из одного места в другое: иначе знакомые по тренировкам вопросы
+	// оказались бы в пробнике или наоборот.
+	Usage content.Usage
+	// Overwrite — набор разработки (Overwrite): статус ставится как есть, правила «видимое людям не меняется» не
+	// действуют; тема по-прежнему не меняет раздел.
+	Overwrite bool
+}
+
+func applyInTx(ctx context.Context, pool *pgxpool.Pool, s Set, o Options) (Result, error) {
+	var res Result
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var err error
+		res, err = ApplyTx(ctx, db.New(tx), s, o)
+		return err
+	})
+	if err != nil {
+		return Result{}, fmt.Errorf("import question set: %w", err)
+	}
+	return res, nil
+}
+
+// ApplyTx — Apply внутри транзакции вызывающего: форма пробника дописывает раскладку в ту же транзакцию, и ошибка
+// раскладки отменяет и задания. Транзакцию открывает и закрывает вызывающий.
+func ApplyTx(ctx context.Context, q *db.Queries, s Set, o Options) (Result, error) {
+	if err := o.Status.CheckImport(); err != nil {
 		return Result{}, err
 	}
-	if !usage.Valid() {
+	if o.Usage == "" {
+		o.Usage = content.UsageTraining
+	}
+	if !o.Usage.Valid() {
 		return Result{}, errors.New("usage must be training or mock")
 	}
 	// Проверка и здесь, а не только в Parse: набор, собранный в коде, тоже не пройдёт в базу непроверенным.
 	if err := Validate(s); err != nil {
 		return Result{}, err
 	}
-	var res Result
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		im := &importer{q: db.New(tx), status: status, usage: usage, pack: map[uuid.UUID]bool{}}
-		// До проверок: иначе тренировка, начатая между проверкой и записью, получила бы изменённый ключ.
-		if err := im.q.LockQuestionContent(ctx, contentLockKey); err != nil {
-			return fmt.Errorf("lock question content: %w", err)
-		}
-		// И блокировка импорта теории: под ней импорт теории сверяет id мини-проверок с заданиями, а здесь — задания с
-		// мини-проверками; без неё одновременные статья с проверкой X и пакет с заданием X не увидели бы друг друга.
-		// Порядок всегда «содержимое заданий, затем теория»: импорт теории блокировку содержимого не берёт.
-		if err := im.q.LockTheoryImport(ctx); err != nil {
-			return fmt.Errorf("lock theory import: %w", err)
-		}
-		if err := theoryChecks(ctx, im.q, s); err != nil {
-			return err
-		}
-		for _, item := range s.Questions {
-			im.pack[item.ID] = true
-		}
-		for _, t := range s.Topics {
-			n, err := im.topic(ctx, t)
-			if err != nil {
-				return err
-			}
-			res.Topics += n
-		}
-		for _, p := range s.Passages {
-			n, err := im.passage(ctx, p)
-			if err != nil {
-				return err
-			}
-			res.Materials += n
-		}
-		for _, f := range s.Figures {
-			n, err := im.figure(ctx, f)
-			if err != nil {
-				return err
-			}
-			res.Materials += n
-		}
-		for _, item := range s.Questions {
-			n, err := im.question(ctx, item)
-			if err != nil {
-				return err
-			}
-			res.Changed += n
-		}
-		res.KeptTopics = im.kept
-		if after != nil {
-			return after(ctx, im.q)
-		}
-		return nil
-	})
-	if err != nil {
-		return Result{}, fmt.Errorf("import question set: %w", err)
+	im := &importer{q: q, opts: o, pack: map[uuid.UUID]bool{}}
+	// До проверок: иначе тренировка, начатая между проверкой и записью, получила бы изменённый ключ.
+	if err := q.LockQuestionContent(ctx, contentLockKey); err != nil {
+		return Result{}, fmt.Errorf("lock question content: %w", err)
 	}
+	// И блокировка импорта теории: под ней импорт теории сверяет id мини-проверок с заданиями, а здесь — задания с
+	// мини-проверками; без неё одновременные статья с проверкой X и пакет с заданием X не увидели бы друг друга.
+	// Порядок всегда «содержимое заданий, затем теория»: импорт теории блокировку содержимого не берёт.
+	if err := q.LockTheoryImport(ctx); err != nil {
+		return Result{}, fmt.Errorf("lock theory import: %w", err)
+	}
+	if err := theoryChecks(ctx, q, s); err != nil {
+		return Result{}, err
+	}
+	for _, item := range s.Questions {
+		im.pack[item.ID] = true
+	}
+	var res Result
+	for _, t := range s.Topics {
+		n, err := im.topic(ctx, t)
+		if err != nil {
+			return Result{}, err
+		}
+		res.Topics += n
+	}
+	for _, p := range s.Passages {
+		n, err := im.passage(ctx, p)
+		if err != nil {
+			return Result{}, err
+		}
+		res.Materials += n
+	}
+	for _, f := range s.Figures {
+		n, err := im.figure(ctx, f)
+		if err != nil {
+			return Result{}, err
+		}
+		res.Materials += n
+	}
+	for _, item := range s.Questions {
+		n, err := im.question(ctx, item)
+		if err != nil {
+			return Result{}, err
+		}
+		res.Changed += n
+	}
+	res.KeptTopics = im.kept
 	return res, nil
 }
 
@@ -304,14 +330,21 @@ func theoryChecks(ctx context.Context, q *db.Queries, s Set) error {
 	return nil
 }
 
-// importer — одна транзакция Apply: какой статус у импорта, какие задания есть в пакете и какие темы черновой
-// импорт оставил как были.
+// importer — одна транзакция ApplyTx: как ложится пакет, какие задания в нём есть и какие темы черновой импорт
+// оставил как были.
 type importer struct {
-	q      *db.Queries
-	status content.Status
-	usage  content.Usage
-	pack   map[uuid.UUID]bool
-	kept   []string
+	q    *db.Queries
+	opts Options
+	pack map[uuid.UUID]bool
+	kept []string
+}
+
+// who — чем назван файл в отказе: пакет контента или набор разработки.
+func (im *importer) who() string {
+	if im.opts.Overwrite {
+		return "the set"
+	}
+	return "the pack"
 }
 
 // againOnStage — что делать с правкой, которую нельзя загрузить черновиком.
@@ -325,13 +358,13 @@ func (im *importer) topic(ctx context.Context, t Topic) (int64, error) {
 	case err != nil:
 		return 0, fmt.Errorf("read topic %s: %w", t.ID, err)
 	case cur.ExamID != t.Exam || cur.Section != t.Section:
-		return 0, moved(cur, t, "the pack")
+		return 0, moved(cur, t, im.who())
 	case cur.TitleRu == t.Title.Ru && cur.TitleEn == t.Title.En && cur.Position == t.Position:
 		return 0, nil
 	// В одобренном импорте тема переименовывается, даже если у неё есть одобренные задания не из пакета: темы
 	// общие для всех пакетов, их названия Даша видит и проверяет на стенде вместе с пакетом, а запрет требовал
 	// бы класть в каждый пакет все задания темы.
-	case im.status == content.Draft:
+	case im.opts.Status == content.Draft && !im.opts.Overwrite:
 		shown, err := im.q.TopicHasShownQuestions(ctx, t.ID)
 		if err != nil {
 			return 0, fmt.Errorf("read questions of topic %s: %w", t.ID, err)
@@ -360,44 +393,47 @@ func moved(cur db.Topic, t Topic, who string) error {
 
 // passage записывает общий текст и возвращает 1, если добавил или изменил его.
 func (im *importer) passage(ctx context.Context, p training.Passage) (int64, error) {
-	body, err := json.Marshal(p)
-	if err != nil {
-		return 0, fmt.Errorf("encode passage %s: %w", p.ID, err)
-	}
-	updated, err := im.q.UpdatePassageIfChanged(ctx, db.UpdatePassageIfChangedParams{ID: p.ID, Body: body})
-	if err != nil {
-		return 0, fmt.Errorf("update passage %s: %w", p.ID, err)
-	}
-	if updated > 0 {
-		if err := im.edited(ctx, "passage", p.ID, db.MaterialQuestionsParams{PassageID: &p.ID}); err != nil {
-			return 0, err
-		}
-	}
-	inserted, err := im.q.InsertPassageIfMissing(ctx, db.InsertPassageIfMissingParams{ID: p.ID, Body: body})
-	if err != nil {
-		return 0, fmt.Errorf("insert passage %s: %w", p.ID, err)
-	}
-	return updated + inserted, nil
+	return im.material(ctx, "passage", p.ID, p, db.MaterialQuestionsParams{PassageID: &p.ID},
+		func(ctx context.Context, body []byte) (int64, error) {
+			return im.q.UpdatePassageIfChanged(ctx, db.UpdatePassageIfChangedParams{ID: p.ID, Body: body})
+		},
+		func(ctx context.Context, body []byte) (int64, error) {
+			return im.q.InsertPassageIfMissing(ctx, db.InsertPassageIfMissingParams{ID: p.ID, Body: body})
+		})
 }
 
 // figure записывает рисунок и возвращает 1, если добавил или изменил его.
 func (im *importer) figure(ctx context.Context, f training.Figure) (int64, error) {
-	body, err := json.Marshal(f)
+	return im.material(ctx, "figure", f.ID, f, db.MaterialQuestionsParams{FigureID: &f.ID},
+		func(ctx context.Context, body []byte) (int64, error) {
+			return im.q.UpdateFigureIfChanged(ctx, db.UpdateFigureIfChangedParams{ID: f.ID, Body: body})
+		},
+		func(ctx context.Context, body []byte) (int64, error) {
+			return im.q.InsertFigureIfMissing(ctx, db.InsertFigureIfMissingParams{ID: f.ID, Body: body})
+		})
+}
+
+// material — общая часть passage и figure: правку под заданиями решает edited, набору разработки (Overwrite) — без
+// этих правил.
+func (im *importer) material(ctx context.Context, kind, id string, v any, on db.MaterialQuestionsParams,
+	update, insert func(context.Context, []byte) (int64, error),
+) (int64, error) {
+	body, err := json.Marshal(v)
 	if err != nil {
-		return 0, fmt.Errorf("encode figure %s: %w", f.ID, err)
+		return 0, fmt.Errorf("encode %s %s: %w", kind, id, err)
 	}
-	updated, err := im.q.UpdateFigureIfChanged(ctx, db.UpdateFigureIfChangedParams{ID: f.ID, Body: body})
+	updated, err := update(ctx, body)
 	if err != nil {
-		return 0, fmt.Errorf("update figure %s: %w", f.ID, err)
+		return 0, fmt.Errorf("update %s %s: %w", kind, id, err)
 	}
-	if updated > 0 {
-		if err := im.edited(ctx, "figure", f.ID, db.MaterialQuestionsParams{FigureID: &f.ID}); err != nil {
+	if updated > 0 && !im.opts.Overwrite {
+		if err := im.edited(ctx, kind, id, on); err != nil {
 			return 0, err
 		}
 	}
-	inserted, err := im.q.InsertFigureIfMissing(ctx, db.InsertFigureIfMissingParams{ID: f.ID, Body: body})
+	inserted, err := insert(ctx, body)
 	if err != nil {
-		return 0, fmt.Errorf("insert figure %s: %w", f.ID, err)
+		return 0, fmt.Errorf("insert %s %s: %w", kind, id, err)
 	}
 	return updated + inserted, nil
 }
@@ -416,7 +452,7 @@ func (im *importer) edited(ctx context.Context, kind, id string, on db.MaterialQ
 		// Снятое и ни разу не выданное задание не видит никто, и импорт его не вернёт: статус retired остаётся.
 		// Так исправленный текст ложится вместе с новой версией задания, а старая, снятая до выдачи, не мешает.
 		case r.Status == content.Retired:
-		case im.status == content.Draft:
+		case im.opts.Status == content.Draft:
 			return fmt.Errorf("%s %s changed, but %s question %s uses it: %s", kind, id, r.Status, r.ID, againOnStage)
 		case !im.pack[r.ID]:
 			return fmt.Errorf("%s %s changed, but %s question %s on it is not in this pack: nobody reviewed it with the new %s", kind, id, r.Status, r.ID, kind)
@@ -425,105 +461,47 @@ func (im *importer) edited(ctx context.Context, kind, id string, on db.MaterialQ
 	return nil
 }
 
+// question записывает задание и возвращает 1, если добавило или изменило его.
 func (im *importer) question(ctx context.Context, item Question) (int64, error) {
-	row, err := questionRow(item, im.status)
+	c, err := contentOf(item)
 	if err != nil {
 		return 0, err
 	}
+	if im.opts.Overwrite {
+		err := im.q.UpsertQuestion(ctx, db.UpsertQuestionParams{
+			ID: c.ID, QuestionType: c.Type, TopicID: c.Topic, Difficulty: c.Difficulty, Status: im.opts.Status,
+			Body: c.Body, Answer: c.Answer, Explanation: c.Explanation, NumericAnswer: c.Numeric, PassageID: c.PassageID, FigureID: c.FigureID,
+		})
+		if err != nil {
+			return 0, fmt.Errorf("upsert question %s: %w", item.ID, err)
+		}
+		return 1, nil
+	}
 	state, err := im.q.QuestionImportState(ctx, db.QuestionImportStateParams{
-		ID: row.ID, QuestionType: row.QuestionType, TopicID: row.TopicID, Difficulty: string(row.Difficulty), Body: row.Body,
-		Answer: row.Answer, Explanation: row.Explanation, NumericAnswer: row.NumericAnswer, PassageID: row.PassageID, FigureID: row.FigureID,
+		ID: c.ID, QuestionType: c.Type, TopicID: c.Topic, Difficulty: string(c.Difficulty), Body: c.Body,
+		Answer: c.Answer, Explanation: c.Explanation, NumericAnswer: c.Numeric, PassageID: c.PassageID, FigureID: c.FigureID,
 	})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return 0, fmt.Errorf("read question %s: %w", item.ID, err)
-	case state.Usage != im.usage:
-		return 0, fmt.Errorf("question %s belongs to %s, not %s: an id moves neither from trainings to a mock form nor back", item.ID, state.Usage, im.usage)
+	case state.Usage != im.opts.Usage:
+		return 0, fmt.Errorf("question %s belongs to %s, not %s: an id moves neither from trainings to a mock form nor back", item.ID, state.Usage, im.opts.Usage)
 	case !state.Changed:
 	case state.Used:
 		return 0, fmt.Errorf("question %s is already shown to people (trainings or mock attempts): give the corrected version a new id and retire the old one", item.ID)
-	case state.Status != content.Draft && im.status == content.Draft:
+	case state.Status != content.Draft && im.opts.Status == content.Draft:
 		return 0, fmt.Errorf("question %s is %s and its content changed: %s", item.ID, state.Status, againOnStage)
 	}
 	n, err := im.q.ImportQuestion(ctx, db.ImportQuestionParams{
-		ID: row.ID, QuestionType: row.QuestionType, TopicID: row.TopicID, Difficulty: row.Difficulty, Status: row.Status,
-		Body: row.Body, Answer: row.Answer, Explanation: row.Explanation, NumericAnswer: row.NumericAnswer,
-		PassageID: row.PassageID, FigureID: row.FigureID, Usage: im.usage,
+		ID: c.ID, QuestionType: c.Type, TopicID: c.Topic, Difficulty: c.Difficulty, Status: im.opts.Status,
+		Body: c.Body, Answer: c.Answer, Explanation: c.Explanation, NumericAnswer: c.Numeric,
+		PassageID: c.PassageID, FigureID: c.FigureID, Usage: im.opts.Usage,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("import question %s: %w", item.ID, err)
 	}
 	return n, nil
-}
-
-// Overwrite записывает набор разработки: каждое задание получает ровно status, в том числе снятое, а темы,
-// тексты и рисунки — содержимое из файла. Так seed-dev возвращает задания, снятые retire-dev-seed. Для
-// пакетов из репозитория контента — только Apply.
-func Overwrite(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status) error {
-	if err := status.CheckImport(); err != nil {
-		return err
-	}
-	if err := Validate(s); err != nil {
-		return err
-	}
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		q := db.New(tx)
-		// Как у импорта: seed-dev тоже переписывает содержимое заданий.
-		if err := q.LockQuestionContent(ctx, contentLockKey); err != nil {
-			return fmt.Errorf("lock question content: %w", err)
-		}
-		for _, t := range s.Topics {
-			// Как у импорта: тема не меняет раздел. Иначе seed-dev на стенде молча перенёс бы тему пакета с тем же
-			// id в раздел набора разработки, и задания пакета выпали бы из конструктора.
-			cur, err := q.GetTopic(ctx, t.ID)
-			switch {
-			case errors.Is(err, pgx.ErrNoRows):
-			case err != nil:
-				return fmt.Errorf("read topic %s: %w", t.ID, err)
-			case cur.ExamID != t.Exam || cur.Section != t.Section:
-				return moved(cur, t, "the set")
-			}
-			err = q.UpsertTopic(ctx, db.UpsertTopicParams{
-				ID: t.ID, ExamID: t.Exam, Section: t.Section, TitleRu: t.Title.Ru, TitleEn: t.Title.En, Position: t.Position,
-			})
-			if err != nil {
-				return fmt.Errorf("upsert topic %s: %w", t.ID, err)
-			}
-		}
-		for _, p := range s.Passages {
-			body, err := json.Marshal(p)
-			if err != nil {
-				return fmt.Errorf("encode passage %s: %w", p.ID, err)
-			}
-			if err := q.UpsertPassage(ctx, db.UpsertPassageParams{ID: p.ID, Body: body}); err != nil {
-				return fmt.Errorf("upsert passage %s: %w", p.ID, err)
-			}
-		}
-		for _, f := range s.Figures {
-			body, err := json.Marshal(f)
-			if err != nil {
-				return fmt.Errorf("encode figure %s: %w", f.ID, err)
-			}
-			if err := q.UpsertFigure(ctx, db.UpsertFigureParams{ID: f.ID, Body: body}); err != nil {
-				return fmt.Errorf("upsert figure %s: %w", f.ID, err)
-			}
-		}
-		for _, item := range s.Questions {
-			row, err := questionRow(item, status)
-			if err != nil {
-				return err
-			}
-			if err := q.UpsertQuestion(ctx, row); err != nil {
-				return fmt.Errorf("upsert question %s: %w", item.ID, err)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("write question set: %w", err)
-	}
-	return nil
 }
 
 // Retire снимает задания набора с показа (статус retired) и возвращает, сколько заданий снято сейчас; заданий
@@ -620,20 +598,30 @@ func keys(s Set) []string {
 	return out
 }
 
-func questionRow(item Question, status content.Status) (db.UpsertQuestionParams, error) {
+// questionContent — задание пакета столбцами questions: общее у сверки, импорта и набора разработки.
+type questionContent struct {
+	ID                         uuid.UUID
+	Type, Topic                string
+	Difficulty                 training.Difficulty
+	Body, Explanation, Numeric []byte
+	Answer                     []string
+	PassageID, FigureID        *string
+}
+
+func contentOf(item Question) (questionContent, error) {
 	body, err := json.Marshal(item.Body)
 	if err != nil {
-		return db.UpsertQuestionParams{}, fmt.Errorf("encode body %s: %w", item.ID, err)
+		return questionContent{}, fmt.Errorf("encode body %s: %w", item.ID, err)
 	}
 	expl, err := json.Marshal(item.Explanation)
 	if err != nil {
-		return db.UpsertQuestionParams{}, fmt.Errorf("encode explanation %s: %w", item.ID, err)
+		return questionContent{}, fmt.Errorf("encode explanation %s: %w", item.ID, err)
 	}
 	var numeric []byte
 	if item.NumericAnswer != nil {
 		numeric, err = json.Marshal(item.NumericAnswer)
 		if err != nil {
-			return db.UpsertQuestionParams{}, fmt.Errorf("encode numeric key %s: %w", item.ID, err)
+			return questionContent{}, fmt.Errorf("encode numeric key %s: %w", item.ID, err)
 		}
 	}
 	var passageID, figureID *string
@@ -648,9 +636,8 @@ func questionRow(item Question, status content.Status) (db.UpsertQuestionParams,
 	if answer == nil {
 		answer = []string{}
 	}
-	return db.UpsertQuestionParams{
-		ID: item.ID, QuestionType: string(item.Type), TopicID: item.Topic, Difficulty: item.Difficulty,
-		Status: status, Body: body, Answer: answer, Explanation: expl,
-		NumericAnswer: numeric, PassageID: passageID, FigureID: figureID,
+	return questionContent{
+		ID: item.ID, Type: string(item.Type), Topic: item.Topic, Difficulty: item.Difficulty, Body: body, Explanation: expl,
+		Numeric: numeric, Answer: answer, PassageID: passageID, FigureID: figureID,
 	}, nil
 }

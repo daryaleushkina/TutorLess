@@ -273,11 +273,3 @@ UPDATE question_figures SET body = $2 WHERE id = $1 AND body IS DISTINCT FROM $2
 
 -- name: InsertFigureIfMissing :execrows
 INSERT INTO question_figures(id, body) VALUES($1, $2) ON CONFLICT(id) DO NOTHING;
-
--- name: UpsertPassage :exec
-INSERT INTO question_passages(id, body) VALUES($1, $2)
-ON CONFLICT(id) DO UPDATE SET body = excluded.body;
-
--- name: UpsertFigure :exec
-INSERT INTO question_figures(id, body) VALUES($1, $2)
-ON CONFLICT(id) DO UPDATE SET body = excluded.body;

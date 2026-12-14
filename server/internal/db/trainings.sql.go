@@ -976,36 +976,6 @@ func (q *Queries) UpdatePassageIfChanged(ctx context.Context, arg UpdatePassageI
 	return result.RowsAffected(), nil
 }
 
-const upsertFigure = `-- name: UpsertFigure :exec
-INSERT INTO question_figures(id, body) VALUES($1, $2)
-ON CONFLICT(id) DO UPDATE SET body = excluded.body
-`
-
-type UpsertFigureParams struct {
-	ID   string
-	Body []byte
-}
-
-func (q *Queries) UpsertFigure(ctx context.Context, arg UpsertFigureParams) error {
-	_, err := q.db.Exec(ctx, upsertFigure, arg.ID, arg.Body)
-	return err
-}
-
-const upsertPassage = `-- name: UpsertPassage :exec
-INSERT INTO question_passages(id, body) VALUES($1, $2)
-ON CONFLICT(id) DO UPDATE SET body = excluded.body
-`
-
-type UpsertPassageParams struct {
-	ID   string
-	Body []byte
-}
-
-func (q *Queries) UpsertPassage(ctx context.Context, arg UpsertPassageParams) error {
-	_, err := q.db.Exec(ctx, upsertPassage, arg.ID, arg.Body)
-	return err
-}
-
 const upsertQuestion = `-- name: UpsertQuestion :exec
 INSERT INTO questions (id, question_type, topic_id, difficulty, status, body, answer, explanation, numeric_answer, passage_id, figure_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)

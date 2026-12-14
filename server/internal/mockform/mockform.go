@@ -190,7 +190,13 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f Form, status content.Statu
 		return questionset.Result{}, err
 	}
 	l := f.Layout
-	return questionset.ApplyWith(ctx, pool, f.Set, status, content.UsageMock, func(ctx context.Context, q *db.Queries) error {
+	var res questionset.Result
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		q := db.New(tx)
+		var err error
+		if res, err = questionset.ApplyTx(ctx, q, f.Set, questionset.Options{Status: status, Usage: content.UsageMock}); err != nil {
+			return err
+		}
 		if status == content.Draft {
 			if err := keepsPublished(ctx, q, l); err != nil {
 				return err
@@ -221,6 +227,10 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f Form, status content.Statu
 		}
 		return nil
 	})
+	if err != nil {
+		return questionset.Result{}, fmt.Errorf("import mock form %s: %w", l.Form, err)
+	}
+	return res, nil
 }
 
 // SetStatus ставит форме статус как есть, в обход правила «только вверх из draft». Это для набора разработки:
