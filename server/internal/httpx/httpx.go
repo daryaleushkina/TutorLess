@@ -257,17 +257,14 @@ func RetryAfter(w http.ResponseWriter, wait time.Duration) {
 	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
 }
 
-// Limit применяет ограничение к путям с данными префиксами.
-func (l *Limiter) Limit(prefixes []string, next http.Handler) http.Handler {
+// Limit применяет ограничение к запросам, которые выбирает applies (у API — по имени операции договора, app.go).
+func (l *Limiter) Limit(applies func(*http.Request) bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for _, p := range prefixes {
-			if strings.HasPrefix(r.URL.Path, p) {
-				if ok, wait := l.allow(limitKey(ClientIP(r))); !ok {
-					RetryAfter(w, wait)
-					WriteError(w, r, apperr.TooManyRequests, "rate limit")
-					return
-				}
-				break
+		if applies(r) {
+			if ok, wait := l.allow(limitKey(ClientIP(r))); !ok {
+				RetryAfter(w, wait)
+				WriteError(w, r, apperr.TooManyRequests, "rate limit")
+				return
 			}
 		}
 		next.ServeHTTP(w, r)

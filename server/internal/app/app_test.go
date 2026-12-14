@@ -447,6 +447,9 @@ func TestClientErrors(t *testing.T) {
 func TestRateLimit(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)
+	// Сессии для выхода — до того, как квота входа кончится.
+	first, _ := e.devSignIn(t, "rate-limit-out", "")
+	second, _ := e.devSignIn(t, "rate-limit-others", "")
 	var limited resp
 	for i := range 15 {
 		limited = e.do(t, call{method: "POST", path: "/api/auth/dev", body: map[string]any{"name": "x" + strconv.Itoa(i), "transport": "bearer"}})
@@ -461,6 +464,13 @@ func TestRateLimit(t *testing.T) {
 	// Остальной API ограничение не задевает.
 	if r := e.do(t, call{method: "GET", path: "/api/health"}); r.status != http.StatusOK {
 		t.Fatalf("health after limit: %d", r.status)
+	}
+	// Выход — уже с сессией, под квотой аккаунта: квоту входа с адреса он не тратит и после неё проходит.
+	if r := e.do(t, call{method: "POST", path: "/api/auth/logout", bearer: first}); r.status == http.StatusTooManyRequests {
+		t.Fatalf("sign-out under the sign-in limit: %d", r.status)
+	}
+	if r := e.do(t, call{method: "POST", path: "/api/auth/logout-others", bearer: second}); r.status == http.StatusTooManyRequests {
+		t.Fatalf("sign-out of other sessions under the sign-in limit: %d", r.status)
 	}
 }
 

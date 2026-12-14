@@ -188,7 +188,7 @@ func TestLimiterOverflowKeepsSpentQuota(t *testing.T) {
 func TestLimitSharesQuotaWithinIPv6Prefix(t *testing.T) {
 	t.Parallel()
 	l := NewLimiter(1, 2)
-	h := l.Limit([]string{"/api/auth/"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	h := l.Limit(func(*http.Request) bool { return true }, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	from := func(addr string) int {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/dev", nil)
 		r.RemoteAddr = net.JoinHostPort(addr, "443")

@@ -67,12 +67,13 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 	}
 	// Вход и ошибки клиентов открыты без входа — их ограничиваем по частоте с одного адреса. Квоты раздельные:
 	// падающий экран, который шлёт отчёты, не запирает вход себе и соседям по адресу (NAT оператора, Wi-Fi вуза).
+	// Выход (signOut, signOutOtherSessions) — уже с сессией, под квотой аккаунта, квоту входа он не тратит.
 	signIn := httpx.NewLimiter(30, 10)
 	reports := httpx.NewLimiter(20, 20)
 	var h http.Handler = srv
 	h = httpx.CrossOrigin(h)
-	h = signIn.Limit([]string{"/api/auth/"}, h)
-	h = reports.Limit([]string{"/api/client-errors"}, h)
+	h = signIn.Limit(operations(srv, signInOperations), h)
+	h = reports.Limit(operations(srv, map[string]bool{api.ReportClientErrorOperation: true}), h)
 	h = httpx.MaxBody(maxBody, h)
 	// Внутри SecureHeaders: свой Cache-Control успешного ответа ложится поверх общего no-store.
 	h = browserCache(srv, h)
@@ -89,16 +90,33 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 // посреди оценки; выводится из бюджета сервиса, а не задаётся отдельно (ревью s2b п. 1).
 var EssayWriteTimeout = service.EssayRequestBudget() + 5*time.Second
 
-// essayOperations — операции, которые ждут модель. По имени операции договора, а не по строке пути: новый путь
-// оценки достаточно добавить сюда, и опечатка в пути его не потеряет.
-var essayOperations = map[string]bool{
-	api.EvaluateEssayOperation: true, api.RewriteEssayParagraphOperation: true, api.EvaluateMockEssayOperation: true,
+// Наборы операций для обёрток — по имени операции договора, а не по строке пути: переименованный путь или новый вход
+// обёртку не потеряет, а опечатку в имени поймает компилятор.
+var (
+	// essayOperations — ждут модель: им — долгий срок записи ответа.
+	essayOperations = map[string]bool{
+		api.EvaluateEssayOperation: true, api.RewriteEssayParagraphOperation: true, api.EvaluateMockEssayOperation: true,
+	}
+	// signInOperations — вход без сессии: под квотой входа с одного адреса.
+	signInOperations = map[string]bool{
+		api.SignInForDevelopmentOperation: true, api.SignInWithAuthorizationCodeOperation: true,
+		api.SignInWithIdTokenOperation: true, api.SignInWithTelegramMiniAppOperation: true,
+	}
+)
+
+// operations — запрос к одной из операций набора (роутер ogen, как у самого API).
+func operations(srv *api.Server, set map[string]bool) func(*http.Request) bool {
+	return func(r *http.Request) bool {
+		route, ok := srv.FindRoute(r.Method, r.URL.Path)
+		return ok && set[route.Name()]
+	}
 }
 
 // essayWrites продлевает срок записи ответа для операций оценки эссе.
 func essayWrites(srv *api.Server, next http.Handler) http.Handler {
+	isEssay := operations(srv, essayOperations)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if route, ok := srv.FindRoute(r.Method, r.URL.Path); ok && essayOperations[route.Name()] {
+		if isEssay(r) {
 			// Не у всех ResponseWriter есть срок (тестовый рекордер): тогда продлевать нечего.
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(EssayWriteTimeout))
 		}
