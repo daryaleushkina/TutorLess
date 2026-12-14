@@ -94,25 +94,35 @@ describe('черновики эссе на устройстве', () => {
     new EssayDrafts(() => shared).sent('u1', 'e1', first, 2);
     expect(new EssayDrafts(() => shared).get('u1', 'e1')).toMatchObject({ body: 'Different text from the second tab.', sent: false });
   });
-  it('тот же текст с той же отметкой не сбрасывает «дошло»', () => {
+  // #107 (решение Даши 14.12.2026): копии того, что уже на сервере, на устройстве нет — ни в хранилище, ни в его ключах.
+  it('сервер принял тот же текст — черновик стёрт, а не отмечен «дошло»', () => {
     const shared = memory();
     const drafts = new EssayDrafts(() => shared);
     const typed = draft('Same text.', 5);
     drafts.save('u1', 'e1', typed);
     drafts.sent('u1', 'e1', typed, 2);
-    expect(drafts.save('u1', 'e1', typed)).toBe(true);
-    expect(drafts.get('u1', 'e1')?.sent).toBe(true);
+    expect(drafts.get('u1', 'e1')).toBeUndefined();
+    expect(shared.length).toBe(0);
   });
-  it('«дошло» — только для того же времени правки: новее набранное остаётся неотправленным', () => {
+  it('стирается только тот же текст того же времени правки: новее набранное остаётся неотправленным', () => {
     const drafts = new EssayDrafts(memory);
     const storage = memory();
     const local = new EssayDrafts(() => storage);
     local.save('u1', 'e1', draft('Newer.', 2));
     local.sent('u1', 'e1', draft('Older.', 1), 2);
-    expect(local.get('u1', 'e1')?.sent).toBe(false);
+    expect(local.get('u1', 'e1')).toMatchObject({ body: 'Newer.', sent: false });
     local.sent('u1', 'e1', draft('Newer.', 2), 3);
-    expect(local.get('u1', 'e1')?.sent).toBe(true);
+    expect(local.get('u1', 'e1')).toBeUndefined();
     drafts.sent('u1', 'missing', draft('', 0), 1);
+  });
+  it('вход стирает копии, которые прежние выпуски оставляли «дошло»; неотправленное остаётся', async () => {
+    const storage = memory();
+    const drafts = new EssayDrafts(() => storage);
+    drafts.save('u1', 'e1', draft('Waiting.', 1));
+    drafts.save('u1', 'e2', draft('Already on the server.', 2, true));
+    await drafts.signedIn('u1');
+    expect(drafts.get('u1', 'e2')).toBeUndefined();
+    expect(drafts.get('u1', 'e1')).toMatchObject({ body: 'Waiting.', sent: false });
   });
   it('удаление; чужое и несуществующее не трогает', () => {
     const storage = memory();
@@ -324,12 +334,12 @@ describe('версия черновика (ревью s2b п. 4)', () => {
     tabB.sent('u1', 'e1', draft('Earlier text of tab B.', 1), 2);
     expect(tabB.get('u1', 'e1')).toMatchObject({ body: 'Text of tab B.', sent: false, base: 2 });
   });
-  it('ответ сохранения ставит версию: отправленному — «дошло» с ней, набранному после — она как основа', () => {
+  it('ответ сохранения: отправленный черновик стёрт, набранному после — новая версия как основа', () => {
     const storage = memory();
     const drafts = new EssayDrafts(() => storage);
     drafts.save('u1', 'e1', { ...draft('Sent.', 1), base: 3 });
     drafts.sent('u1', 'e1', draft('Sent.', 1), 4);
-    expect(drafts.get('u1', 'e1')).toMatchObject({ sent: true, base: 4 });
+    expect(drafts.get('u1', 'e1')).toBeUndefined();
     drafts.save('u1', 'e1', { ...draft('Typed while sending.', 2), base: 3 });
     drafts.sent('u1', 'e1', draft('Sent.', 1), 4);
     expect(drafts.get('u1', 'e1')).toMatchObject({ body: 'Typed while sending.', sent: false, base: 4 });

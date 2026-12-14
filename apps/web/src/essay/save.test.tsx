@@ -16,8 +16,8 @@ describe('saveDraft — одно сохранение по правилам ве
     const first = await saveDraft(owner, ESSAY_ID, text, 4);
     expect(first.saved?.revision).toBe(5);
     expect(server.sent.saves.at(-1)?.ifMatch).toBe('"4"');
-    expect(stored()).toMatchObject({ sent: true, base: 5 });
-    expect(stored().sending).toBeUndefined();
+    // Дошедший текст на устройстве не хранится (#107); версию дальше несёт тот, кто шлёт (экран).
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
     const later = { body: 'Start. More. Again.', savedAt: new Date(Date.now() + 1000).toISOString() };
     const second = await saveDraft(owner, ESSAY_ID, later, undefined);
     expect(second.saved).toEqual({});
@@ -50,7 +50,7 @@ describe('deliverDraft — черновик вне экрана эссе («Вы
   };
   const puts = (requests: Request[]) => requests.filter((request) => request.method === 'PUT');
 
-  test('черновик поверх нынешней версии сервера уходит с If-Match и отмечается «дошло»', async () => {
+  test('черновик поверх нынешней версии сервера уходит с If-Match и стирается с устройства', async () => {
     const server = essayServer(essay({ body: 'Start.', revision: 4 }));
     fakeServer(server.handlers);
     const draft = keepDraft('Start. Kept at sign-out.', 4);
@@ -58,7 +58,7 @@ describe('deliverDraft — черновик вне экрана эссе («Вы
     expect(server.sent.saves).toEqual([{ body: draft.body, savedAt: draft.savedAt, keepalive: true, ifMatch: '"4"' }]);
     expect(server.current()).toMatchObject({ body: draft.body, revision: 5 });
     expect(essayDrafts.unsent(owner)).toEqual([]);
-    expect(stored()).toMatchObject({ sent: true, base: 5 });
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
   });
 
   test('черновик до версий новее сервера уходит поверх нынешней версии сервера, а не без условия', async () => {

@@ -67,7 +67,8 @@ test('приложение того же человека открылось —
   await boot('/training', server.handlers);
   await expect.poll(() => server.current().body).toBe(draft.body);
   expect(server.sent.saves).toEqual([{ body: draft.body, savedAt: draft.savedAt, keepalive: false, ifMatch: '"4"' }]);
-  await expect.poll(() => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? '{}')).toMatchObject({ sent: true, base: 5 });
+  // Дошёл — копии на устройстве нет (#107).
+  await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
 });
 
 describe('X1 — карточка эссе и «Мои эссе»', () => {
@@ -216,7 +217,8 @@ describe('X9 — письмо', () => {
     await screen.getByRole('textbox', { name: 'Текст эссе' }).fill('Streets are built to be used, monuments to be seen.');
     await expect.element(screen.getByText('10 слов')).toBeVisible();
     await expect.poll(() => server.current().body).toBe('Streets are built to be used, monuments to be seen.');
-    expect(JSON.parse(localStorage.getItem(draftKey(ESSAY_ID))!)).toMatchObject({ owner: user().id, body: 'Streets are built to be used, monuments to be seen.', sent: true });
+    // Текст на сервере — копии на устройстве не остаётся (#107).
+    await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
   });
   test('таймер — по часам сервера (#79): часы устройства спешат на 10 минут, а на таймере всё равно «29:…»', async () => {
     const serverNow = Date.now() - 10 * 60_000;
@@ -268,11 +270,13 @@ describe('X9 — письмо', () => {
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Читаем эссе…' })).toBeVisible();
     await expect.element(screen.getByRole('button', { name: 'Отправить на оценку' })).not.toBeInTheDocument();
   });
-  test('черновик устройства новее сервера, хоть и отмечен отправленным, — в поле он', async () => {
+  // #107: копию «дошло» писали прежние выпуски — вход её стирает, в поле текст сервера.
+  test('черновик, отмеченный отправленным прежним выпуском, при входе стёрт — в поле текст сервера', async () => {
     const server = essayServer(essay({ body: 'Server text.' }));
     localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, body: 'Device text.', savedAt: new Date().toISOString(), sent: true }));
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, server.handlers);
-    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Device text.');
+    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue('Server text.');
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
   });
   test('часы устройства отстают от последнего сохранения (другое устройство спешит) — набор всё равно сохраняется (обзор)', async () => {
     const ahead = new Date(Date.now() + 60 * 60_000).toISOString();
@@ -848,7 +852,8 @@ describe('X9 — два устройства: условная запись и �
     await field(screen).fill('Start. One. Two.');
     await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Start. One. Two.');
     expect(server.sent.saves.map((save) => save.ifMatch)).toEqual(['"4"', '"5"']);
-    expect(stored()).toMatchObject({ body: 'Start. One. Two.', sent: true, base: 6 });
+    // Сервер принял — копии текста на устройстве нет (#107): версию следующего сохранения несёт экран.
+    await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
   });
 
   test('сервер откатили на выпуск без версий: сохранения уходят без If-Match, ответ 204 без тела экран не ломает', async () => {
@@ -866,8 +871,7 @@ describe('X9 — два устройства: условная запись и �
     await field(screen).fill('Start. One. Two.');
     await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Start. One. Two.');
     expect(server.sent.saves.map((save) => save.ifMatch)).toEqual([null, null]);
-    expect(stored()).toMatchObject({ body: 'Start. One. Two.', sent: true });
-    expect(stored().base).toBeUndefined();
+    await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
     await expect.element(screen.getByText('Эссе изменено на другом устройстве')).not.toBeInTheDocument();
   });
 
