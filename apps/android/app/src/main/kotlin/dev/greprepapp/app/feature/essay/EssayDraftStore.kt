@@ -61,6 +61,8 @@ class EssayDraftStore(
         if (loaded) return
         loaded = true
         owner = readOwner()
+        // Временный файл записи, прерванной гибелью процесса: черновик в нём не читается, а текст в нём личный.
+        folder.listFiles { file -> file.name.endsWith(TMP) }?.forEach(::erase)
         folder.listFiles { file -> file.name.endsWith(SUFFIX) }?.forEach { file ->
             // Пустой — затёртый erase, когда удалить не вышло: текста в нём нет, отчёт не нужен.
             if (file.length() == 0L) {
@@ -167,7 +169,7 @@ class EssayDraftStore(
     private fun forget(essayId: String) {
         drafts.remove(essayId)
         unwritten -= essayId
-        File(folder, fileName(essayId)).let { if (it.exists()) erase(it) }
+        for (name in listOf(fileName(essayId), fileName(essayId) + TMP)) File(folder, name).let { if (it.exists()) erase(it) }
     }
 
     /**
@@ -233,8 +235,14 @@ class EssayDraftStore(
         target: File,
         text: String,
     ) {
-        val tmp = File(folder, target.name + ".tmp")
-        tmp.writeText(text)
+        val tmp = File(folder, target.name + TMP)
+        try {
+            tmp.writeText(text)
+        } catch (failure: IOException) {
+            // Запись оборвалась (кончилось место): кусок текста во временном файле не остаётся (внешнее ревью #107).
+            erase(tmp)
+            throw failure
+        }
         if (!tmp.renameTo(target)) {
             erase(tmp)
             throw IOException("essay draft rename failed")
@@ -268,6 +276,7 @@ class EssayDraftStore(
         private const val FOLDER = "essays"
         private const val SECOND_MS = 1_000L
         private const val SUFFIX = ".json"
+        private const val TMP = ".tmp"
 
         /** Не .json: файлы черновиков читаются по этому окончанию. */
         private const val OWNER_FILE = "owner.state"

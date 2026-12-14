@@ -303,19 +303,49 @@ private class ChartGeometry(
 
     fun y(value: Double) = top + scale.ratio(value).toFloat() * plotHeight
 
-    /** Подписи точек линии: по категории — разведённые по вертикали, у каждого ряда свой порядок. */
-    val positions: List<List<Double>> =
-        if (figure.kind == DataFigure.Kind.LINE) {
-            figure.categories.indices.map { category ->
-                FigureGeometry.labelPositions(
-                    figure.series.map { (y(it.propertyValues[category]) - fontSize * VALUE_ABOVE_EM).toDouble() },
-                    (fontSize * LABEL_TOP_EM).toDouble(),
-                    (top + plotHeight - fontSize * TICK_GAP_EM).toDouble(),
-                    labelGap.toDouble(),
-                )
+    /*
+     * Всё, что зависит от данных, — один раз здесь: десятичная шкала и кратчайшая запись чисел идут через BigDecimal, а
+     * перерисовка (прокрутка рамки) их не повторяет — до 2000 значений по договору (внешнее ревью).
+     */
+    val tickTexts = scale.ticks.map { FigureGeometry.value(it.value) }
+    val valueTexts = figure.series.map { series -> series.propertyValues.map(FigureGeometry::value) }
+    val zero = y(0.0)
+
+    /** Точка значения: у линии — центр категории, у столбцов — свой столбец в группе категории. */
+    val points: List<List<Offset>> =
+        figure.series.mapIndexed { index, series ->
+            series.propertyValues.mapIndexed { category, value ->
+                val x =
+                    if (figure.kind ==
+                        DataFigure.Kind.LINE
+                    ) {
+                        x(category)
+                    } else {
+                        x(category) + (index - (figure.series.size - 1) / 2f) * valueWidth
+                    }
+                Offset(x, y(value))
             }
+        }
+
+    /** Базовая линия подписи значения: у линии — разведённые по вертикали в категории, у столбца — над ним или под ним. */
+    val labelYs: List<List<Float>> =
+        if (figure.kind == DataFigure.Kind.LINE) {
+            val placed =
+                figure.categories.indices.map { category ->
+                    FigureGeometry.labelPositions(
+                        points.map { (it[category].y - fontSize * VALUE_ABOVE_EM).toDouble() },
+                        (fontSize * LABEL_TOP_EM).toDouble(),
+                        (top + plotHeight - fontSize * TICK_GAP_EM).toDouble(),
+                        labelGap.toDouble(),
+                    )
+                }
+            figure.series.indices.map { index -> figure.categories.indices.map { category -> placed[category][index].toFloat() } }
         } else {
-            emptyList()
+            figure.series.mapIndexed { index, series ->
+                series.propertyValues.mapIndexed { category, value ->
+                    points[index][category].y + fontSize * (if (value < 0) VALUE_BELOW_EM else -VALUE_ABOVE_EM)
+                }
+            }
         }
 }
 
@@ -397,25 +427,19 @@ private fun DrawScope.drawChart(
 ) {
     val hairline = GpSize.hairline.toPx()
     val em = g.fontSize
-    for (tick in g.scale.ticks) {
+    g.scale.ticks.forEachIndexed { index, tick ->
         val lineY = g.top + tick.ratio.toFloat() * g.plotHeight
         drawLine(colors.line, Offset(g.left, lineY), Offset(g.width - g.right, lineY), strokeWidth = hairline)
-        drawLabel(
-            labels.tick(FigureGeometry.value(tick.value)),
-            g.left - em * TICK_GAP_EM,
-            lineY + em * TEXT_BASELINE_EM,
-            Anchor.End,
-        )
+        drawLabel(labels.tick(g.tickTexts[index]), g.left - em * TICK_GAP_EM, lineY + em * TEXT_BASELINE_EM, Anchor.End)
     }
-    val zero = g.y(0.0)
-    drawLine(colors.lineStrong, Offset(g.left, zero), Offset(g.width - g.right, zero), strokeWidth = hairline)
-    val count = figure.series.size
-    figure.series.forEachIndexed { index, series ->
+    drawLine(colors.lineStrong, Offset(g.left, g.zero), Offset(g.width - g.right, g.zero), strokeWidth = hairline)
+    figure.series.indices.forEach { index ->
         val color = seriesColor(colors, index)
+        val points = g.points[index]
         if (figure.kind == DataFigure.Kind.LINE) {
             val path = Path()
-            series.propertyValues.forEachIndexed { category, value ->
-                if (category == 0) path.moveTo(g.x(category), g.y(value)) else path.lineTo(g.x(category), g.y(value))
+            points.forEachIndexed { category, point ->
+                if (category == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
             }
             drawPath(
                 path,
@@ -423,35 +447,21 @@ private fun DrawScope.drawChart(
                 style = Stroke(width = (GpSize.hairline * 2).toPx(), join = StrokeJoin.Round, pathEffect = seriesDash(index, density)),
             )
         }
-        series.propertyValues.forEachIndexed { category, value ->
-            val pointX =
-                if (figure.kind ==
-                    DataFigure.Kind.LINE
-                ) {
-                    g.x(category)
-                } else {
-                    g.x(category) + (index - (count - 1) / 2f) * g.valueWidth
-                }
-            val pointY = g.y(value)
-            val labelY =
-                if (figure.kind == DataFigure.Kind.LINE) {
-                    g.positions[category][index].toFloat()
-                } else {
-                    pointY + em * (if (value < 0) VALUE_BELOW_EM else -VALUE_ABOVE_EM)
-                }
+        points.forEachIndexed { category, point ->
+            val labelY = g.labelYs[index][category]
             if (figure.kind == DataFigure.Kind.BAR) {
                 val radius = (GpRadius.s / 3).toPx()
                 drawRoundRect(
                     color,
-                    topLeft = Offset(pointX - g.valueWidth / 3, min(zero, pointY)),
-                    size = Size(g.valueWidth * 2 / 3, abs(zero - pointY)),
+                    topLeft = Offset(point.x - g.valueWidth / 3, min(g.zero, point.y)),
+                    size = Size(g.valueWidth * 2 / 3, abs(g.zero - point.y)),
                     cornerRadius = CornerRadius(radius, radius),
                 )
             } else {
-                drawLine(colors.lineStrong, Offset(pointX, pointY), Offset(pointX, labelY + em * TEXT_BASELINE_EM), strokeWidth = hairline)
+                drawLine(colors.lineStrong, point, Offset(point.x, labelY + em * TEXT_BASELINE_EM), strokeWidth = hairline)
             }
-            drawMarker(index, Offset(pointX, pointY), color, colors.surface)
-            drawLabel(labels.value(FigureGeometry.value(value)), pointX, labelY, Anchor.Middle)
+            drawMarker(index, point, color, colors.surface)
+            drawLabel(labels.value(g.valueTexts[index][category]), point.x, labelY, Anchor.Middle)
         }
     }
     g.labels.forEachIndexed { category, lines ->
@@ -525,10 +535,11 @@ private fun FigureTable(
         modifier = Modifier.semantics { collectionInfo = CollectionInfo(rows, columns) }.testTag("figure.table"),
         content = {
             TableCell(0, 0, rows, header = true) {
-                Text(
-                    xLabel.ifEmpty { stringResource(R.string.figure_category) },
-                    style = if (xLabel.isEmpty()) header.copy(localeList = appLocale) else header,
-                )
+                if (xLabel.isEmpty()) {
+                    Text(stringResource(R.string.figure_category), style = header.copy(localeList = appLocale))
+                } else {
+                    Text(english(xLabel), style = header)
+                }
             }
             figure.series.forEachIndexed { column, series ->
                 TableCell(

@@ -276,12 +276,15 @@ private fun ReviewList(
             else -> training.session.items
         }
     val english = LocalConfiguration.current.locales[0].language == "en"
+    // Рисунок задания — отдельным элементом над своей строкой (second = true): прокрутка к выбранной строке подводит её
+    // саму, а не высокий рисунок над ней, иначе строка уходила бы за нижний край (внешнее ревью).
+    val entries = shown.flatMap { item -> listOfNotNull(item.takeIf { it.question.figure != null }?.let { it to true }, item to false) }
     val scroll = rememberLazyListState()
     LaunchedEffect(selected, filter, wide) {
         // На телефоне rememberLazyListState восстанавливает позицию после возврата из вопроса.
         if (wide) {
-            val index = shown.indexOfFirst { it.position == selected }
-            if (index >= 0) revealReviewRow(scroll, index + 1, shown.size + 1)
+            val index = entries.indexOfFirst { (item, figure) -> !figure && item.position == selected }
+            if (index >= 0) revealReviewRow(scroll, index + 1, entries.size + 1)
         }
     }
     Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
@@ -345,10 +348,11 @@ private fun ReviewList(
                     )
                 }
             }
-            items(shown, key = { it.position }) { item ->
+            items(entries, key = { (item, figure) -> if (figure) "figure.${item.position}" else item.position }) { (item, figure) ->
                 // Рисунок задания — над его строкой, как у веба: по списку видно, к какому графику вопрос.
-                Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
-                    item.question.figure?.let { DataFigureCard(it, Modifier.padding(top = GpSpace.s8)) }
+                if (figure) {
+                    DataFigureCard(checkNotNull(item.question.figure), Modifier.padding(top = GpSpace.s8, bottom = GpSpace.s4))
+                } else {
                     ReviewRow(
                         selected = wide && item.position == selected,
                         number = item.position + 1,

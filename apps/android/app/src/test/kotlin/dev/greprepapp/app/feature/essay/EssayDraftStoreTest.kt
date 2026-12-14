@@ -124,6 +124,24 @@ class EssayDraftStoreTest {
             assertTrue(graph.publicApi.reports.isEmpty())
         }
 
+    // Временный файл записи с куском текста (запись оборвалась, процесс погиб) не переживает ни чтение, ни принятие
+    // текста сервером (внешнее ревью #107).
+    @Test fun interruptedWritesLeaveNoTextBehind() =
+        runTest(main.dispatcher) {
+            val graph = TestGraph(this, main.dispatcher, folder.root)
+            val dir = File(folder.root, "essays").apply { mkdirs() }
+            val orphan = File(dir, fileName("e1") + ".tmp").apply { writeText("Half of a priv") }
+            val store = EssayDraftStore(folder.root, graph.reporter)
+            assertNull(store.get("e1"))
+            assertFalse(orphan.exists())
+            store.remember("e1", "Private.", 1_000)
+            store.persist("e1")
+            orphan.writeText("Private.")
+            store.markSent("e1", 1_000, "Private.")
+            assertFalse(orphan.exists())
+            assertTrue(dir.listFiles().orEmpty().none { it.name.startsWith(fileName("e1").removeSuffix(".json")) })
+        }
+
     private fun draftFiles(): List<File> = File(folder.root, "essays").listFiles { file -> file.name.endsWith(".json") }.orEmpty().toList()
 
     private fun fileName(essayId: String): String =
