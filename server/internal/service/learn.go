@@ -154,11 +154,8 @@ func (s *Service) StartWordSession(ctx context.Context, req *api.WordSessionRequ
 		return nil, err
 	}
 	exam := string(req.Exam)
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
 	var session *api.WordSession
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		// Повтор с тем же ключом — уже начатое занятие, как его отдаёт чтение: новое заново отметило бы новые слова
 		// начатыми и оставило бы сироту.
 		if id, replay, err := idem.claim(tctx, q, p.user.ID); err != nil {
@@ -291,10 +288,7 @@ func (s *Service) SubmitWordAnswers(ctx context.Context, req *api.WordAnswerBatc
 	if len(req.Answers) == 0 && len(req.Known) == 0 {
 		return apperr.Invalid("empty answer batch", nil)
 	}
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		// Замок сводок — раньше строки занятия, как у ответов тренировки (ShareAnswerRollups).
 		if err := q.ShareAnswerRollups(tctx); err != nil {
 			return fmt.Errorf("share answer rollups: %w", err)
@@ -383,11 +377,8 @@ func (s *Service) FinishWordSession(ctx context.Context, req *api.WordSessionFin
 	if err != nil {
 		return nil, err
 	}
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
 	var summary *api.WordSessionSummary
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		ws, err := q.LockWordSession(tctx, db.LockWordSessionParams{ID: params.SessionId, UserID: p.user.ID})
 		if err != nil {
 			return wordSessionLookupError(err)

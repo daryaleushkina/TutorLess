@@ -148,20 +148,6 @@ func (s *Service) clientZone(name string) (*time.Location, error) {
 	return zone, nil
 }
 
-// readSnapshot — чтение статистики одним снимком базы: все части экрана сходятся между собой, даже если
-// одновременно пришла очередь ответов.
-func (s *Service) readSnapshot(ctx context.Context, read func(ctx context.Context, q *db.Queries) error) error {
-	qctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
-	err := pgx.BeginTxFunc(qctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		return read(qctx, s.q.WithTx(tx))
-	})
-	if err != nil {
-		return fmt.Errorf("read snapshot: %w", err)
-	}
-	return nil
-}
-
 // activityParams — дни и время занятий в окне [start, end) по правилам WeekStats: неделя главной и месяц
 // календаря.
 func activityParams(userID uuid.UUID, exam api.Exam, start, end time.Time, dayStarts []time.Time) db.GetActivityParams {

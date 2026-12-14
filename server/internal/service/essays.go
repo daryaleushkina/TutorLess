@@ -147,11 +147,8 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params ap
 	if err != nil {
 		return nil, err
 	}
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
 	var out *api.Essay
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		// Повтор с тем же ключом — уже начатое эссе, как его отдаёт чтение, даже если тему с тех пор сняли: второе
 		// эссе осталось бы в «Моих эссе» пустым.
 		if id, replay, err := idem.claim(tctx, q, p.user.ID); err != nil {
@@ -333,10 +330,7 @@ func (s *Service) DeleteEssay(ctx context.Context, params api.DeleteEssayParams)
 	if err != nil {
 		return err
 	}
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		if err := q.LockUserScope(tctx, db.LockUserScopeParams{Scope: "essays", UserID: p.user.ID}); err != nil {
 			return fmt.Errorf("lock user essays: %w", err)
 		}
@@ -785,10 +779,7 @@ type essayRewritten struct {
 // текст не разошлись.
 func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, paragraph int, before, after string, answer essay.RewriteAnswer, usage essay.Usage) (essayRewritten, error) {
 	var out essayRewritten
-	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
-	defer cancel()
-	err := pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err := s.inTx(context.WithoutCancel(ctx), func(tctx context.Context, q *db.Queries) error {
 		cur, err := q.LockEssay(tctx, db.LockEssayParams{ID: e.ID, UserID: e.UserID})
 		if err != nil {
 			return fmt.Errorf("lock essay: %w", err)

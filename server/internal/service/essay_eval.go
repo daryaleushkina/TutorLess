@@ -180,10 +180,7 @@ type essayReservation struct {
 // после потерянного ответа не платит дважды. Место модели берётся после — под уже записанную оценку (ревью s2b п. 18).
 func (s *Service) reserveEssay(ctx context.Context, r essayReservation) (run essayRun, existing *db.EssayEvaluation, err error) {
 	l := s.essays.limits
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		if err := q.LockUserScope(tctx, db.LockUserScopeParams{Scope: "essays", UserID: r.user.ID}); err != nil {
 			return fmt.Errorf("lock user essays: %w", err)
 		}

@@ -186,11 +186,8 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 	if err != nil {
 		return nil, apperr.Invalid("unknown scope", err)
 	}
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
 	var out *api.MockAttempt
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		form, err := q.GetApprovedMockForm(tctx, req.FormId)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.New(apperr.NotFound, "mock form not found", nil)
@@ -532,11 +529,8 @@ func (s *Service) withMockAttempt(ctx context.Context, id uuid.UUID, capsHeader 
 		}
 		caps = &c
 	}
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
 	var out *api.MockAttempt
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		a, err := lockMockAttempt(tctx, q, id, p.user.ID)
 		if err != nil {
 			return err

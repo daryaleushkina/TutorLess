@@ -162,8 +162,7 @@ func (s *Service) openSession(ctx context.Context, user db.User, r signInRequest
 	token, hash := auth.NewSessionToken()
 	idle := now.Add(s.sessionIdle(r.clientKind))
 	absolute := now.Add(s.cfg.SessionAbsolute)
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err := s.inTx(ctx, func(ctx context.Context, q *db.Queries) error {
 		if r.oneTimeIDToken {
 			if err := useIDToken(ctx, q, r.identity); err != nil {
 				return err
@@ -221,8 +220,7 @@ func (s *Service) findOrCreateUser(ctx context.Context, r signInRequest) (db.Use
 
 func (s *Service) createUser(ctx context.Context, r signInRequest) (db.User, error) {
 	var user db.User
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err := s.inTx(ctx, func(ctx context.Context, q *db.Queries) error {
 		name := r.identity.Name
 		if name == "" {
 			name = providerTitle(r.identity.Provider)

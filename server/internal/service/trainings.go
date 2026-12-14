@@ -82,11 +82,8 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 		topicIDs = append(topicIDs, string(id))
 	}
 
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
 	var session *api.TrainingSession
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		// Подбор, строки тренировки и условия заданий — под разделяемой блокировкой содержимого: импорт пакета
 		// не поменяет ключ задания между подбором и выдачей, а начатый импорт тренировка дождётся.
 		if err := questionset.ShareContentLock(tctx, q); err != nil {
@@ -209,10 +206,7 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 	if err != nil {
 		return err
 	}
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		// Замок сводок — раньше строки тренировки: триггер ответа берёт его, держа строку, а пересборка сводок,
 		// держа его, правит границы тренировки (ShareAnswerRollups).
 		if err := q.ShareAnswerRollups(tctx); err != nil {
@@ -321,11 +315,8 @@ func (s *Service) FinishTraining(ctx context.Context, req *api.TrainingFinish, p
 	if err != nil {
 		return nil, err
 	}
-	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
 	var summary *api.TrainingSummary
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		tr, err := q.LockTraining(tctx, db.LockTrainingParams{ID: params.TrainingId, UserID: p.user.ID})
 		if err != nil {
 			return trainingLookupError(err)
