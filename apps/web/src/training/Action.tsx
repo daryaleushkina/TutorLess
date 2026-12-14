@@ -2,12 +2,13 @@ import type { ReactNode } from 'react';
 import styles from './Training.module.css';
 import { telegramRuntime } from '../telegram/runtime';
 
-interface ActionProps { icon?: ReactNode; text: string; disabled: boolean; busy?: boolean; onClick: () => void }
+/** describedBy — id подсказки рядом с кнопкой (почему она недоступна): диктор читает её вместе с кнопкой. */
+interface ActionProps { icon?: ReactNode; text: string; disabled: boolean; busy?: boolean; describedBy?: string | undefined; onClick: () => void }
 
 /** Одна кнопка сайта и мини-аппа (решение Даши 12.10.2026); хаптика доступна только в Telegram. */
-function TrainingButton({ kind, text, icon, disabled, busy = false, onClick }: ActionProps & { kind: 'main' | 'secondary' }) {
+function TrainingButton({ kind, text, icon, disabled, busy = false, describedBy, onClick }: ActionProps & { kind: 'main' | 'secondary' }) {
   return <button type="button" className={`${kind === 'main' ? styles.action : styles.secondaryAction} ${icon ? styles.iconAction : ''}`}
-    disabled={disabled || busy} aria-busy={busy} aria-label={text} onClick={() => {
+    disabled={disabled || busy} aria-busy={busy} aria-label={text} aria-describedby={describedBy} onClick={() => {
       telegramRuntime()?.hapticFeedback?.impactOccurred.ifAvailable('light');
       onClick();
     }}>

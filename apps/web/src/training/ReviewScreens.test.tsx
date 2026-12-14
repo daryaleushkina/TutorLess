@@ -48,10 +48,14 @@ test('жалоба с вопроса требует категорию, сохр
   await expect.element(screen.getByRole('button', { name: 'Отправить', exact: true })).toBeDisabled();
   // Недоступная кнопка объясняет себя (#98): сначала — где ошибка, у «Другое» без текста — что не так.
   await expect.element(screen.getByText('Выберите, где ошибка, — тогда сообщение можно отправить')).toBeVisible();
+  // Подсказка связана с кнопкой: диктор читает её вместе с недоступной «Отправить».
+  await expect.element(screen.getByRole('button', { name: 'Отправить', exact: true })).toHaveAccessibleDescription(/^Выберите, где ошибка/);
   await screen.getByRole('button', { name: 'Другое', exact: true }).click();
   await expect.element(screen.getByText('Напишите, что не так, — тогда сообщение можно отправить')).toBeVisible();
+  await expect.element(screen.getByRole('button', { name: 'Отправить', exact: true })).toHaveAccessibleDescription(/^Напишите, что не так/);
   await screen.getByRole('button', { name: 'В разборе', exact: true }).click();
   await expect.element(screen.getByText(/тогда сообщение можно отправить/)).not.toBeInTheDocument();
+  await expect.element(screen.getByRole('button', { name: 'Отправить', exact: true })).toHaveAccessibleDescription('');
   await screen.getByRole('textbox', { name: 'Что не так' }).fill('  Synthetic complaint  ');
   await screen.getByRole('button', { name: 'Отправить', exact: true }).click();
   await expect.element(screen.getByRole('status').filter({ hasText: 'Спасибо — проверим и поправим' })).toBeVisible();

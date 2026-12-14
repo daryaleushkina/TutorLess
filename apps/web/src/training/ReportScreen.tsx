@@ -120,6 +120,7 @@ function ReportFields({ training, index, onBack, cancelRef, draft }: {
     sending.current = false; setBusy(false);
   };
   if (!item || index === null) return <StatusScreen title={copy.training_missing_title} text={copy.training_missing_message} />;
+  const needs = !busy && (!kind || kind === 'other' && !text.trim());
   return <>
     <p className={styles.note}>{copy.report_context(index + 1, TYPE_LABELS[item.question.questionType])}</p>
     <form className={styles.reportForm} data-viewport-scroll onSubmit={(event) => { event.preventDefault(); void send(); }}>
@@ -152,9 +153,11 @@ function ReportFields({ training, index, onBack, cancelRef, draft }: {
       {truncated && <p id="report-truncated" role="status" className={styles.note}>{copy.report_truncated(REPORT_TEXT_MAX)}</p>}
       <p className={styles.note}>{copy.report_note}</p>
       {failed && <p role="alert">{failed === 'quota' ? copy.report_failed : failed === 'owner' ? copy.report_session_changed : failed === 'missing' ? copy.report_training_missing : copy.report_storage_failed}</p>}
-      {/* Кнопка недоступна — рядом сказано почему, а не молча (#98): выбрать, где ошибка; у «Другое» — написать, что не так. */}
-      {!busy && (!kind || kind === 'other' && !text.trim()) && <p className={styles.note}>{!kind ? copy.report_need_kind : copy.report_need_text}</p>}
-      <SessionFooter><TrainingAction text={copy.report_send} onClick={() => void send()} disabled={!kind || busy || kind === 'other' && !text.trim()} busy={busy} /></SessionFooter>
+      {/* Кнопка недоступна — рядом сказано почему, а не молча (#98): выбрать, где ошибка; у «Другое» — написать, что не так.
+          Подсказка связана с кнопкой (aria-describedby): диктор читает её вместе с недоступной «Отправить». */}
+      {needs && <p id="report-send-hint" className={styles.note}>{!kind ? copy.report_need_kind : copy.report_need_text}</p>}
+      <SessionFooter><TrainingAction text={copy.report_send} onClick={() => void send()} disabled={!kind || busy || kind === 'other' && !text.trim()} busy={busy}
+        describedBy={needs ? 'report-send-hint' : undefined} /></SessionFooter>
     </form>
   </>;
 }
