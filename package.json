@@ -11,6 +11,7 @@
     "lint": "oxlint apps packages e2e scripts .claude/hooks tools/dev",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
+    "test:slow": "vitest run -c vitest.slow.config.ts",
     "e2e": "playwright test",
     "e2e:browsers": "node tools/dev/e2e-browsers.ts",
     "tokens": "pnpm --filter @greprep/tokens build"
