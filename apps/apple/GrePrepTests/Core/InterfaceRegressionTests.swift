@@ -54,6 +54,12 @@ struct InterfaceRegressionTests {
         let text = AccessibilityNotification.Announcement.alertText(BuilderModel.Problem.offline.startMessage)
         #expect(String(text.characters) == String(interface: BuilderModel.Problem.offline.startMessage))
         #expect(text.accessibilitySpeechAnnouncementPriority == .high)
+        // Ошибки старта с главной (#109) — тем же высоким приоритетом и тем же текстом, что видно у кнопки.
+        for problem in [ShellModel.Problem.offline, .failed] {
+            let home = AccessibilityNotification.Announcement.alertText(problem.startMessage)
+            #expect(home.accessibilitySpeechAnnouncementPriority == .high)
+            #expect(String(home.characters) == String(interface: problem.startMessage))
+        }
         let essay = AccessibilityNotification.Announcement.alertText(EssayDeleteProblem.offline.message)
         #expect(essay.accessibilitySpeechAnnouncementPriority == .high)
     }

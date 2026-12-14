@@ -48,12 +48,12 @@ struct BuilderModelTests {
     @Test func presetReloadTracksKindRatherThanIndex() {
         let model = model()
         model.use(TrainingFixture.options)
-        model.selectPreset(1)
+        #expect(model.preset == 0)
         var options = TrainingFixture.options
         options.presets.reverse()
         model.use(options)
-        #expect(model.preset == 0 && model.request == options.presets[0].request)
-        options.presets.removeFirst()
+        #expect(model.preset == 1 && model.request == options.presets[1].request)
+        options.presets.removeLast()
         model.use(options)
         #expect(model.preset == nil)
     }
@@ -66,11 +66,6 @@ struct BuilderModelTests {
         #expect(model.preset == 0)
         #expect(model.request == TrainingFixture.options.presets[0].request)
         #expect(model.minutes(model.request!) == 15)
-        model.selectPreset(1)
-        #expect(model.request?.questionTypes.count == 2)
-        #expect(model.form.mode == .practice)
-        model.selectPreset(20)
-        #expect(model.preset == 1)
         var options = TrainingFixture.options
         options.presets.append(.init(kind: "unknown", request: options.presets[0].request))
         model.use(options)
@@ -81,9 +76,7 @@ struct BuilderModelTests {
         let model = model()
         var options = TrainingFixture.options
         model.use(options)
-        model.setCount("3")
-        model.selectPreset(0)
-        #expect(model.form.countText == "10" && model.form.mode == .practice)
+        #expect(model.preset == 0 && model.form.countText == "10" && model.form.mode == .practice)
         options.presets[0].request.count = 6
         options.presets[0].request.mode = .check
         options.presets[0].request.topicIds = ["context"]
@@ -105,20 +98,59 @@ struct BuilderModelTests {
         model.setMode(.check)
         model.setSection(.verbal)
         #expect(model.form.type == .textCompletion && model.form.mode == .check && model.form.countText == "99")
-        #expect(model.request?.count == 30)
+        // «Проверка» — длина секции из набора «на время», а не поле «Вопросов» (R1, как у веба).
+        #expect(model.request?.count == 12)
         model.setSection(.verbal)
         model.setType(.textCompletion)
-        #expect(!model.countMissing)
-        model.setCount("")
-        // Пустое поле — «Укажите число вопросов», а не «Заданий пока нет»: задания есть (#98).
-        #expect(model.request == nil && model.countMissing)
+        model.setMode(.practice)
+        #expect(model.request?.count == 30)
         model.setCount("0")
-        #expect(model.request == nil && model.countMissing)
-        model.setCount("4")
-        #expect(model.request?.count == 4 && !model.countMissing)
-        for topic in model.topics { model.toggleTopic(topic.id) }
-        #expect(model.request == nil && !model.countMissing, "темы сняты — заданий нет, число ни при чём")
-        #expect(!self.model().countMissing, "каталог ещё не пришёл")
+        #expect(model.request == nil)
+        model.setCount("5")
+        #expect(model.request?.count == 5)
+        model.setAllTopics(false)
+        #expect(model.form.topicIDs == [] && model.request == nil, "темы сняты — заданий нет")
+        model.setAllTopics(true)
+        #expect(model.form.topicIDs == nil && model.request?.count == 5)
+    }
+
+    @Test func checkUsesTimedCountAndMixesAllTypesOfSection() {
+        var options = TrainingFixture.options
+        options.types[1].topics = options.types[0].topics
+        let model = model()
+        model.use(options)
+        model.setDifficulty(.hard)
+        model.toggleTopic("context")
+        model.setMixed()
+        #expect(!model.form.isMixed, "«вперемешку» — только в «Проверке»")
+        model.setMode(.check)
+        #expect(model.request?.count == 12 && model.request?.questionTypes == [.textCompletion])
+        #expect(model.minutes(model.request!) == 18)
+        model.setMixed()
+        #expect(model.form.isMixed && model.form.topicIDs == nil && model.form.difficulty == nil)
+        #expect(model.request?.questionTypes == [.textCompletion, .sentenceEquivalence])
+        #expect(model.request?.topicIds == nil && model.request?.difficulty == nil && model.available == 90)
+        model.setType(.sentenceEquivalence)
+        #expect(!model.form.isMixed && model.request?.questionTypes == [.sentenceEquivalence])
+        model.setMixed()
+        model.setMode(.practice)
+        #expect(!model.form.isMixed && model.request?.questionTypes == [.sentenceEquivalence])
+        model.setMode(.check)
+        model.setSection(.quant)
+        // Набора «на время» для Quant нет — длина секции та же (как у веба).
+        #expect(model.request?.section == .quant && model.request?.count == 12 && !model.form.isMixed)
+    }
+
+    @Test func topicsAndPaceBelongToSectionAndType() {
+        var options = TrainingFixture.options
+        options.types.append(
+            .init(section: .verbal, questionType: .multipleChoice, paceSeconds: 120, topics: options.types[0].topics))
+        let quant = model(prefill: .init(section: .quant, type: .multipleChoice))
+        quant.use(options)
+        #expect(quant.form.type == .multipleChoice && quant.topics.isEmpty && quant.request == nil)
+        let verbal = model(prefill: .init(section: .verbal, type: .multipleChoice))
+        verbal.use(options)
+        #expect(verbal.topics.count == 3 && verbal.minutes(verbal.request!) == 20)
     }
 
     @Test func topicsAllSomeEmptyAndDifficultyCounts() {
@@ -220,8 +252,8 @@ struct BuilderModelTests {
         ]
         let model = model()
         model.use(options)
-        #expect(model.form.topicIDs == ["numbers"] && model.form.difficulty == .hard)
-        model.selectPreset(0)
+        #expect(model.preset == 0 && model.form.topicIDs == ["numbers"] && model.form.difficulty == .hard)
+        // Набора «на время» нет — «Проверка» берёт число из поля, как раньше.
         model.setCount("7")
         #expect(model.request?.count == 3 && model.request?.topicIds == ["numbers"])
         options.presets[0].request.topicIds = []

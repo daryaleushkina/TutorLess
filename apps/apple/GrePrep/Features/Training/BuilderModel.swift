@@ -26,7 +26,10 @@ struct BuilderForm: Equatable {
     var mode: Components.Schemas.TrainingMode = .practice
     var topicIDs: Set<String>?
     var difficulty: Components.Schemas.Difficulty?
+    /// «Все типы вперемешку» — только в «Проверке» (R1, как `mixed` веба): все типы раздела, без тем и сложности.
+    var mixed = false
     var count: Int? { Int(countText).flatMap { $0 > 0 ? $0 : nil } }
+    var isMixed: Bool { mode == .check && mixed }
 }
 
 @MainActor
@@ -70,8 +73,14 @@ final class BuilderModel {
     var presets: [Components.Schemas.TrainingPreset] {
         options?.presets.filter { TrainingPresetKind(rawValue: $0.kind) != nil } ?? []
     }
+    /// Темы выбранного типа своего раздела: Multiple Choice есть и в Verbal (RC), и в Quant.
     var topics: [Components.Schemas.TrainingTopic] {
-        options?.types.first { $0.questionType == form.type }?.topics ?? []
+        options?.types.first { $0.section == form.section && $0.questionType == form.type }?.topics ?? []
+    }
+    /// Число вопросов «Проверки» — как у серверного набора «на время» этого раздела (длина секции экзамена).
+    private var timedCount: Int? {
+        let timed = presets.filter { $0.kind == TrainingPresetKind.timed.rawValue }
+        return (timed.first { $0.request.section == form.section } ?? timed.first)?.request.count
     }
     var types: [Components.Schemas.TrainingType] { options?.types.filter { $0.section == form.section } ?? [] }
     func available(in topic: Components.Schemas.TrainingTopic) -> Int {
@@ -83,26 +92,36 @@ final class BuilderModel {
         }
     }
     var available: Int {
-        topics.filter { form.topicIDs == nil || form.topicIDs?.contains($0.id) == true }
+        if form.isMixed {
+            return types.flatMap(\.topics).reduce(0) { $0 + total($1) }
+        }
+        return topics.filter { form.topicIDs == nil || form.topicIDs?.contains($0.id) == true }
             .reduce(0) { $0 + available(in: $1) }
     }
     var request: TrainingRequest? {
         guard let options else { return nil }
         if let preset { return presets.indices.contains(preset) ? presets[preset].request : nil }
-        guard let count = form.count else { return nil }
-        let questions = min(count, available, options.maxQuestions)
+        guard available > 0 else { return nil }
+        let questions: Int
+        if form.mode == .check, let timedCount {
+            questions = min(timedCount, options.maxQuestions)
+        } else {
+            guard let count = form.count else { return nil }
+            questions = min(count, available, options.maxQuestions)
+        }
         guard questions > 0 else { return nil }
+        let mixed = form.isMixed
         return .init(
-            exam: trainings.exam ?? .gre, section: form.section, questionTypes: [form.type],
-            topicIds: form.topicIDs.map { $0.sorted() },
-            difficulty: form.difficulty, count: questions, mode: form.mode)
+            exam: trainings.exam ?? .gre, section: form.section,
+            questionTypes: mixed ? types.filter { !$0.topics.isEmpty }.map(\.questionType) : [form.type],
+            topicIds: mixed ? nil : form.topicIDs.map { $0.sorted() },
+            difficulty: mixed ? nil : form.difficulty, count: questions, mode: form.mode)
     }
 
-    /// Тренировку не начать, потому что поле «Вопросов» пусто (или 0), а не потому, что заданий нет (#98).
-    var countMissing: Bool { options != nil && preset == nil && form.count == nil }
-
     func minutes(_ request: TrainingRequest) -> Int {
-        let pace = options?.types.first { request.questionTypes.contains($0.questionType) }?.paceSeconds ?? 0
+        let pace =
+            options?.types.first { $0.section == request.section && request.questionTypes.contains($0.questionType) }?
+            .paceSeconds ?? 0
         return Int(ceil(Double(request.count * pace) / 60))
     }
 
@@ -138,9 +157,7 @@ final class BuilderModel {
             }
         } else {
             preset = selectedKind.flatMap { kind in presets.firstIndex { $0.kind == kind } }
-            if let preset, presets[preset].request.questionTypes.count == 1 {
-                form = formOf(presets[preset].request)
-            }
+            if let preset { form = formOf(presets[preset].request) }
             // Ответ сервера обновляет варианты, а не выбор человека. Пропавшие варианты отбрасываются.
             if !types.contains(where: { $0.questionType == form.type }) {
                 form.type = defaultForm(section: form.section, type: nil).type
@@ -160,13 +177,6 @@ final class BuilderModel {
         preset = nil
         problem = nil
     }
-    func selectPreset(_ index: Int) {
-        guard presets.indices.contains(index) else { return }
-        let p = presets[index]
-        if p.request.questionTypes.count == 1 { form = formOf(p.request) }
-        preset = index
-        problem = nil
-    }
     func setSection(_ section: Components.Schemas.Section) {
         let next = defaultForm(section: section, type: nil)
         edit {
@@ -180,15 +190,31 @@ final class BuilderModel {
     }
     func setType(_ type: Components.Schemas.QuestionType) {
         edit {
-            if $0.type != type {
+            if $0.type != type || $0.mixed {
                 $0.type = type
                 $0.topicIDs = nil
+                $0.mixed = false
             }
         }
     }
+    func setMixed() {
+        guard form.mode == .check else { return }
+        edit {
+            $0.mixed = true
+            $0.topicIDs = nil
+            $0.difficulty = nil
+        }
+    }
     func setCount(_ text: String) { edit { $0.countText = String(text.filter(\.isNumber).prefix(2)) } }
-    func setMode(_ mode: Components.Schemas.TrainingMode) { edit { $0.mode = mode } }
+    func setMode(_ mode: Components.Schemas.TrainingMode) {
+        edit {
+            $0.mode = mode
+            if mode == .practice { $0.mixed = false }
+        }
+    }
     func setDifficulty(_ difficulty: Components.Schemas.Difficulty?) { edit { $0.difficulty = difficulty } }
+    /// «Снять все» и «Выбрать все» экрана тем (R2).
+    func setAllTopics(_ selected: Bool) { edit { $0.topicIDs = selected ? nil : [] } }
     func toggleTopic(_ id: String) {
         let all = Set(topics.map(\.id))
         guard all.contains(id) else { return }
@@ -245,8 +271,9 @@ final class BuilderModel {
         var f = defaultForm(section: request.section, type: request.questionTypes.first)
         f.countText = String(request.count)
         f.mode = request.mode
+        f.mixed = request.questionTypes.count > 1
         f.topicIDs = request.topicIds.flatMap { $0.isEmpty ? nil : Set($0) }
-        f.difficulty = request.difficulty
+        f.difficulty = request.questionTypes.count > 1 ? nil : request.difficulty
         return f
     }
 }

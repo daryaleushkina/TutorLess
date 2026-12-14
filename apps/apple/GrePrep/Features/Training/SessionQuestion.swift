@@ -394,7 +394,7 @@ struct SessionQuestion: View {
 
 /// Отметка варианта (DESIGN.md, «Варианты ответа»): овал — один ответ, квадрат — несколько, без букв. Выбранный — овал
 /// с точкой или закрашенный квадрат с галочкой; после проверки — цветом верного или неверного, как на вебе.
-private struct ChoiceIndicator: View {
+struct ChoiceIndicator: View {
     let many: Bool
     let checked: Bool
     let tint: Color

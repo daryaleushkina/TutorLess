@@ -109,10 +109,7 @@ struct TrainingBuilderView: View {
     var onStarted: (String) -> Void = { _ in }
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.textScale) private var textScale
-    @ScaledMetric(relativeTo: .body) private var countSize = GPSize.tapTarget
-    @State private var countText: String
-    @FocusState private var countFocused: Bool
+    @State private var typesOpen = false
 
     init(
         model: BuilderModel, onTopics: @escaping () -> Void = {},
@@ -121,7 +118,6 @@ struct TrainingBuilderView: View {
         self.model = model
         self.onTopics = onTopics
         self.onStarted = onStarted
-        _countText = State(initialValue: model.form.countText)
     }
 
     var body: some View {
@@ -139,21 +135,12 @@ struct TrainingBuilderView: View {
                 }
             }
             .background(Color(.bg).ignoresSafeArea())
-            .navigationTitle(wide ? Text("") : Text("Новая тренировка"))
+            // Заголовок — крупный в начале экрана (R1); в полосе остаётся только выход.
+            .navigationTitle(Text(verbatim: ""))
         }
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
-        .onChange(of: countText) { _, text in
-            guard text != model.form.countText else { return }
-            model.setCount(text)
-            // Прямая Binding с нормализацией оставляла третью цифру в нативном поле: модель уже равна
-            // нормализованному значению, поэтому SwiftUI не обновляет его. Состояние поля меняется отдельно.
-            countText = model.form.countText
-        }
-        .onChange(of: model.form.countText) { _, text in
-            if countText != text { countText = text }
-        }
         .onChange(of: app.network.isOnline) { _, online in
             if online, case .unavailable = model.content { Task { await model.load() } }
         }
@@ -164,6 +151,7 @@ struct TrainingBuilderView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, case .unavailable = model.content { Task { await model.load() } }
         }
+        .sheet(isPresented: $typesOpen) { TrainingTypeSheet(model: model) { typesOpen = false } }
     }
 
     private func unavailable(_ problem: BuilderModel.Problem) -> some View {
@@ -187,193 +175,129 @@ struct TrainingBuilderView: View {
     }
 
     private func ready(wide: Bool) -> some View {
-        ScrollViewReader { proxy in
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: GPSpace.s24) {
-                        if wide {
-                            Text("Новая тренировка").gpText(\.startTitleWide)
-                            HStack(alignment: .top, spacing: GPSpace.s24) {
-                                if !model.presets.isEmpty { presets.frame(maxWidth: .infinity) }
-                                custom.frame(maxWidth: .infinity)
-                            }
-                        } else {
-                            if !model.presets.isEmpty { presets }
-                            custom
-                        }
-                        if wide { wideStart }
-                    }
-                    .frame(maxWidth: wide ? GPLayout.sessionMax : GPLayout.contentMax)
-                    .padding(GPLayout.gutter)
-                    .frame(maxWidth: .infinity)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: GPSpace.s20) {
+                    Text("Новая тренировка").gpText(wide ? \.startTitleWide : \.startTitle)
+                        .accessibilityAddTraits(.isHeader)
+                    card
+                    if wide { wideStart }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                if !wide {
-                    // Кнопка закреплена снизу: ошибка старта встаёт над ней и растит полосу вверх — кнопка на месте.
-                    VStack(alignment: .leading, spacing: GPSpace.s8) {
-                        if let problem = model.problem { startProblem(problem) }
-                        startButton
-                    }
-                    .padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s12)
-                    .frame(maxWidth: GPLayout.contentMax + GPLayout.gutter * 2).frame(maxWidth: .infinity)
-                    .background(Color(.bg))
-                }
+                .frame(maxWidth: GPLayout.contentMax, alignment: .leading)
+                .padding(GPLayout.gutter)
+                .frame(maxWidth: .infinity)
             }
-            #if os(iOS)
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                    // Прокрутка после раскладки клавиатуры не спорит с её автоматическим сдвигом поля.
-                    if countFocused { proxy.scrollTo("builder.count-row", anchor: .top) }
+            .scrollBounceBehavior(.basedOnSize)
+            if !wide {
+                // Кнопка закреплена снизу: ошибка старта встаёт над ней и растит полосу вверх — кнопка на месте.
+                VStack(alignment: .leading, spacing: GPSpace.s8) {
+                    if let problem = model.problem { startProblem(problem) }
+                    startButton
                 }
-                .toolbar {
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button("Готово") { countFocused = false }
-                        .accessibilityIdentifier("builder.keyboardDone")
-                    }
-                }
-            #else
-                .onChange(of: countFocused) { _, focused in
-                    if focused { proxy.scrollTo("builder.count-row", anchor: .top) }
-                }
-            #endif
+                .padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s12)
+                .frame(maxWidth: GPLayout.contentMax + GPLayout.gutter * 2).frame(maxWidth: .infinity)
+                .background(Color(.bg))
+            }
         }
     }
 
-    private var presets: some View {
+    /// Карточка R1: раздел, тип (лист со списком), число вопросов «Практики», режим с подсказкой, темы и сложность.
+    private var card: some View {
         VStack(spacing: 0) {
-            ForEach(Array(model.presets.enumerated()), id: \.offset) { index, preset in
-                if index > 0 { Divider().overlay(Color(.line)).padding(.horizontal, GPSpace.s16) }
-                Button {
-                    model.selectPreset(index)
-                } label: {
-                    HStack(spacing: GPSpace.s16) {
-                        VStack(alignment: .leading, spacing: GPSpace.s4) {
-                            if let kind = TrainingPresetKind(rawValue: preset.kind) {
-                                Text(kind.label).gpText(\.sectionName)
-                            }
-                            Text(verbatim: presetSubtitle(preset)).gpText(\.meta).foregroundStyle(
-                                Color(.text2)
-                            )
-                            .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: model.preset == index ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(model.preset == index ? Color(.text) : Color(.text2))
-                    }.frame(minHeight: GPSize.tapTarget).padding(GPSpace.s16).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityAddTraits(model.preset == index ? .isSelected : [])
-                .accessibilityIdentifier("builder.preset.\(preset.kind)")
-            }
-        }.background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
-    }
-
-    private func presetSubtitle(_ preset: Components.Schemas.TrainingPreset) -> String {
-        let r = preset.request
-        let section = TrainingText.sectionLabel(r.section)
-        if preset.kind == TrainingPresetKind.timed.rawValue {
-            return String(
-                localized:
-                    "\(section) · \(TrainingCopy.questions(r.count)) · \(model.minutes(r)) мин, как секция экзамена")
-        }
-        return
-            "\(section) · \(r.questionTypes.map(\.label).joined(separator: ", ")) · \(r.count) · \(String(interface: r.mode.label))"
-    }
-
-    private var custom: some View {
-        VStack(spacing: 0) {
-            field {
+            row {
                 Text("Раздел")
-                Spacer()
-                Picker("Раздел", selection: Binding(get: { model.form.section }, set: model.setSection)) {
-                    Text("Verbal").tag(Components.Schemas.Section.verbal)
-                    Text("Quant").tag(Components.Schemas.Section.quant)
-                }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("builder.section")
+                Spacer(minLength: GPSpace.s12)
+                ChoiceSegments(
+                    label: "Раздел",
+                    options: [(Components.Schemas.Section.verbal, "Verbal"), (.quant, "Quant")],
+                    selected: model.form.section, id: "builder.section", onSelect: model.setSection)
             }
             line
-            field {
-                Text("Тип")
-                Spacer()
-                Picker("Тип", selection: Binding(get: { model.form.type }, set: model.setType)) {
-                    // Тип без заданий — неактивный пункт без приписки: «скоро» DESIGN.md запрещает (#98).
-                    ForEach(model.types, id: \.questionType) { type in
-                        Text(verbatim: type.questionType.label).tag(type.questionType).disabled(type.topics.isEmpty)
-                    }
-                }.labelsHidden().pickerStyle(.menu).fixedSize(horizontal: true, vertical: false)
-                    .accessibilityIdentifier("builder.type")
-            }
-            line
-            field {
-                Text("Вопросов")
-                Spacer()
-                // Подпись — слева в строке; в очищенном поле — число по умолчанию серым (#98): оно помещается в
-                // кружок, в отличие от прежней подписи, которую поле обрезало. Своим слоем, а не prompt: подсказку
-                // NSTextField Mac ставит к левому краю, мимо центра кружка. Диктору она не нужна — пустоту и что
-                // делать говорит кнопка «Укажите число вопросов».
-                TextField("", text: $countText)
-                    .focused($countFocused)
-                    .textFieldStyle(.plain).multilineTextAlignment(.center).monospacedDigit()
-                    .frame(width: countSize * textScale, height: countSize * textScale)
-                    .overlay {
-                        if countText.isEmpty {
-                            Text(verbatim: "10").monospacedDigit().foregroundStyle(Color(.text3))
-                                .allowsHitTesting(false).accessibilityHidden(true)
+            Button {
+                typesOpen = true
+            } label: {
+                row {
+                    Text("Тип")
+                    Spacer(minLength: GPSpace.s12)
+                    Group {
+                        if model.form.isMixed {
+                            Text("Все типы вперемешку")
+                        } else {
+                            Text(verbatim: model.form.type.label)
                         }
                     }
-                    .background(Color(.surface2), in: Capsule()).accessibilityIdentifier("builder.count")
-                    .accessibilityLabel("Вопросов")
-                    #if os(iOS)
-                        .keyboardType(.numberPad)
-                    #endif
-            }.id("builder.count-row")
+                    .foregroundStyle(Color(.text2)).multilineTextAlignment(.trailing)
+                    Image(systemName: "chevron.forward").foregroundStyle(Color(.text3)).accessibilityHidden(true)
+                }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("builder.type")
+            if model.form.mode == .practice {
+                line
+                row {
+                    Text("Вопросов")
+                    Spacer(minLength: GPSpace.s12)
+                    ChoiceSegments(
+                        label: "Вопросов", options: [5, 10, 15, 20].map { ($0, String($0)) },
+                        selected: model.form.count, id: "builder.count"
+                    ) { model.setCount(String($0)) }
+                }
+            }
             line
             VStack(alignment: .leading, spacing: GPSpace.s8) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: GPSpace.s12) {
-                        Text("Режим")
-                        Spacer()
-                        modes
-                    }
-                    VStack(alignment: .leading, spacing: GPSpace.s8) {
-                        Text("Режим")
-                        modes
-                    }
-                }
-                Text(model.form.mode.hint).gpText(\.meta).foregroundStyle(Color(.text2))
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("Режим")
+                ChoiceSegments(
+                    label: "Режим",
+                    options: [
+                        (Components.Schemas.TrainingMode.practice, String(interface: "Практика")),
+                        (.check, String(interface: "Проверка")),
+                    ],
+                    selected: model.form.mode, fills: true, id: "builder.mode", onSelect: model.setMode)
+                Text(verbatim: modeHint).gpText(\.meta).foregroundStyle(Color(.text3))
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("builder.modeHint")
             }.padding(GPSpace.s16)
             line
             Button {
-                // Фокус не возвращает цифровую клавиатуру поверх главной кнопки после выбора тем.
-                countFocused = false
                 onTopics()
             } label: {
-                HStack(spacing: GPSpace.s12) {
+                row {
                     Text("Темы и сложность")
-                    Spacer()
+                    Spacer(minLength: GPSpace.s12)
                     Text(verbatim: topicSummary).foregroundStyle(Color(.text2))
-                    Image(systemName: "chevron.forward").foregroundStyle(Color(.text3))
-                }.frame(minHeight: GPSize.sectionRow).contentShape(Rectangle())
-            }.buttonStyle(.plain).padding(.horizontal, GPSpace.s16).accessibilityIdentifier("builder.topics")
+                    Image(systemName: "chevron.forward").foregroundStyle(Color(.text3)).accessibilityHidden(true)
+                }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(model.form.isMixed || model.topics.isEmpty)
+            .opacity(model.form.isMixed ? GPOpacity.disabled : 1)
+            .accessibilityIdentifier("builder.topics")
         }
         .gpText(\.body)
         .foregroundStyle(Color(.text))
         .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
+        .overlay(RoundedRectangle(cornerRadius: GPRadius.l).stroke(Color(.line), lineWidth: GPSize.hairline))
     }
 
-    private var modes: some View {
-        Picker("Режим", selection: Binding(get: { model.form.mode }, set: model.setMode)) {
-            Text("Практика").tag(Components.Schemas.TrainingMode.practice)
-            Text("Проверка").tag(Components.Schemas.TrainingMode.check)
-        }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("builder.mode")
+    /// «Практика» — разбор сразу; «Проверка» — темп экзамена с числом вопросов и минутами (`check_hint` веба).
+    private var modeHint: String {
+        guard model.form.mode == .check, let r = model.request else {
+            return String(interface: "Разбор сразу после каждого ответа, без таймера.")
+        }
+        return String(
+            interface:
+                "На время, как на экзамене: \(model.minutes(r)) мин на \(TrainingCopy.questions(r.count)), разбор — в конце."
+        )
     }
+
     private var topicSummary: String {
         let topics =
             model.form.topicIDs.map { String(interface: "\($0.count) из \(model.topics.count)") }
             ?? String(interface: "все")
-        return model.form.difficulty.map { "\(topics) · \(String(interface: $0.label))" } ?? topics
+        let difficulty = model.form.difficulty.map { String(interface: $0.label) } ?? String(interface: "Любая")
+        return "\(topics) · \(difficulty.lowercased())"
     }
-    private var line: some View { Divider().overlay(Color(.line)).padding(.horizontal, GPSpace.s16) }
-    private func field(@ViewBuilder content: () -> some View) -> some View {
+    private var line: some View {
+        Rectangle().fill(Color(.line)).frame(height: GPSize.hairline).padding(.leading, GPSpace.s16)
+    }
+    private func row(@ViewBuilder content: () -> some View) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: GPSpace.s12, content: content)
             VStack(alignment: .leading, spacing: GPSpace.s8, content: content)
@@ -387,9 +311,6 @@ struct TrainingBuilderView: View {
             Group {
                 if let r = model.request {
                     Text("Начать · \(TrainingCopy.questions(r.count)) · ~\(model.minutes(r)) мин")
-                } else if model.countMissing {
-                    // Пустое поле «Вопросов»: задания есть, не хватает числа (#98).
-                    Text("Укажите число вопросов")
                 } else {
                     Text("Заданий пока нет")
                 }
@@ -424,78 +345,170 @@ struct TrainingBuilderView: View {
     }
 }
 
+/// Лист «Тип» (R1, `typesOpen` веба): типы раздела овалами одного выбора, тип без заданий недоступен; в «Проверке» —
+/// ещё «Все типы вперемешку».
+struct TrainingTypeSheet: View {
+    let model: BuilderModel
+    let onClose: () -> Void
+
+    var body: some View {
+        TrainingSheetContent(title: String(interface: "Тип"), onClose: onClose) {
+            VStack(spacing: GPSpace.s8) {
+                ForEach(model.types, id: \.questionType) { type in
+                    option(
+                        Text(verbatim: type.questionType.label),
+                        selected: !model.form.isMixed && model.form.type == type.questionType,
+                        id: "builder.type.\(type.questionType.rawValue)"
+                    ) {
+                        model.setType(type.questionType)
+                        onClose()
+                    }
+                    // Тип без заданий — неактивный пункт без приписки: «скоро» DESIGN.md запрещает (#98).
+                    .disabled(type.topics.isEmpty)
+                }
+                if model.form.mode == .check {
+                    option(Text("Все типы вперемешку"), selected: model.form.isMixed, id: "builder.type.mixed") {
+                        model.setMixed()
+                        onClose()
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("builder.types")
+    }
+
+    private func option(_ title: Text, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: GPSpace.s14) {
+                ChoiceIndicator(many: false, checked: selected, tint: selected ? Color(.text) : Color(.text3))
+                title.gpText(\.opt).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, GPSpace.s16).padding(.vertical, GPSpace.s12).frame(minHeight: GPSize.opt)
+            .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.m))
+            .overlay(
+                RoundedRectangle(cornerRadius: GPRadius.m).strokeBorder(
+                    selected ? Color(.text) : Color(.line), lineWidth: selected ? GPSize.hairline * 2 : GPSize.hairline)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: GPRadius.m))
+        }
+        .buttonStyle(PressScaleStyle()).foregroundStyle(Color(.text))
+        .accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier(id)
+    }
+}
+
+/// «Темы и сложность» (R2, экран тем веба): крупный заголовок, «Раздел · тип · Подходит N заданий», темы квадратами со
+/// «Снять все / Выбрать все», сложность сегментами и «Готово · N тем из M».
 struct TrainingTopicsView: View {
     let model: BuilderModel
     var onDone: () -> Void = {}
     var body: some View {
         GeometryReader { geometry in
             let wide = geometry.size.width >= GPLayout.breakpointWide
-            ScrollView {
-                VStack(alignment: .leading, spacing: GPSpace.s24) {
-                    if wide { Text("Темы и сложность").gpText(\.h1Wide) }
-                    Text(
-                        verbatim:
-                            "\(TrainingText.sectionLabel(model.form.section)) · \(model.form.type.label)"
-                    )
-                    .gpText(\.meta).foregroundStyle(StudySection(model.form.section).ink)
-                    topics
-                    difficulty
-                    if wide {
-                        done.fixedSize(horizontal: true, vertical: false).frame(
-                            maxWidth: .infinity, alignment: .trailing)
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: GPSpace.s20) {
+                        VStack(alignment: .leading, spacing: GPSpace.s8) {
+                            Text("Темы и сложность").gpText(wide ? \.startTitleWide : \.startTitle)
+                                .accessibilityAddTraits(.isHeader)
+                            Text(verbatim: subtitle).gpText(\.meta).foregroundStyle(Color(.text3))
+                                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(
+                                    "topics.available")
+                        }
+                        HStack {
+                            Text("Темы").gpText(\.h3).accessibilityAddTraits(.isHeader)
+                            Spacer(minLength: GPSpace.s12)
+                            let none = model.form.topicIDs?.isEmpty == true
+                            Button(none ? "Выбрать все" : "Снять все") { model.setAllTopics(none) }
+                                .buttonStyle(TextActionStyle()).accessibilityIdentifier("builder.topics.all")
+                        }
+                        topics
+                        VStack(alignment: .leading, spacing: GPSpace.s12) {
+                            Text("Сложность").gpText(\.h3).accessibilityAddTraits(.isHeader)
+                            ChoiceSegments(
+                                label: "Сложность",
+                                options: [(Components.Schemas.Difficulty?.none, String(interface: "Любая"))]
+                                    + Components.Schemas.Difficulty.allCases.map {
+                                        (Optional($0), String(interface: $0.label))
+                                    },
+                                selected: model.form.difficulty, fills: true, id: "builder.difficulty",
+                                onSelect: model.setDifficulty)
+                        }
+                        if selectedCount == 0 {
+                            Text("Выберите хотя бы одну тему").gpText(\.meta).foregroundStyle(Color(.text3))
+                                .accessibilityIdentifier("topics.empty")
+                        }
+                        if wide {
+                            done.fixedSize(horizontal: true, vertical: false).frame(
+                                maxWidth: .infinity, alignment: .trailing)
+                        }
                     }
-                }.frame(maxWidth: GPLayout.contentMax)
+                    .frame(maxWidth: GPLayout.contentMax, alignment: .leading)
                     .padding(GPLayout.gutter).frame(maxWidth: .infinity)
-            }.scrollBounceBehavior(.basedOnSize)
-                .safeAreaInset(edge: .bottom) {
-                    if !wide {
-                        done.padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s12)
-                            .frame(maxWidth: GPLayout.contentMax + GPLayout.gutter * 2).frame(maxWidth: .infinity)
-                            .background(Color(.bg))
-                    }
                 }
-                .background(Color(.bg).ignoresSafeArea())
-                .navigationTitle(wide ? Text("") : Text("Темы и сложность"))
+                .scrollBounceBehavior(.basedOnSize)
+                if !wide {
+                    done.padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s12)
+                        .frame(maxWidth: GPLayout.contentMax + GPLayout.gutter * 2).frame(maxWidth: .infinity)
+                        .background(Color(.bg))
+                }
+            }
+            .background(Color(.bg).ignoresSafeArea())
+            .navigationTitle(Text(verbatim: ""))
         }
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
     }
+
+    private var selectedCount: Int { model.form.topicIDs?.count ?? model.topics.count }
+
+    private var subtitle: String {
+        let head = "\(TrainingText.sectionLabel(model.form.section)) · \(model.form.type.label)"
+        let available = model.available
+        if let count = model.form.count, model.form.mode == .practice, available > 0, available < count {
+            return head + " · "
+                + String(
+                    interface:
+                        "Подходит \(TrainingCopy.tasks(available)) — тренировка будет из \(TrainingCopy.questions(available))"
+                )
+        }
+        return head + " · " + String(interface: "Подходит \(TrainingCopy.tasks(available))")
+    }
+
     private var topics: some View {
         VStack(spacing: 0) {
             ForEach(Array(model.topics.enumerated()), id: \.element.id) { index, topic in
-                if index > 0 { Divider().overlay(Color(.line)) }
-                Toggle(
-                    isOn: Binding(
-                        get: { model.form.topicIDs?.contains(topic.id) ?? true },
-                        set: { _ in model.toggleTopic(topic.id) })
-                ) {
-                    HStack(spacing: GPSpace.s12) {
-                        Text(verbatim: topic.title.localized).gpText(\.body).fixedSize(
-                            horizontal: false, vertical: true)
-                        Spacer(minLength: GPSpace.s8)
+                if index > 0 {
+                    Rectangle().fill(Color(.line)).frame(height: GPSize.hairline).padding(.leading, GPSpace.s16)
+                }
+                let selected = model.form.topicIDs?.contains(topic.id) ?? true
+                Button {
+                    model.toggleTopic(topic.id)
+                } label: {
+                    HStack(spacing: GPSpace.s14) {
+                        ChoiceIndicator(many: true, checked: selected, tint: selected ? Color(.text) : Color(.text3))
+                        Text(verbatim: topic.title.localized).gpText(\.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Text(model.available(in: topic), format: .number).gpText(\.meta).monospacedDigit()
-                            .foregroundStyle(Color(.text2))
+                            .foregroundStyle(Color(.text3))
                     }
-                }.tint(StudySection(model.form.section).ink).frame(minHeight: GPSize.tapTarget)
-                    .padding(.vertical, GPSpace.s8).accessibilityIdentifier("builder.topic.\(topic.id)")
+                    .padding(.horizontal, GPSpace.s16).padding(.vertical, GPSpace.s12)
+                    .frame(minHeight: GPSize.opt).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(Color(.text))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("builder.topic.\(topic.id)")
             }
-        }.padding(.horizontal, GPSpace.s16).background(
-            Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
-    }
-    private var difficulty: some View {
-        VStack(alignment: .leading, spacing: GPSpace.s12) {
-            Text("Сложность").gpText(\.body)
-            Picker("Сложность", selection: Binding(get: { model.form.difficulty }, set: model.setDifficulty)) {
-                Text("Любая").tag(Optional<Components.Schemas.Difficulty>.none)
-                ForEach(Components.Schemas.Difficulty.allCases, id: \.self) { Text($0.label).tag(Optional($0)) }
-            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("builder.difficulty")
         }
+        .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
+        .overlay(RoundedRectangle(cornerRadius: GPRadius.l).stroke(Color(.line), lineWidth: GPSize.hairline))
     }
+
     private var done: some View {
-        Button(action: onDone) { Text("Готово · \(TrainingCopy.tasks(model.available))") }
+        Button(action: onDone) { Text("Готово · \(TrainingCopy.topics(selectedCount)) из \(model.topics.count)") }
             .buttonStyle(PrimaryCapsuleStyle())
-            .disabled(model.available == 0).accessibilityIdentifier("builder.topics.done")
+            .disabled(selectedCount == 0 || model.available == 0).accessibilityIdentifier("builder.topics.done")
     }
 }
 
@@ -511,6 +524,7 @@ enum TrainingCopy {
     }
     static func questions(_ count: Int) -> String { String(interface: "\(count) вопросов") }
     static func tasks(_ count: Int) -> String { String(interface: "\(count) заданий") }
+    static func topics(_ count: Int) -> String { String(interface: "\(count) тем") }
     static func mistakes(_ count: Int) -> String { String(interface: "\(count) ошибок") }
     static func continuation(_ training: StoredTraining) -> String {
         let section = TrainingText.sectionLabel(training.session.section)

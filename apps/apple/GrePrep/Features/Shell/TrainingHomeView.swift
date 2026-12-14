@@ -8,6 +8,15 @@ struct TrainingHomeView: View {
     var onTraining: (TrainingEntry) -> Void = { _ in }
 
     var body: some View {
+        content
+            // Ошибка старта встаёт у кнопки, на которой диктор: он объявляет её с высоким приоритетом, как
+            // конструктор (#97) и role="alert" веба (#109).
+            .onChange(of: model.startProblem) { _, problem in
+                if let problem { AccessibilityNotification.Announcement.alert(problem.startMessage).post() }
+            }
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: GPSpace.s24) {
                 if wide { Text("Тренировка").gpText(\.h1).accessibilityAddTraits(.isHeader) }
@@ -120,10 +129,7 @@ struct TrainingHomeView: View {
             if let problem = model.startProblem, model.startProblemAction == .primary {
                 ShellNotice(
                     symbol: problem == .offline ? "wifi.slash" : "exclamationmark.circle",
-                    message:
-                        problem == .offline
-                        ? "Чтобы начать, нужна сеть: задания скачаются целиком, и дальше можно без неё."
-                        : "Не получилось начать тренировку. Попробуйте ещё раз."
+                    resource: problem.startMessage
                 )
                 .accessibilityIdentifier("home.startError")
             }
@@ -200,9 +206,7 @@ struct TrainingHomeView: View {
                     if let problem = model.startProblem, model.startProblemAction == .mistakes {
                         ShellNotice(
                             symbol: problem == .offline ? "wifi.slash" : "exclamationmark.circle",
-                            message: problem == .offline
-                                ? "Чтобы начать, нужна сеть: задания скачаются целиком, и дальше можно без неё."
-                                : "Не получилось начать тренировку. Попробуйте ещё раз."
+                            resource: problem.startMessage
                         ).padding(GPSpace.s16).accessibilityIdentifier("home.mistakesError")
                     }
                 }

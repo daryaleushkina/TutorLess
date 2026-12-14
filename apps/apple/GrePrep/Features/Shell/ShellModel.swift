@@ -6,7 +6,16 @@ import Observation
 @MainActor
 @Observable
 final class ShellModel {
-    enum Problem: Equatable { case offline, failed }
+    enum Problem: Equatable {
+        case offline, failed
+
+        /// Ошибка старта с главной — у кнопки и объявлением диктору (#109).
+        var startMessage: LocalizedStringResource {
+            self == .offline
+                ? "Чтобы начать, нужна сеть: задания скачаются целиком, и дальше можно без неё."
+                : "Не получилось начать тренировку. Попробуйте ещё раз."
+        }
+    }
     enum StartAction { case primary, mistakes }
     typealias RecoverySleep = @Sendable (Duration) async throws -> Void
     nonisolated static let recoverySleep: RecoverySleep = { try await Task.sleep(for: $0) }
