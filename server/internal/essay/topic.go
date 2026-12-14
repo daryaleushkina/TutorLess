@@ -72,10 +72,22 @@ func (t Topic) ValidateOwn() error {
 	return nil
 }
 
-// UserTopic — тема, которую человек вписал сам: пробелы и переводы строк схлопнуты в один пробел (вставка со страницы
-// ETS приносит их как есть), пустая инструкция — DefaultInstructions.
+// UserTopic — тема, которую человек вписал сам. Вставка из PDF или со страницы приносит невидимые символы (мягкий
+// перенос, U+200B, BOM, ZWJ) и переводы строк: их человек не видит и убрать не может, поэтому невидимые вырезаются, а
+// пробелы и переводы строк схлопываются в один пробел. Пустая инструкция — DefaultInstructions. Строгий отказ Validate
+// остаётся у своих тем и формы пробника, а пометка оценки, разбитая невидимым символом, после вырезания видна
+// MetaFragment.
 func UserTopic(claim, instructions string) Topic {
-	t := Topic{Claim: strings.Join(strings.Fields(claim), " "), Instructions: strings.Join(strings.Fields(instructions), " ")}
+	clean := func(s string) string {
+		s = strings.Map(func(r rune) rune {
+			if invisible(r) && !unicode.IsSpace(r) {
+				return -1
+			}
+			return r
+		}, s)
+		return strings.Join(strings.Fields(s), " ")
+	}
+	t := Topic{Claim: clean(claim), Instructions: clean(instructions)}
 	if t.Instructions == "" {
 		t.Instructions = DefaultInstructions
 	}

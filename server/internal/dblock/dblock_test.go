@@ -104,9 +104,11 @@ func TestLegacyLocksQueueWithTheOldServer(t *testing.T) {
 		}
 		tctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 		err = pgx.BeginFunc(tctx, pool, func(tx pgx.Tx) error { return Lock(tctx, db.New(tx), c.space, c.key) })
+		waited := tctx.Err() != nil
 		cancel()
-		if err == nil {
-			t.Errorf("%s: the new server took the lock the old one holds", c.name)
+		// Ждать — значит дойти до срока; другая ошибка (нет соединения, SQL) ничего не доказывает.
+		if err == nil || !waited {
+			t.Errorf("%s: want a wait for the lock the old server holds, got %v", c.name, err)
 		}
 		if err := old.Rollback(ctx); err != nil {
 			t.Fatal(err)
@@ -137,9 +139,10 @@ func TestNewKeyHoldsTheQueueAlone(t *testing.T) {
 		}
 		tctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 		err = pgx.BeginFunc(tctx, pool, func(tx pgx.Tx) error { return c.take(tctx, db.New(tx)) })
+		waited := tctx.Err() != nil
 		cancel()
-		if err == nil {
-			t.Errorf("%s: took a lock another transaction holds under the new key", c.name)
+		if err == nil || !waited {
+			t.Errorf("%s: want a wait for the lock held under the new key, got %v", c.name, err)
 		}
 		if err := holder.Rollback(ctx); err != nil {
 			t.Fatal(err)

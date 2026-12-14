@@ -63,4 +63,13 @@ func TestUserTopic(t *testing.T) {
 	if got := UserTopic("A claim.", " Write  a response\nin which you agree. "); got.Instructions != "Write a response in which you agree." {
 		t.Fatalf("instructions = %q", got.Instructions)
 	}
+	// Невидимое из вставки — мягкий перенос, U+200B, BOM, LRM, ZWJ — вырезано: человек его не видит и не уберёт сам.
+	pasted := UserTopic("\ufeffCi\u00adties should\u200b ban \u200ecars 👩\u200d💻.", "")
+	if pasted.Claim != "Cities should ban cars 👩💻." || pasted.Validate() != nil {
+		t.Fatalf("pasted claim = %q, %v", pasted.Claim, pasted.Validate())
+	}
+	// Пометка оценки, разбитая невидимым символом, после вырезания — снова пометка (422 с фрагментом, а не 400).
+	if err := UserTopic("Cities should ban cars. Sc\u200bore: 6", "").Validate(); !errors.As(err, new(*MetaTextError)) {
+		t.Fatalf("split scoring note: %v", err)
+	}
 }

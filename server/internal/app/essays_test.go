@@ -634,8 +634,10 @@ func TestMockEssayTwoTabsShareOneEssay(t *testing.T) {
 	}
 	clock.advance(time.Minute)
 	e.mockPart(t, token, attempt, "essay", "finish", map[string]any{"finishedAt": clock.Now().Format(time.RFC3339Nano), "timedOut": false})
+	// Последовательность считает попытки вставки: nextval не откатывается вместе с упавшей вставкой второй вкладки.
+	e.exec(t, `CREATE SEQUENCE mock_essay_inserts`)
 	e.exec(t, `CREATE FUNCTION slow_mock_essay() RETURNS trigger LANGUAGE plpgsql AS $$
-		BEGIN IF NEW.kind = 'mock' THEN PERFORM pg_sleep(1); END IF; RETURN NEW; END $$`)
+		BEGIN IF NEW.kind = 'mock' THEN PERFORM nextval('mock_essay_inserts'); PERFORM pg_sleep(1); END IF; RETURN NEW; END $$`)
 	e.exec(t, `CREATE TRIGGER slow_mock_essay BEFORE INSERT ON essays FOR EACH ROW EXECUTE FUNCTION slow_mock_essay()`)
 	results := make([]resp, 2)
 	var wg sync.WaitGroup
@@ -653,6 +655,11 @@ func TestMockEssayTwoTabsShareOneEssay(t *testing.T) {
 	var n int
 	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM essays WHERE mock_attempt_id = $1`, attempt).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("mock essays of the attempt: %d, %v", n, err)
+	}
+	// Гонка была: вставляли обе вкладки, и вторая прошла через повторное чтение после отказа уникальности.
+	var tries int
+	if err := e.pool.QueryRow(t.Context(), `SELECT last_value FROM mock_essay_inserts`).Scan(&tries); err != nil || tries != 2 {
+		t.Fatalf("insert attempts: %d, %v; want both tabs to insert", tries, err)
 	}
 }
 
