@@ -505,7 +505,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	srv := newHTTPServer(cfg.HTTPAddr, apiServer)
+	srv := app.NewHTTPServer(cfg.HTTPAddr, apiServer)
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.HTTPAddr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
@@ -529,19 +529,6 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 // запрос оценки (service.EssayRequestBudget) с запасом. Оплаченная оценка не обрывается выкладкой (ревью s2b п. 1);
 // systemd ждёт дольше (TimeoutStopSec в deploy/server/tutorless-api@.service).
 var shutdownTimeout = service.EssayRequestBudget() + 10*time.Second
-
-// newHTTPServer — сроки соединений за Caddy. IdleTimeout дольше keepalive Caddy (2 мин): иначе Go закрывал бы
-// соединение ровно тогда, когда Caddy берёт его под новый запрос, и POST получал бы 502.
-func newHTTPServer(addr string, h http.Handler) *http.Server {
-	return &http.Server{
-		Addr:              addr,
-		Handler:           h,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       5 * time.Minute,
-	}
-}
 
 // serveUntilStopped — до сигнала остановки, потом плавная остановка: новые соединения не принимаем, идущие запросы
 // дорабатывают. Выкладка гасит копию сервера, когда Caddy уже переключён на другую (tutorless-activate), поэтому

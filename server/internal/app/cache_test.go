@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/daryaleushkina/greprepapp/server/internal/service"
 )
 
 // failingWriter — соединение, которое оборвалось на записи тела.
@@ -42,5 +45,18 @@ func TestCachedOnOK(t *testing.T) {
 	}
 	if broken.Unwrap() == nil {
 		t.Fatal("Unwrap lost the writer")
+	}
+}
+
+// Сроки сервера — одни для боя и стенда e2e; неравенство «общий срок записи < самый долгий запрос оценки эссе < срок
+// записи оценки» держит тест, а не комментарий (ревью s1 качество п. 5).
+func TestHTTPServerTimeouts(t *testing.T) {
+	t.Parallel()
+	srv := NewHTTPServer(":0", http.NotFoundHandler())
+	if srv.ReadHeaderTimeout <= 0 || srv.ReadTimeout <= 0 || srv.WriteTimeout != WriteTimeout || srv.IdleTimeout <= 2*time.Minute {
+		t.Fatalf("server timeouts: %+v", srv)
+	}
+	if budget := service.EssayRequestBudget(); WriteTimeout >= budget || budget >= EssayWriteTimeout {
+		t.Fatalf("write %v, essay request %v, essay write %v: want write < request < essay write", WriteTimeout, budget, EssayWriteTimeout)
 	}
 }

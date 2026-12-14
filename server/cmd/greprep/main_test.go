@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/app"
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
@@ -432,7 +433,7 @@ func TestShutdownLetsRequestsFinish(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	served := make(chan error, 1)
 	go func() {
-		served <- serveUntilStopped(ctx, newHTTPServer("", h), ln, func(context.Context) error { return nil })
+		served <- serveUntilStopped(ctx, app.NewHTTPServer("", h), ln, func(context.Context) error { return nil })
 	}()
 
 	status := make(chan int, 1)

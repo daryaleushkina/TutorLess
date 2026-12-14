@@ -159,7 +159,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 	}
 
 	servers := []*http.Server{
-		{Addr: apiAddr, Handler: handler, ReadHeaderTimeout: 5 * time.Second},
+		// Тот же сервер со сроками, что в бою: поломку продления срока записи оценки эссе видит и e2e.
+		app.NewHTTPServer(apiAddr, handler),
 		{Addr: oidcAddr, Handler: fake.handler(), ReadHeaderTimeout: 5 * time.Second},
 	}
 	errc := make(chan error, len(servers))

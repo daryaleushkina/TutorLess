@@ -85,8 +85,28 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 	return &App{handler: h, svc: svc}, nil
 }
 
+// Сроки соединений HTTP-сервера API — одни для боя (greprep serve) и стенда e2e (cmd/e2estack): поломку продления срока
+// записи оценки эссе (EssayWriteTimeout) тогда видит и e2e. Сервер стоит за Caddy.
+const (
+	readHeaderTimeout = 5 * time.Second
+	readTimeout       = 15 * time.Second
+	// WriteTimeout — общий срок записи ответа; операции оценки эссе продлевают его до EssayWriteTimeout (essayWrites).
+	WriteTimeout = 30 * time.Second
+	// IdleTimeout дольше keepalive Caddy (2 мин): иначе Go закрывал бы соединение ровно тогда, когда Caddy берёт его под
+	// новый запрос, и POST получал бы 502.
+	idleTimeout = 5 * time.Minute
+)
+
+// NewHTTPServer — HTTP-сервер API со сроками соединений.
+func NewHTTPServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr: addr, Handler: h,
+		ReadHeaderTimeout: readHeaderTimeout, ReadTimeout: readTimeout, WriteTimeout: WriteTimeout, IdleTimeout: idleTimeout,
+	}
+}
+
 // EssayWriteTimeout — срок записи ответа оценки эссе: самый долгий её запрос (service.EssayRequestBudget) с запасом на
-// отправку. Он дольше общего срока записи сервера (WriteTimeout 30 с в cmd/greprep), иначе соединение закрылось бы
+// отправку. Он дольше общего срока записи сервера (WriteTimeout), иначе соединение закрылось бы
 // посреди оценки; выводится из бюджета сервиса, а не задаётся отдельно (ревью s2b п. 1).
 var EssayWriteTimeout = service.EssayRequestBudget() + 5*time.Second
 
