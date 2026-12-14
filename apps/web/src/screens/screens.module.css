@@ -365,5 +365,19 @@ li + li .wordsRow { border-top: var(--size-hairline) solid var(--color-line); }
 @media (hover: hover) and (pointer: fine) { .wordsSlow:hover, .wordsListenQuiet:hover { background: var(--color-surface-3); } }
 @media (prefers-reduced-motion: reduce) { .wordsListen, .wordsListenQuiet { transition: none; } .wordsListen:active, .wordsListenQuiet:active, .wordsSlow:active { transform: none; } }
 
-/* Пробник в «Прогрессе» (#65): карточка как соседние, внутри — та же строка попытки, что на вкладке «Экзамен». */
-.progressMock { gap: var(--space-8); }
+/* Пробник в «Прогрессе» (#65): строка попытки на всю ширину карточки, как строки «Истории» рядом, — иначе поля карточки
+   и строки складываются, и на телефоне название с баллами не помещаются. Кольцо фокуса — внутри: карточка обрезает. */
+.progressCard.progressMock { padding: 0; gap: 0; overflow: hidden; }
+.progressMock h2 { padding: var(--space-20) var(--space-20) var(--space-6); }
+.progressMock .pastAttempt { padding-inline: var(--space-20) var(--space-16); }
+.progressMock .pastAttempt:focus-visible { outline-offset: calc(var(--space-2) * -2); }
+
+/* Строка законченной попытки (PastAttempt): узкая строка — баллы с пометкой одной строкой под названием, иначе название
+   сжимается в столбик по слову и налезает на баллы. 25rem — название в строку, баллы и шеврон рядом с полями строки. */
+.pastAttempt { container-type: inline-size; }
+.pastAttemptMain { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-14); }
+@container (max-width: 25rem) {
+  .pastAttemptMain { flex-direction: column; align-items: flex-start; gap: var(--space-4); }
+  .pastAttemptMain > .pastAttemptScore { flex-direction: row; align-items: baseline; flex-wrap: wrap; column-gap: var(--space-8); }
+  .pastAttemptMain > .rowBodyFull { align-self: stretch; }
+}

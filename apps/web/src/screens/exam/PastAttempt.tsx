@@ -23,9 +23,11 @@ export function PastAttempt({ attempt, title }: { attempt: MockAttemptBrief; tit
   const { t, locale } = useI18n();
   const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' }).format(new Date(attempt.startedAt));
   const scores = [attempt.verbal && `V ${range(attempt.verbal)}`, attempt.quant && `Q ${range(attempt.quant)}`].filter(Boolean).join(' · ');
-  return <Link to="/exam/mock/$attemptId/result" params={{ attemptId: attempt.id }} className={home.row}>
-    <span className={home.rowBody}><b>{title}</b><small>{[date, attempt.scope !== 'full' && t.mock.attemptScope[attempt.scope]].filter(Boolean).join(' · ')}</small></span>
-    <span className={`${home.stat} ${styles.examScore}`}>{scores ? <><b>{scores}</b><small>{t.mock.estimate}</small></> : <small>{t.mock.noEstimate}</small>}</span>
+  return <Link to="/exam/mock/$attemptId/result" params={{ attemptId: attempt.id }} className={`${home.row} ${styles.pastAttempt}`}>
+    <span className={styles.pastAttemptMain}>
+      <span className={`${home.rowBody} ${styles.rowBodyFull}`}><b>{title}</b><small>{[date, attempt.scope !== 'full' && t.mock.attemptScope[attempt.scope]].filter(Boolean).join(' · ')}</small></span>
+      <span className={`${home.stat} ${styles.examScore} ${styles.pastAttemptScore}`}>{scores ? <><b>{scores}</b><small>{t.mock.estimate}</small></> : <small>{t.mock.noEstimate}</small>}</span>
+    </span>
     <ChevronRightIcon />
   </Link>;
 }
