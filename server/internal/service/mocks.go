@@ -383,8 +383,8 @@ func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatc
 			}
 			var numeric []byte
 			if n, ok := ans.NumericAnswer.Get(); ok {
-				if numeric, err = n.MarshalJSON(); err != nil {
-					return a, fmt.Errorf("encode numeric answer: %w", err)
+				if numeric, err = encodeStoredNumeric(numericResponse(n)); err != nil {
+					return a, err
 				}
 			}
 			ids := ans.OptionIds

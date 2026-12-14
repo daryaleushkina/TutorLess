@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -149,10 +150,21 @@ func responseOf(a api.GivenAnswer) training.Response {
 	return out
 }
 
+// Ответ-число в базе (training_items.numeric_answer, mock_answers.numeric_answer, questions.numeric_answer) —
+// доменный training.NumericResponse своими тегами JSON, а не тип договора: правка схемы OpenAPI не должна делать
+// сохранённые ответы нечитаемыми. В api.NumericAnswer и обратно — только на краю, в обработчике.
+func encodeStoredNumeric(n training.NumericResponse) ([]byte, error) {
+	raw, err := json.Marshal(n)
+	if err != nil {
+		return nil, fmt.Errorf("encode numeric answer: %w", err)
+	}
+	return raw, nil
+}
+
 func decodeStoredNumeric(raw []byte) (training.NumericResponse, error) {
-	var value api.NumericAnswer
-	if err := value.UnmarshalJSON(raw); err != nil {
+	var n training.NumericResponse
+	if err := json.Unmarshal(raw, &n); err != nil {
 		return training.NumericResponse{}, fmt.Errorf("decode numeric answer: %w", err)
 	}
-	return numericResponse(value), nil
+	return n, nil
 }

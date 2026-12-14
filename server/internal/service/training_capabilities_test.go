@@ -138,3 +138,33 @@ func TestNativeQuestionTypesAreContractTypes(t *testing.T) {
 		}
 	}
 }
+
+// Ответ-число в базе — доменный тип, не тип договора: строки, записанные прежним кодеком договора, читаются, а
+// поле, которого нет в нынешней схеме (запись более новой версии или убранное из договора), не делает строку
+// нечитаемой — иначе тренировка и пробник с вводом числа отвечали бы 500.
+func TestStoredNumericIsDomainJSON(t *testing.T) {
+	t.Parallel()
+	for _, n := range []training.NumericResponse{{Number: "-2,5"}, {Numerator: "3", Denominator: "4"}} {
+		raw, err := encodeStoredNumeric(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := decodeStoredNumeric(raw)
+		if err != nil || got != n {
+			t.Fatalf("round trip %+v: %s → %+v, %v", n, raw, got, err)
+		}
+	}
+	for raw, want := range map[string]training.NumericResponse{
+		`{"number":"1.5"}`:                    {Number: "1.5"},
+		`{"numerator":"1","denominator":"3"}`: {Numerator: "1", Denominator: "3"},
+		`{"number":"7","unit":"cm"}`:          {Number: "7"},
+	} {
+		got, err := decodeStoredNumeric([]byte(raw))
+		if err != nil || got != want {
+			t.Errorf("decode %s = %+v, %v; want %+v", raw, got, err, want)
+		}
+	}
+	if _, err := decodeStoredNumeric([]byte(`"7"`)); err == nil {
+		t.Error("a bare string decoded as a numeric answer")
+	}
+}

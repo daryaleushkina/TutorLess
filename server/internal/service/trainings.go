@@ -438,9 +438,8 @@ func (s *Service) SubmitTrainingAnswers(ctx context.Context, req *api.AnswerBatc
 			// дошёл: иначе ответ из «будущего» навсегда закрыл бы вопрос для следующих ответов «Проверки».
 			var numeric json.RawMessage
 			if n, ok := a.NumericAnswer.Get(); ok {
-				numeric, err = n.MarshalJSON()
-				if err != nil {
-					return fmt.Errorf("encode numeric answer: %w", err)
+				if numeric, err = encodeStoredNumeric(numericResponse(n)); err != nil {
+					return err
 				}
 			}
 			// Срок «Проверки» здесь не проверяется: таймер и answeredAt — часы устройства, отсчёт идёт с получения
