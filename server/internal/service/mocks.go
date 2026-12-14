@@ -49,6 +49,21 @@ func mockLookupError(err error) error {
 	return fmt.Errorf("get mock attempt: %w", err)
 }
 
+// answerKeyOfItem — ключ ответа из строки вида: попытке, которую отдадут клиенту, вопросы читаются один раз. Поля — как
+// у ListMockAnswerKeys (текст отрывка — только у «выделить предложение»); что заполнены все, держит тест.
+func answerKeyOfItem(r db.ListMockAnswersRow) db.ListMockAnswerKeysRow {
+	k := db.ListMockAnswerKeysRow{
+		Part: r.Part, Position: r.Position, QuestionID: r.QuestionID, OptionIds: r.OptionIds, NumericAnswer: r.NumericAnswer,
+		SentenceID: r.SentenceID, Flagged: r.Flagged, AnsweredAt: r.AnsweredAt, ElapsedMs: r.ElapsedMs, Correct: r.Correct,
+		QuestionType: r.Question.QuestionType, Body: r.Question.Body, Answer: r.Question.Answer,
+		QuestionNumericAnswer: r.Question.NumericAnswer, HasPassage: r.Question.PassageID != nil, HasFigure: r.Question.FigureID != nil,
+	}
+	if training.Type(r.Question.QuestionType) == training.SelectInPassage {
+		k.Passage = r.Passage
+	}
+	return k
+}
+
 // mockRuleError — отказ перехода попытки (mock) в коде договора.
 func mockRuleError(err error) error {
 	switch {
@@ -86,6 +101,9 @@ type mockAttempt struct {
 	parts   []db.MockPart
 	answers []db.ListMockAnswerKeysRow
 	essay   *db.MockEssay
+	// withView — попытку отдадут клиенту: вопросы прочитаны целиком (items) один раз, ключи для правил — из них.
+	withView bool
+	items    []db.ListMockAnswersRow
 }
 
 func (a mockAttempt) part(p mock.Part) (db.MockPart, bool) {
@@ -112,13 +130,23 @@ func partRows[T any](rows []T, p mock.Part, partOf func(T) mock.Part) []T {
 	return out
 }
 
-func loadMockAttempt(ctx context.Context, q *db.Queries, row db.GetMockAttemptRow) (mockAttempt, error) {
-	a := mockAttempt{row: row}
+// loadMockAttempt — попытка; withView — с вопросами целиком для вида (один запрос: ключи берутся из них), иначе
+// только ключи.
+func loadMockAttempt(ctx context.Context, q *db.Queries, row db.GetMockAttemptRow, withView bool) (mockAttempt, error) {
+	a := mockAttempt{row: row, withView: withView}
 	var err error
 	if a.parts, err = q.ListMockParts(ctx, row.ID); err != nil {
 		return mockAttempt{}, fmt.Errorf("list mock parts: %w", err)
 	}
-	if a.answers, err = q.ListMockAnswerKeys(ctx, row.ID); err != nil {
+	if withView {
+		if a.items, err = q.ListMockAnswers(ctx, row.ID); err != nil {
+			return mockAttempt{}, fmt.Errorf("list mock answers: %w", err)
+		}
+		a.answers = make([]db.ListMockAnswerKeysRow, len(a.items))
+		for i, r := range a.items {
+			a.answers[i] = answerKeyOfItem(r)
+		}
+	} else if a.answers, err = q.ListMockAnswerKeys(ctx, row.ID); err != nil {
 		return mockAttempt{}, fmt.Errorf("list mock answer keys: %w", err)
 	}
 	stored, err := q.GetMockEssay(ctx, row.ID)
@@ -132,12 +160,12 @@ func loadMockAttempt(ctx context.Context, q *db.Queries, row db.GetMockAttemptRo
 }
 
 // lockMockAttempt — своя попытка под блокировкой со всем содержимым.
-func lockMockAttempt(ctx context.Context, q *db.Queries, id, userID uuid.UUID) (mockAttempt, error) {
+func lockMockAttempt(ctx context.Context, q *db.Queries, id, userID uuid.UUID, withView bool) (mockAttempt, error) {
 	row, err := q.LockMockAttempt(ctx, db.LockMockAttemptParams{ID: id, UserID: userID})
 	if err != nil {
 		return mockAttempt{}, mockLookupError(err)
 	}
-	return loadMockAttempt(ctx, q, db.GetMockAttemptRow(row))
+	return loadMockAttempt(ctx, q, db.GetMockAttemptRow(row), withView)
 }
 
 // ListMocks — проверенные формы экзамена и свои попытки (макет X1).
@@ -267,7 +295,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 			}
 			untouched := !slices.ContainsFunc(started, func(mp db.MockPart) bool { return mp.StartedAt != nil })
 			if open.FormID == formID && open.Scope == string(req.Scope) && untouched {
-				a, err := lockMockAttempt(tctx, q, open.ID, p.user.ID)
+				a, err := lockMockAttempt(tctx, q, open.ID, p.user.ID, true)
 				if err != nil {
 					return err
 				}
@@ -276,7 +304,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 			}
 			// У человека одна незаконченная попытка: новая бросает прежнюю (экран X1 спрашивает перед этим). Часть,
 			// время которой уже вышло, сначала закрывается «по таймеру»: пройденная по времени мера сохраняет балл.
-			a, err := lockMockAttempt(tctx, q, open.ID, p.user.ID)
+			a, err := lockMockAttempt(tctx, q, open.ID, p.user.ID, false)
 			if err != nil {
 				return err
 			}
@@ -306,7 +334,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 				return fmt.Errorf("create mock part: %w", err)
 			}
 		}
-		a, err := lockMockAttempt(tctx, q, row.ID, p.user.ID)
+		a, err := lockMockAttempt(tctx, q, row.ID, p.user.ID, true)
 		if err != nil {
 			return err
 		}
@@ -365,14 +393,14 @@ func (s *Service) StartMockPart(ctx context.Context, params api.StartMockPartPar
 				return a, fmt.Errorf("mock form %s has %d questions for %s %s, want %d", a.row.FormID, n, measure, *target.Stage, mock.Questions(part))
 			}
 		}
-		return loadMockAttempt(ctx, q, a.row)
+		return reloadMockAttempt(ctx, q, a)
 	})
 }
 
 // SubmitMockAnswers записывает ответы секции из очереди устройства; верность считает сервер.
 func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatch, params api.SubmitMockAnswersParams) error {
 	part := mock.Part(params.Part)
-	err := s.changeMockAttempt(ctx, params.AttemptId, params.XTrainingCapabilities, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
+	err := s.changeMockAttempt(ctx, params.AttemptId, params.XTrainingCapabilities, false, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
 		// Часы устройства не держат часть открытой: через две минуты после дедлайна она закрыта и для ответов.
 		a, err := s.closeExpiredParts(ctx, q, a, now, mockCloseGrace)
 		if err != nil {
@@ -477,7 +505,7 @@ func (s *Service) SaveMockEssay(ctx context.Context, req *api.MockEssay, params 
 	}
 	// Текста на сервере ещё нет — версия 0 (договор MockEssayPart.revision).
 	saved := api.EssaySaved{Revision: api.NewOptInt64(0)}
-	err := s.changeMockAttempt(ctx, params.AttemptId, api.OptString{}, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
+	err := s.changeMockAttempt(ctx, params.AttemptId, api.OptString{}, false, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
 		a, err := s.closeExpiredParts(ctx, q, a, now, mockCloseGrace)
 		if err != nil {
 			return a, err
@@ -573,7 +601,7 @@ func (s *Service) AbandonMockAttempt(ctx context.Context, params api.AbandonMock
 // попытки, ответ — попытка после изменения.
 func (s *Service) withMockAttempt(ctx context.Context, id uuid.UUID, capsHeader api.OptString, change func(context.Context, *db.Queries, mockAttempt, time.Time) (mockAttempt, error)) (*api.MockAttempt, error) {
 	var out *api.MockAttempt
-	err := s.changeMockAttempt(ctx, id, capsHeader, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
+	err := s.changeMockAttempt(ctx, id, capsHeader, true, func(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (mockAttempt, error) {
 		a, err := change(ctx, q, a, now)
 		if err != nil {
 			return a, err
@@ -589,7 +617,7 @@ func (s *Service) withMockAttempt(ctx context.Context, id uuid.UUID, capsHeader 
 
 // changeMockAttempt — то же без вида попытки: ответы и автосохранение эссе его не отдают, и строить его — читать и
 // собирать разборы всех вопросов на каждый ответ (ревью s2b п. 30).
-func (s *Service) changeMockAttempt(ctx context.Context, id uuid.UUID, capsHeader api.OptString, change func(context.Context, *db.Queries, mockAttempt, time.Time) (mockAttempt, error)) error {
+func (s *Service) changeMockAttempt(ctx context.Context, id uuid.UUID, capsHeader api.OptString, withView bool, change func(context.Context, *db.Queries, mockAttempt, time.Time) (mockAttempt, error)) error {
 	p, err := s.trainee(ctx)
 	if err != nil {
 		return err
@@ -603,7 +631,7 @@ func (s *Service) changeMockAttempt(ctx context.Context, id uuid.UUID, capsHeade
 		caps = &c
 	}
 	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
-		a, err := lockMockAttempt(tctx, q, id, p.user.ID)
+		a, err := lockMockAttempt(tctx, q, id, p.user.ID, withView)
 		if err != nil {
 			return err
 		}
@@ -727,7 +755,7 @@ func reloadMockAttempt(ctx context.Context, q *db.Queries, a mockAttempt) (mockA
 	if err != nil {
 		return a, mockLookupError(err)
 	}
-	return loadMockAttempt(ctx, q, row)
+	return loadMockAttempt(ctx, q, row, a.withView)
 }
 
 // mockMeasures — итог мер охвата по закрытым секциям (docs/SCORING.md, §2–6).
@@ -826,7 +854,7 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 	if row.FinishedAt == nil {
 		return nil, apperr.New(apperr.MockInProgress, "mock attempt is not finished", nil)
 	}
-	a, err := loadMockAttempt(qctx, s.q, row)
+	a, err := loadMockAttempt(qctx, s.q, row, false)
 	if err != nil {
 		return nil, err
 	}
@@ -940,8 +968,8 @@ func mockResponseOf(a api.MockGivenAnswer) training.Response {
 // mockAttemptView — попытка для клиента. Вопросы — только у начатых секций; ключ и разбор — только у закрытых. Вопросы
 // с условием и разбором дочитываются здесь: изменения попытки их не читают (ревью s2b п. 30).
 func mockAttemptView(ctx context.Context, q *db.Queries, a mockAttempt, now time.Time) (*api.MockAttempt, error) {
-	var items []db.ListMockAnswersRow
-	if slices.ContainsFunc(a.parts, func(mp db.MockPart) bool { return mp.StartedAt != nil }) {
+	items := a.items
+	if !a.withView && slices.ContainsFunc(a.parts, func(mp db.MockPart) bool { return mp.StartedAt != nil }) {
 		var err error
 		if items, err = q.ListMockAnswers(ctx, a.row.ID); err != nil {
 			return nil, fmt.Errorf("list mock answers: %w", err)

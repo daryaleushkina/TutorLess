@@ -106,8 +106,8 @@ type Closing struct {
 	TimedOut bool
 }
 
-// Finish — закрытие части p по запросу клиента: конец — по часам устройства, но не раньше старта, не позже now и не
-// позже дедлайна; конец на дедлайне или позже — «вышло время». done — часть уже закрыта (повтор или закрыта по
+// Finish — закрытие части p по запросу клиента: конец — по часам устройства, но не позже now и дедлайна и не раньше
+// старта (она главнее); конец на дедлайне или позже — «вышло время». done — часть уже закрыта (повтор или закрыта по
 // таймеру): та же попытка без изменений.
 func (a Attempt) Finish(p Part, requested time.Time, timedOut bool, now time.Time) (c Closing, done bool, err error) {
 	target, ok := a.Part(p)
@@ -119,12 +119,13 @@ func (a Attempt) Finish(p Part, requested time.Time, timedOut bool, now time.Tim
 	case a.FinishedAt != nil:
 		return Closing{}, false, ErrFinished
 	}
+	// Нижняя граница — последней: часы сервера, ушедшие назад раньше старта, не дадут конец раньше начала.
 	end := requested
-	if end.Before(*target.StartedAt) {
-		end = *target.StartedAt
-	}
 	if end.After(now) {
 		end = now
+	}
+	if end.Before(*target.StartedAt) {
+		end = *target.StartedAt
 	}
 	timedOut = timedOut || !end.Before(*target.Deadline)
 	if end.After(*target.Deadline) {

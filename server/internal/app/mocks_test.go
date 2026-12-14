@@ -763,7 +763,8 @@ func TestMockStorageFailures(t *testing.T) {
 		sql   string
 		do    step
 	}{
-		{"list forms", "", nil, "ALTER TABLE mock_forms RENAME TO unavailable_forms", get("/api/mocks?exam=gre")},
+		// Представление следует за переименованной таблицей — ломается само представление (список форм).
+		{"list forms", "", nil, "ALTER VIEW open_mock_forms RENAME TO unavailable_open_forms", get("/api/mocks?exam=gre")},
 		{"list attempts", "", nil, "ALTER TABLE mock_attempts RENAME TO unavailable_attempts", get("/api/mocks?exam=gre")},
 		{"next part of the open attempt", "verbal", nil, "ALTER TABLE mock_parts RENAME TO unavailable_parts", get("/api/mocks?exam=gre")},
 		{"form needs", "", nil, "ALTER TABLE mock_form_items RENAME TO unavailable_items", post("/api/mocks/attempts", map[string]any{"formId": "dev-practice-1", "scope": "full"})},

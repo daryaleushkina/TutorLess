@@ -114,6 +114,7 @@ func TestAttemptFinish(t *testing.T) {
 		{"after the deadline", at(25), false, at(25), at(18), true},
 		{"exactly at the deadline", at(18), false, at(20), at(18), true},
 		{"the device says time is up", at(10), true, at(10), at(10), true},
+		{"server clock went back before the start", at(-5), false, at(-2), at(0), false},
 	} {
 		got, done, err := running.Finish(Verbal1, *c.requested, c.reported, *c.now)
 		if err != nil || done || !got.End.Equal(*c.end) || got.TimedOut != c.timedOut || got.Part.Part != Verbal1 {
