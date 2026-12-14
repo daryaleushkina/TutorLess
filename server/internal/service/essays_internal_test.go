@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 )
 
@@ -124,5 +126,23 @@ func TestScoreAndTipsMarksTheCutCall(t *testing.T) {
 	cancel()
 	if _, _, err := scoreAndTips(ctx, cutScorer{}, essay.Task{}, "Body.", "ru"); errors.Is(err, errCallCut) {
 		t.Fatalf("the evaluation's own end marked as a cut call: %v", err)
+	}
+}
+
+// Совет к переписанному абзацу — по абзацу текста оценки, только если такой абзац в нём один: номер в запросе — абзац
+// текущего текста, подсказки по номеру у текста оценки нет. Два одинаковых абзаца — совет ищется по цитате.
+func TestTipOfParagraphNeedsAUniqueParagraph(t *testing.T) {
+	t.Parallel()
+	tips, err := json.Marshal([]essay.Tip{{Paragraph: 1, Quote: "never quoted", Title: "Tip one"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := db.EssayEvaluation{EssayBody: "Opening.\n\nRepeated paragraph.\n\nRepeated paragraph.", Tips: tips}
+	if tip, found, err := tipOfParagraph(last, "Repeated paragraph."); err != nil || found {
+		t.Fatalf("a repeated paragraph picked tip %+v, %v", tip, err)
+	}
+	last.EssayBody = "Opening.\n\nRepeated paragraph.\n\nClosing."
+	if tip, found, err := tipOfParagraph(last, "Repeated paragraph."); err != nil || !found || tip.Title != "Tip one" {
+		t.Fatalf("the only such paragraph: %+v, %v, %v", tip, found, err)
 	}
 }

@@ -42,6 +42,15 @@ func TestTopicValidate(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrTopic", c.name, err)
 		}
 	}
+	// Своя тема: утверждение ровно minOwnClaim знаков проходит, на знак короче — нет.
+	own := Topic{Claim: strings.Repeat("я", minOwnClaim), Instructions: ok.Instructions}
+	if err := own.ValidateOwn(); err != nil {
+		t.Fatalf("own claim of exactly %d characters: %v", minOwnClaim, err)
+	}
+	own.Claim = strings.Repeat("я", minOwnClaim-1)
+	if err := own.ValidateOwn(); !errors.Is(err, ErrTopic) {
+		t.Fatalf("own claim of %d characters: %v", minOwnClaim-1, err)
+	}
 	at := Topic{Claim: strings.Repeat("я", MaxClaim), Instructions: strings.Repeat("x", MaxInstructions)}
 	if err := at.Validate(); err != nil {
 		t.Fatalf("exactly at the limits: %v", err)
