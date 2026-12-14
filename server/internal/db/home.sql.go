@@ -17,9 +17,8 @@ SELECT count(*)::integer AS mistakes
 FROM user_question_state s
 JOIN questions q ON q.id = s.question_id AND q.status = 'approved'
 WHERE s.user_id = $1 AND s.exam_id = $2 AND s.last_correct = false
-  AND q.question_type = ANY ($3::text[])
-  AND ($4::boolean OR q.passage_id IS NULL)
-  AND ($5::boolean OR q.figure_id IS NULL)
+  AND question_fits(q.question_type, q.passage_id, q.figure_id, $3::text[],
+                    $4::boolean, $5::boolean)
 `
 
 type CountHomeMistakesParams struct {
@@ -96,15 +95,14 @@ JOIN training_items i ON i.training_id = tr.id
 JOIN questions q ON q.id = i.question_id
 WHERE tr.user_id = $1 AND tr.exam_id = $2
   AND tr.last_answered_at >= $3::timestamptz
-  AND q.question_type = ANY ($4::text[])
-  AND ($5::boolean OR q.passage_id IS NULL)
-  AND ($6::boolean OR q.figure_id IS NULL)
+  AND question_fits(q.question_type, q.passage_id, q.figure_id, $4::text[],
+                    $5::boolean, $6::boolean)
   AND i.answered_at >= $3::timestamptz AND i.answered_at <= $7::timestamptz
   AND i.correct IS NOT NULL
 GROUP BY q.question_type, tr.section
 HAVING count(*) >= $8::integer
   AND count(*) FILTER (WHERE i.correct) * 100 < count(*) * $9::integer
-ORDER BY accuracy, q.question_type LIMIT 1
+ORDER BY accuracy, array_position($10::text[], q.question_type), tr.section COLLATE "C" LIMIT 1
 `
 
 type GetHomeWeakSpotParams struct {
@@ -117,6 +115,7 @@ type GetHomeWeakSpotParams struct {
 	Until          time.Time
 	MinAnswers     int
 	BelowPercent   int
+	TypeOrder      []string
 }
 
 type GetHomeWeakSpotRow struct {
@@ -125,7 +124,9 @@ type GetHomeWeakSpotRow struct {
 	Accuracy     float64
 }
 
-// Окно читает только тренировки с последним ответом в окне (индекс trainings_user_exam_answered_idx).
+// Окно читает только тренировки с последним ответом в окне (индекс trainings_user_exam_answered_idx). Ничью решает
+// порядок типов договора (type_order, как в «Прогрессе»), затем раздел побайтово — не сортировка базы: главная и
+// «Прогресс» выбирают слабое место одинаково и детерминированно.
 func (q *Queries) GetHomeWeakSpot(ctx context.Context, arg GetHomeWeakSpotParams) (GetHomeWeakSpotRow, error) {
 	row := q.db.QueryRow(ctx, getHomeWeakSpot,
 		arg.UserID,
@@ -137,6 +138,7 @@ func (q *Queries) GetHomeWeakSpot(ctx context.Context, arg GetHomeWeakSpotParams
 		arg.Until,
 		arg.MinAnswers,
 		arg.BelowPercent,
+		arg.TypeOrder,
 	)
 	var i GetHomeWeakSpotRow
 	err := row.Scan(&i.QuestionType, &i.Section, &i.Accuracy)

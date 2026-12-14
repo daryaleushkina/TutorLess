@@ -36,9 +36,9 @@ RETURNING revision, saved_at;
 -- name: SaveEssayBodyIfMatch :one
 -- С If-Match: правка той версии, что видел клиент (revisions — версии из заголовка, NULL — «*», любая). Порядок — по
 -- версии, а не по часам устройств; отметка сохранения назад не идёт. Нет строки — версия разошлась.
-UPDATE essays SET body = @body, words = @words, saved_at = GREATEST(saved_at, @saved_at),
-                  revision = revision + (body IS DISTINCT FROM @body)::int
-WHERE id = @id AND user_id = @user_id AND kind = 'training'
+UPDATE essays SET body = sqlc.arg(body), words = sqlc.arg(words), saved_at = GREATEST(saved_at, sqlc.arg(saved_at)),
+                  revision = revision + (body IS DISTINCT FROM sqlc.arg(body))::int
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND kind = 'training'
   AND (sqlc.narg(revisions)::bigint[] IS NULL OR revision = ANY(sqlc.narg(revisions)::bigint[]))
 RETURNING revision, saved_at;
 

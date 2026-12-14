@@ -153,9 +153,9 @@ RETURNING revision, saved_at;
 -- name: SaveMockEssayIfMatch :one
 -- С If-Match: правка той версии, что видел клиент (revisions — версии из заголовка, NULL — «*», любой записанный
 -- текст). Нет строки — версия разошлась или текста ещё нет.
-UPDATE mock_essays SET body = @body, saved_at = GREATEST(saved_at, @saved_at),
-                       revision = revision + (body IS DISTINCT FROM @body)::int
-WHERE attempt_id = @attempt_id AND (sqlc.narg(revisions)::bigint[] IS NULL OR revision = ANY(sqlc.narg(revisions)::bigint[]))
+UPDATE mock_essays SET body = sqlc.arg(body), saved_at = GREATEST(saved_at, sqlc.arg(saved_at)),
+                       revision = revision + (body IS DISTINCT FROM sqlc.arg(body))::int
+WHERE attempt_id = sqlc.arg(attempt_id) AND (sqlc.narg(revisions)::bigint[] IS NULL OR revision = ANY(sqlc.narg(revisions)::bigint[]))
 RETURNING revision, saved_at;
 
 -- Меры этой формы, которые человек уже начинал в прежних попытках: вопросы знакомы.

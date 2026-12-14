@@ -209,9 +209,8 @@ WITH answers AS (
   JOIN questions q ON q.id = i.question_id
   WHERE tr.user_id = $2 AND tr.exam_id = $3
     AND tr.last_answered_at >= $4::timestamptz
-    AND q.question_type = ANY ($5::text[])
-    AND ($6::boolean OR q.passage_id IS NULL)
-    AND ($7::boolean OR q.figure_id IS NULL)
+    AND question_fits(q.question_type, q.passage_id, q.figure_id, $5::text[],
+                      $6::boolean, $7::boolean)
     AND i.answered_at >= $4::timestamptz AND i.answered_at <= $8::timestamptz
     AND i.correct IS NOT NULL
 ), weakest AS (
@@ -254,7 +253,7 @@ type GetProgressWeakTopicRow struct {
 	QuestionType string
 }
 
-// Самая слабая тема за окно — те же пороги и фильтры форм, что у GetHomeWeakSpot, но по теме.
+// Самая слабая тема за окно — те же пороги, фильтр форм (question_fits) и ничьи по типам, что у GetHomeWeakSpot, но по теме.
 // Доля верных сравнивается в double precision: деление округляется корректно, поэтому равные дроби
 // (3/10 и 6/20) дают равные значения, и ничью решает topic_id. COLLATE "C" — побайтовый порядок id,
 // не зависящий от локали базы. Окно читает только тренировки с последним ответом в окне.
@@ -292,9 +291,8 @@ CROSS JOIN LATERAL (
   SELECT count(*)::integer AS size,
          count(i.correct)::integer AS answered,
          count(*) FILTER (WHERE i.correct)::integer AS correct,
-         coalesce(bool_and(q.question_type = ANY ($1::text[])
-           AND ($2::boolean OR q.passage_id IS NULL)
-           AND ($3::boolean OR q.figure_id IS NULL)), true) AS compatible
+         coalesce(bool_and(question_fits(q.question_type, q.passage_id, q.figure_id, $1::text[],
+             $2::boolean, $3::boolean)), true) AS compatible
   FROM training_items i JOIN questions q ON q.id = i.question_id
   WHERE i.training_id = tr.id
 ) c

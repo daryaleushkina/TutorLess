@@ -172,9 +172,8 @@ SELECT (last.request || jsonb_build_object('exam', last.exam_id))::jsonb AS requ
 FROM last
 CROSS JOIN LATERAL (
   SELECT count(*)::integer AS size,
-         coalesce(bool_and(q.question_type = ANY ($1::text[])
-           AND ($2::boolean OR q.passage_id IS NULL)
-           AND ($3::boolean OR q.figure_id IS NULL)), true)::boolean AS compatible
+         coalesce(bool_and(question_fits(q.question_type, q.passage_id, q.figure_id, $1::text[],
+             $2::boolean, $3::boolean)), true)::boolean AS compatible
   FROM training_items i JOIN questions q ON q.id = i.question_id
   WHERE i.training_id = last.id
 ) items
@@ -291,7 +290,9 @@ func (q *Queries) GetTraining(ctx context.Context, arg GetTrainingParams) (Train
 
 const importQuestion = `-- name: ImportQuestion :execrows
 INSERT INTO questions (id, question_type, topic_id, difficulty, status, body, answer, explanation, numeric_answer, passage_id, figure_id, usage)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10, $11,
+        $12)
 ON CONFLICT (id) DO UPDATE SET question_type = excluded.question_type, topic_id = excluded.topic_id,
   difficulty = excluded.difficulty, body = excluded.body, answer = excluded.answer,
   explanation = excluded.explanation, numeric_answer = excluded.numeric_answer,
@@ -697,9 +698,8 @@ WHERE q.status = 'approved' AND q.usage = 'training'
   AND (NOT $1::boolean OR s.last_correct = false)
   AND t.exam_id = $2
   AND t.section = $3
-  AND q.question_type = ANY ($4::text[])
-  AND ($5::boolean OR q.passage_id IS NULL)
-  AND ($6::boolean OR q.figure_id IS NULL)
+  AND question_fits(q.question_type, q.passage_id, q.figure_id, $4::text[],
+                    $5::boolean, $6::boolean)
   AND (cardinality($7::text[]) = 0 OR q.topic_id = ANY ($7::text[]))
   AND ($8::text IS NULL OR q.difficulty = $8::text)
 ORDER BY coalesce($3::text = ANY (s.sections), false), random()

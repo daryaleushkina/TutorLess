@@ -113,7 +113,7 @@ func (s *Service) GetHome(ctx context.Context, params api.GetHomeParams) (*api.H
 		weak, err := q.GetHomeWeakSpot(qctx, db.GetHomeWeakSpotParams{
 			UserID: p.user.ID, ExamID: string(exam), Since: now.Add(-weakSpotWindow), Until: now,
 			SupportedTypes: caps.strings(), WithPassage: caps.Passage, WithFigure: caps.Figure,
-			MinAnswers: weakMinAnswers, BelowPercent: weakBelowPercent,
+			MinAnswers: weakMinAnswers, BelowPercent: weakBelowPercent, TypeOrder: questionTypeOrder,
 		})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("home weak spot: %w", err)

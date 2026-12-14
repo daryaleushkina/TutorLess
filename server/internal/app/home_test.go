@@ -277,6 +277,22 @@ func TestHomeWeakSpotRanksAndWindow(t *testing.T) {
 	}
 }
 
+// Ничья точности решается порядком типов договора, как в «Прогрессе», а не сортировкой базы: text_completion в
+// договоре раньше multiple_choice, хотя по алфавиту позже.
+func TestHomeWeakSpotTieFollowsContractOrder(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.seed(t)
+	token, _ := e.devSignIn(t, "home-tie", "")
+	history(t, e, token, practice("quant", 5, "multiple_choice"), time.Now().Add(-2*time.Hour), 1)
+	history(t, e, token, practice("quant", 5, "multiple_choice"), time.Now().Add(-90*time.Minute), 1)
+	history(t, e, token, practice("verbal", 10, "text_completion"), time.Now().Add(-time.Hour), 2)
+	r := home(t, e, token, "gre", "UTC")
+	if weak := r.body["weakSpot"].(map[string]any); weak["questionType"] != "text_completion" || weak["accuracy"] != float64(20) {
+		t.Fatalf("tie at 20%%: %s", r.raw)
+	}
+}
+
 func TestHomeIsolatesForeignExamHistory(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, nil)

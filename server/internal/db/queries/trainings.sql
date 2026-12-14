@@ -31,9 +31,8 @@ SELECT (last.request || jsonb_build_object('exam', last.exam_id))::jsonb AS requ
 FROM last
 CROSS JOIN LATERAL (
   SELECT count(*)::integer AS size,
-         coalesce(bool_and(q.question_type = ANY (sqlc.arg(supported_types)::text[])
-           AND (sqlc.arg(with_passage)::boolean OR q.passage_id IS NULL)
-           AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL)), true)::boolean AS compatible
+         coalesce(bool_and(question_fits(q.question_type, q.passage_id, q.figure_id, sqlc.arg(supported_types)::text[],
+             sqlc.arg(with_passage)::boolean, sqlc.arg(with_figure)::boolean)), true)::boolean AS compatible
   FROM training_items i JOIN questions q ON q.id = i.question_id
   WHERE i.training_id = last.id
 ) items;
@@ -56,9 +55,8 @@ WHERE q.status = 'approved' AND q.usage = 'training'
   AND (NOT sqlc.arg(mistakes_only)::boolean OR s.last_correct = false)
   AND t.exam_id = sqlc.arg(exam_id)
   AND t.section = sqlc.arg(section)
-  AND q.question_type = ANY (sqlc.arg(question_types)::text[])
-  AND (sqlc.arg(with_passage)::boolean OR q.passage_id IS NULL)
-  AND (sqlc.arg(with_figure)::boolean OR q.figure_id IS NULL)
+  AND question_fits(q.question_type, q.passage_id, q.figure_id, sqlc.arg(question_types)::text[],
+                    sqlc.arg(with_passage)::boolean, sqlc.arg(with_figure)::boolean)
   AND (cardinality(sqlc.arg(topic_ids)::text[]) = 0 OR q.topic_id = ANY (sqlc.arg(topic_ids)::text[]))
   AND (sqlc.narg(difficulty)::text IS NULL OR q.difficulty = sqlc.narg(difficulty)::text)
 ORDER BY coalesce(sqlc.arg(section)::text = ANY (s.sections), false), random()
@@ -188,7 +186,9 @@ ON CONFLICT (id) DO UPDATE SET question_type = excluded.question_type, topic_id 
 -- строку не трогает (0 строк, updated_at прежний).
 -- name: ImportQuestion :execrows
 INSERT INTO questions (id, question_type, topic_id, difficulty, status, body, answer, explanation, numeric_answer, passage_id, figure_id, usage)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, sqlc.arg(usage))
+VALUES (sqlc.arg(id), sqlc.arg(question_type), sqlc.arg(topic_id), sqlc.arg(difficulty), sqlc.arg(status), sqlc.arg(body),
+        sqlc.arg(answer), sqlc.arg(explanation), sqlc.narg(numeric_answer), sqlc.narg(passage_id), sqlc.narg(figure_id),
+        sqlc.arg(usage))
 ON CONFLICT (id) DO UPDATE SET question_type = excluded.question_type, topic_id = excluded.topic_id,
   difficulty = excluded.difficulty, body = excluded.body, answer = excluded.answer,
   explanation = excluded.explanation, numeric_answer = excluded.numeric_answer,
