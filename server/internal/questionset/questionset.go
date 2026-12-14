@@ -5,12 +5,10 @@
 package questionset
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -19,6 +17,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
@@ -55,14 +54,9 @@ type Set struct {
 
 // Parse разбирает файл набора: лишнее поле или данные после объекта — ошибка, а не молча выброшенный контент.
 func Parse(data []byte) (Set, error) {
-	var s Set
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&s); err != nil {
+	s, err := strictjson.Decode[Set](data)
+	if err != nil {
 		return Set{}, fmt.Errorf("decode question set: %w", err)
-	}
-	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return Set{}, errors.New("question set contains trailing data")
 	}
 	if err := Validate(s); err != nil {
 		return Set{}, err

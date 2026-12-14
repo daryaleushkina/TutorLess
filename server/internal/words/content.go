@@ -2,12 +2,12 @@
 package words
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"unicode/utf8"
+
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 )
 
 // Sense — значение карточки так, как оно хранится в базе (words.senses) и лежит в файле контента. Свой тип, а не
@@ -59,17 +59,12 @@ func (f *fileText) UnmarshalJSON(data []byte) error {
 // ParseCardSenses — значения карточки из файла контента, ввод снаружи: неизвестные поля (в том числе ключи
 // озвучки — их ставит сервер по таблице word_audio), null, пустые строки и хвост после массива — отказ.
 func ParseCardSenses(data []byte) ([]Sense, error) {
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	var raw []fileSense
-	if err := d.Decode(&raw); err != nil {
+	raw, err := strictjson.Decode[[]fileSense](data)
+	if err != nil {
 		return nil, fmt.Errorf("decode word senses: %w", err)
 	}
 	if raw == nil {
 		return nil, errors.New("word senses must be an array")
-	}
-	if err := d.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return nil, errors.New("word senses contain trailing data")
 	}
 	out := make([]Sense, 0, len(raw))
 	for i, r := range raw {

@@ -16,6 +16,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 	"github.com/daryaleushkina/greprepapp/server/internal/wordaudio"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
@@ -32,10 +33,8 @@ func decodeWordCursor(raw, exam, prefix string) (wordCursor, error) {
 	if err != nil {
 		return wordCursor{}, fmt.Errorf("decode word cursor: %w", err)
 	}
-	var c wordCursor
-	d := json.NewDecoder(strings.NewReader(string(data)))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&c); err != nil {
+	c, err := strictjson.Decode[wordCursor](data)
+	if err != nil {
 		return c, fmt.Errorf("parse word cursor: %w", err)
 	}
 	// Повторная сериализация также отсеивает хвост, дубли полей и неканоническую форму.

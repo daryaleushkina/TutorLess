@@ -21,6 +21,8 @@ func TestParse(t *testing.T) {
 	bad := map[string]string{
 		"extra field":       strings.Replace(ok, `"exam":"gre"`, `"exam":"gre","x":1`, 1),
 		"trailing":          ok + "{}",
+		"extra brace":       ok + "}", // More() его не видел (ревью s2 качество п. 12)
+		"key in other case": strings.Replace(ok, `"exam":`, `"Exam":`, 1),
 		"exam":              strings.Replace(ok, `"gre"`, `"toefl"`, 1),
 		"empty":             `{"exam":"gre","topics":[]}`,
 		"id":                strings.Replace(ok, `"id":"a"`, `"id":"A b"`, 1),

@@ -4,7 +4,6 @@
 package mockform
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +21,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/mock"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
@@ -80,9 +80,7 @@ func Parse(data []byte) (Form, error) {
 	}
 	delete(top, "mock")
 	var f Form
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f.Layout); err != nil {
+	if err := strictjson.Into(raw, &f.Layout); err != nil {
 		return Form{}, fmt.Errorf("decode mock block: %w", err)
 	}
 	rest, err := json.Marshal(top)

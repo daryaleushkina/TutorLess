@@ -6,11 +6,8 @@
 package theory
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
@@ -131,14 +129,9 @@ var fieldsOf = map[Kind][]string{
 
 // Parse разбирает файл статей: лишнее поле или данные после объекта — ошибка, а не молча выброшенный контент.
 func Parse(data []byte) (File, error) {
-	var f File
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil {
+	f, err := strictjson.Decode[File](data)
+	if err != nil {
 		return File{}, fmt.Errorf("decode theory: %w", err)
-	}
-	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return File{}, errors.New("theory file contains trailing data")
 	}
 	if err := Validate(f); err != nil {
 		return File{}, err

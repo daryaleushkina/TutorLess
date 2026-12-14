@@ -4,10 +4,8 @@
 package essaytopics
 
 import (
-	"bytes"
 	"context"
 	_ "embed" // темы-образцы
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -20,6 +18,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 )
 
 // Sample — пять своих тем для тестов сервера, стенда e2e и `greprep seed-dev`; тот же файл берут тесты приложений.
@@ -44,14 +43,9 @@ var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 // Parse — разбор с запретом лишних полей и проверкой.
 func Parse(data []byte) (File, error) {
-	var f File
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil {
+	f, err := strictjson.Decode[File](data)
+	if err != nil {
 		return File{}, fmt.Errorf("parse essay topics: %w", err)
-	}
-	if dec.More() {
-		return File{}, errors.New("parse essay topics: trailing data")
 	}
 	return f, Validate(f)
 }

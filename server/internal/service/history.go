@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -14,6 +13,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
@@ -44,10 +44,8 @@ func decodeHistoryCursor(raw, exam, section string) (historyCursor, error) {
 	if err != nil {
 		return historyCursor{}, fmt.Errorf("decode history cursor: %w", err)
 	}
-	var c historyCursor
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&c); err != nil {
+	c, err := strictjson.Decode[historyCursor](data)
+	if err != nil {
 		return historyCursor{}, fmt.Errorf("parse history cursor: %w", err)
 	}
 	// Повторная сериализация отсеивает хвост, дубли полей и неканоническую запись — курсор выдаёт только сервер.

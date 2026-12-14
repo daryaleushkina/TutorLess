@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 )
 
 // cardLine — строка файла карточек (приватный TutorLess-content/vocab/cards/*.jsonl).
@@ -79,14 +80,9 @@ func ReadCards(r io.Reader) ([]Card, error) {
 }
 
 func parseCard(raw []byte) (Card, error) {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	var l cardLine
-	if err := d.Decode(&l); err != nil {
+	l, err := strictjson.Decode[cardLine](raw)
+	if err != nil {
 		return Card{}, fmt.Errorf("decode card: %w", err)
-	}
-	if err := d.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return Card{}, errors.New("card line contains trailing data")
 	}
 	if err := validateEntry(Entry{Lemma: l.Lemma, Rank: l.Rank}); err != nil {
 		return Card{}, err

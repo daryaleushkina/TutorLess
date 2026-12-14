@@ -25,6 +25,7 @@ import (
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 )
 
 // maxFileBytes ограничивает файл набора: весь TOEFL 2026 вместе с GRE занимает единицы мегабайт.
@@ -33,15 +34,6 @@ const maxFileBytes = 256 << 20
 // maxBodyBytes — предел задания в компактном JSON. Таблица держит запас (262144 байта нормализованного jsonb):
 // jsonb::text добавляет пробелы после «:» и «,».
 const maxBodyBytes = 65536
-
-// Ключи файла сверяются точно: encoding/json сопоставляет имена без учёта регистра, и «Id» молча заменил бы «id».
-var (
-	recallKeys = []string{
-		"id", "exam", "section", "task_type", "origin", "completeness", "topic_ru", "body",
-		"answer_source", "exam_dates", "reports", "sources", "note",
-	}
-	sourceKeys = []string{"url", "name", "region", "lang", "posted"}
-)
 
 var (
 	idPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -210,37 +202,6 @@ func hasNUL(v any) bool {
 	return false
 }
 
-func exactKeys(raw json.RawMessage, allowed []string) error {
-	var keys map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &keys); err != nil {
-		return errors.New("must be a JSON object")
-	}
-	for k := range keys {
-		if !slices.Contains(allowed, k) {
-			return fmt.Errorf("unknown field %q", k)
-		}
-	}
-	return nil
-}
-
-func checkKeys(raw json.RawMessage) error {
-	if err := exactKeys(raw, recallKeys); err != nil {
-		return err
-	}
-	var r struct {
-		Sources []json.RawMessage `json:"sources"`
-	}
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return errors.New("sources must be an array of objects")
-	}
-	for _, s := range r.Sources {
-		if err := exactKeys(s, sourceKeys); err != nil {
-			return fmt.Errorf("source: %w", err)
-		}
-	}
-	return nil
-}
-
 // ReadJSON читает и проверяет весь файл; одна ошибка — и ничего не импортируется.
 func ReadJSON(reader io.Reader, exam string) ([]Recall, error) {
 	data, err := io.ReadAll(io.LimitReader(reader, maxFileBytes+1))
@@ -250,14 +211,9 @@ func ReadJSON(reader io.Reader, exam string) ([]Recall, error) {
 	if len(data) > maxFileBytes {
 		return nil, fmt.Errorf("recalls file is larger than %d bytes", maxFileBytes)
 	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	var raws []json.RawMessage
-	if err := dec.Decode(&raws); err != nil {
+	raws, err := strictjson.Decode[[]json.RawMessage](data)
+	if err != nil {
 		return nil, fmt.Errorf("decode recalls: %w", err)
-	}
-	// Хвост после массива — только пробелы: More() не видит лишних «]» и «}», Token() их видит.
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("decode recalls: data after the array")
 	}
 	if len(raws) == 0 {
 		return nil, errors.New("recalls file contains no recalls")
@@ -265,15 +221,13 @@ func ReadJSON(reader io.Reader, exam string) ([]Recall, error) {
 	recalls := make([]Recall, len(raws))
 	seen := map[string]bool{}
 	for i, raw := range raws {
-		if err := checkKeys(raw); err != nil {
+		// Ключи — ровно как в тегах, и у источников тоже: encoding/json сопоставляет имена без учёта регистра, и «Id»
+		// молча заменил бы «id».
+		r, err := strictjson.Decode[Recall](raw)
+		if err != nil {
 			return nil, fmt.Errorf("recall %d: %w", i+1, err)
 		}
-		strict := json.NewDecoder(bytes.NewReader(raw))
-		strict.DisallowUnknownFields()
-		if err := strict.Decode(&recalls[i]); err != nil {
-			return nil, fmt.Errorf("recall %d: %w", i+1, err)
-		}
-		r := recalls[i]
+		recalls[i] = r
 		if err := validate(r, exam); err != nil {
 			return nil, fmt.Errorf("recall %d (%s): %w", i+1, r.ID, err)
 		}

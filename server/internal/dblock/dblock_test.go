@@ -42,10 +42,11 @@ func TestLockQueues(t *testing.T) {
 	if err := Share(ctx, held, QuestionContent, ""); err != nil {
 		t.Fatal(err)
 	}
-	// try — взять блокировку во второй транзакции за 200 мс: true — взяла, false — ждала.
-	try := func(take func(context.Context, *db.Queries) error) bool {
+	// try — взять блокировку во второй транзакции за wait: true — взяла, false — ждала. Свободную ждём долго (под
+	// нагрузкой Мака и начало транзакции бывает небыстрым), занятую — коротко.
+	try := func(take func(context.Context, *db.Queries) error, wait time.Duration) bool {
 		t.Helper()
-		tctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		tctx, cancel := context.WithTimeout(ctx, wait)
 		defer cancel()
 		err := pgx.BeginFunc(tctx, pool, func(tx pgx.Tx) error { return take(tctx, db.New(tx)) })
 		if err != nil && !errors.Is(err, context.DeadlineExceeded) && tctx.Err() == nil {
@@ -64,7 +65,11 @@ func TestLockQueues(t *testing.T) {
 		{"shared with shared", func(c context.Context, q *db.Queries) error { return Share(c, q, QuestionContent, "") }, true},
 		{"exclusive after shared", func(c context.Context, q *db.Queries) error { return Lock(c, q, QuestionContent, "") }, false},
 	} {
-		if got := try(c.take); got != c.want {
+		wait := 300 * time.Millisecond
+		if c.want {
+			wait = 15 * time.Second
+		}
+		if got := try(c.take, wait); got != c.want {
 			t.Errorf("%s: took = %v, want %v", c.name, got, c.want)
 		}
 	}

@@ -12,7 +12,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +28,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
 
@@ -184,14 +184,9 @@ func ReadDir(dir string) ([]Clip, error) {
 }
 
 func parseLine(raw []byte) (Clip, string, error) {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	var l manifestLine
-	if err := d.Decode(&l); err != nil {
-		return Clip{}, "", fmt.Errorf("decode: %w", err)
-	}
-	if err := d.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return Clip{}, "", errors.New("trailing data")
+	l, err := strictjson.Decode[manifestLine](raw)
+	if err != nil {
+		return Clip{}, "", err
 	}
 	if !validText(l.Lemma, 128) {
 		return Clip{}, "", errors.New("lemma must be text of 1 to 128 characters")

@@ -1,18 +1,17 @@
 package essay
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"slices"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
+
+	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 )
 
 // Anthropic — оценка через Claude API (официальный Go SDK). Одна модель на все три вызова: калибровка подогнана
@@ -171,14 +170,9 @@ func (a *Anthropic) call(ctx context.Context, c callParams, out any) (Usage, err
 	if blocks != 1 {
 		return u, fmt.Errorf("%w: %d text blocks, want one", ErrBadAnswer, blocks)
 	}
-	dec := json.NewDecoder(bytes.NewReader(text))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(out); err != nil {
+	// Лишнее поле, второй объект или текст после JSON — испорченный ответ, а не «первый объект» (ревью s2b п. 13).
+	if err := strictjson.Into(text, out); err != nil {
 		return u, fmt.Errorf("%w: answer is not the expected JSON: %w", ErrBadAnswer, err)
-	}
-	// Второй объект или текст после JSON — испорченный ответ, а не «первый объект» (ревью s2b п. 13).
-	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return u, fmt.Errorf("%w: data after the JSON answer", ErrBadAnswer)
 	}
 	return u, nil
 }
