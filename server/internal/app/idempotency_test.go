@@ -120,6 +120,10 @@ func TestIdempotentStartRetry(t *testing.T) {
 				t.Fatalf("replay created %s, want the first %s", got, id)
 			}
 			read := e.do(t, call{method: "GET", path: c.path + "/" + id, bearer: token})
+			// serverNow — часы сервера в момент ответа (договор): у повтора и чтения свои, остальное совпадает. Запросы,
+			// попавшие в разные секунды, иначе роняли тест.
+			delete(replay.body, "serverNow")
+			delete(read.body, "serverNow")
 			if read.status != http.StatusOK || !reflect.DeepEqual(replay.body, read.body) {
 				t.Fatalf("replay differs from read:\nreplay %s\nread %d %s", replay.raw, read.status, read.raw)
 			}
