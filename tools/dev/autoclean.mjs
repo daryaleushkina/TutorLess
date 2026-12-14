@@ -32,8 +32,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const IDLE_MS = 24 * 3600_000;
-export const DOCKER_MIN_AGE_MS = 10 * 60_000;
-export const RUN_EVERY_MS = 3600_000;
+const DOCKER_MIN_AGE_MS = 10 * 60_000;
+const RUN_EVERY_MS = 3600_000;
 const LOCK_STALE_MS = 30 * 60_000;
 const LOCK_MAX_MS = 3 * 3600_000;
 const SLOT_PROJECT = /^greprep-e2e-\d+$/;
@@ -55,7 +55,7 @@ const rebuildableDir = (/** @type {string} */ name) => REBUILDABLE_DIRS.has(name
  * дерево. failed — команда не запустилась, оборвана сигналом или таймаутом: её вывод не доказывает ничего.
  * @param {string} cmd @param {string[]} args @param {{ cwd?: string, timeout?: number, input?: string }} [opts]
  */
-export function run(cmd, args, opts = {}) {
+function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, {
     cwd: opts.cwd, encoding: 'utf8', timeout: opts.timeout ?? 60_000, input: opts.input, maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' },
@@ -431,7 +431,7 @@ function cleanDocker(now, act) {
 }
 
 /** Основная папка — та, чей .git общий для всех деревьев. @param {string} from */
-export function mainRoot(from) {
+function mainRoot(from) {
   const common = run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: from });
   return common.ok && common.out ? path.dirname(common.out) : null;
 }

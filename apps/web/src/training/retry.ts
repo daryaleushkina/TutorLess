@@ -5,7 +5,7 @@
 // 429 и 503 с Retry-After — столько, сколько просит сервер (не дольше минуты): своя задержка короче его — снова отказ.
 import { ApiError } from '@greprep/api-client';
 
-export const RETRY_FIRST_MS = 2_000;
+const RETRY_FIRST_MS = 2_000;
 export const RETRY_MAX_MS = 60_000;
 /** Запланировать run через ms; возвращает отмену. */
 export type Later = (run: () => void, ms: number) => () => void;
@@ -18,7 +18,7 @@ export type Round = 'done' | 'later' | 'stop';
  * по таймеру (403).
  */
 /** Нижняя граница паузы по Retry-After: секунда, как самый короткий заголовок нашего сервера. */
-export const RETRY_AFTER_MIN_MS = 1_000;
+const RETRY_AFTER_MIN_MS = 1_000;
 
 export function retryDelay(failure: unknown, failures: number): number | undefined {
   if (failure instanceof ApiError && failure.status === 403) return undefined;

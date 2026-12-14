@@ -5,7 +5,7 @@
   // убрать после tutorless-ac (export в apps/web/src и e2e она чистит в своей ветке).
   //
   // Не код продукта: скиллы и workflow Claude, черновики дизайна. Их никто не импортирует, так и задумано.
-  "ignore": [".claude/skills/**", ".claude/workflows/**", "design/directions/**", "design/night-studio/**"],
+  "ignore": [".claude/skills/**", ".claude/workflows/**", "design/night-studio/**"],
   "workspaces": {
     ".": {
       // Настройку бота запускают руками: node scripts/setup-bot.mjs. vitest.stryker.config.ts называет stryker.config.mjs

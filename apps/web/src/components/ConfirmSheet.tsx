@@ -10,7 +10,7 @@ import { useBackButton } from '../telegram/hooks';
 import home from '../screens/home/Home.module.css';
 import styles from '../screens/screens.module.css';
 
-export interface ConfirmAction {
+interface ConfirmAction {
   text: string;
   /** primary — томатная главная кнопка (одна на окно); destructive — потеря данных: красный текст, не заливка (DESIGN.md). */
   tone: 'primary' | 'secondary' | 'destructive';

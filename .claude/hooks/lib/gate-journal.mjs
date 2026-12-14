@@ -20,7 +20,7 @@ const isDir = (/** @type {string} */ p) => {
  * ~/work/tutorless/agent-tasks), иначе <общая папка git>/gate-edits.log. Один журнал на все деревья репозитория.
  * @param {string} root — корень checkout
  */
-export function journalPath(root, env = process.env) {
+function journalPath(root, env = process.env) {
   if (env.GATE_EDITS_LOG) return env.GATE_EDITS_LOG;
   const clean = { ...env };
   delete clean.GIT_DIR;
