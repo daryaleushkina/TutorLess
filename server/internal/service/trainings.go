@@ -117,7 +117,7 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 		}
 		ids, err := q.PickQuestions(tctx, db.PickQuestionsParams{
 			ExamID:  string(req.Exam),
-			Section: string(req.Section), QuestionTypes: types, TopicIds: topicIDs, Difficulty: difficulty,
+			Section: training.Section(req.Section), QuestionTypes: types, TopicIds: topicIDs, Difficulty: difficulty,
 			WithPassage: caps.Passage, WithFigure: caps.Figure,
 			UserID: p.user.ID, MaxCount: req.Count, MistakesOnly: req.Source.Or(api.TrainingSourceCatalog) == api.TrainingSourceMistakes,
 		})

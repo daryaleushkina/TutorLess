@@ -132,11 +132,12 @@ func TestNewQuestionValidationRejectsInconsistentShapes(t *testing.T) {
 func TestNumericKeyErrorIsDistinctFromResponseError(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name, format string
-		answer, key  NumericResponse
+		name        string
+		format      NumericFormat
+		answer, key NumericResponse
 	}{
-		{"number", "number", NumericResponse{Number: "3.5"}, NumericResponse{Number: "NaN"}},
-		{"fraction", "fraction", NumericResponse{Numerator: "1", Denominator: "2"}, NumericResponse{Numerator: "1", Denominator: "0"}},
+		{"number", FormatNumber, NumericResponse{Number: "3.5"}, NumericResponse{Number: "NaN"}},
+		{"fraction", FormatFraction, NumericResponse{Numerator: "1", Denominator: "2"}, NumericResponse{Numerator: "1", Denominator: "0"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

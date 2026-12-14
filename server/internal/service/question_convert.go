@@ -72,10 +72,10 @@ func metaOf(q db.Question, t db.Topic, theoryMinutes int) questionMeta {
 // (service/theory.go).
 type questionMeta struct {
 	ID            uuid.UUID
-	Section       string
+	Section       training.Section
 	TopicID       string
 	TopicTitle    training.Text
-	Difficulty    string
+	Difficulty    training.Difficulty
 	TheoryMinutes int
 }
 

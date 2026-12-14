@@ -88,24 +88,26 @@ func (c Check) Question() training.Question {
 // Пределы — те же, что в договоре (api/openapi.yaml, TheoryArticle и соседние схемы): статья, которую договор не
 // пропустит, не должна попасть в базу.
 const (
-	minMinutes      = 1
-	maxMinutes      = 8
-	maxSections     = 3
-	maxBlocks       = 40
-	maxTopicID      = 64
-	maxText         = 4000
-	maxPrompt       = 4000
-	maxTableCols    = 6
-	maxTableRows    = 20
-	minSteps        = 2
-	maxSteps        = 6
-	minTraps        = 2
-	maxTraps        = 5
-	minExamples     = 2
-	minChecks       = 1
-	maxChecks       = 2
-	CheckDifficulty = "easy"
+	minMinutes   = 1
+	maxMinutes   = 8
+	maxSections  = 3
+	maxBlocks    = 40
+	maxTopicID   = 64
+	maxText      = 4000
+	maxPrompt    = 4000
+	maxTableCols = 6
+	maxTableRows = 20
+	minSteps     = 2
+	maxSteps     = 6
+	minTraps     = 2
+	maxTraps     = 5
+	minExamples  = 2
+	minChecks    = 1
+	maxChecks    = 2
 )
+
+// CheckDifficulty — сложность мини-проверки статьи: она показывается заданием, а сложности в статье нет.
+const CheckDifficulty = training.DifficultyEasy
 
 // checkTypes — виды мини-проверки (FORMAT.md): без выбора предложения — у проверки нет общего текста.
 var checkTypes = map[training.Type]bool{
@@ -328,8 +330,8 @@ func validateCheck(c Check, checks map[uuid.UUID]string) error {
 
 // fitsTopic — мини-проверка того же экзамена и раздела, что тема статьи: Quant-вопрос в теме Verbal клиент
 // показал бы не тем экраном.
-func fitsTopic(c Check, exam, section string) bool {
-	return training.ExamOf(c.Type) == exam && training.FitsSection(c.Type, training.Section(section))
+func fitsTopic(c Check, exam string, section training.Section) bool {
+	return training.ExamOf(c.Type) == exam && training.FitsSection(c.Type, section)
 }
 
 // text — строка на двух языках: обе непустые и в пределе; math — разметка формул \( … \) (training.MathSegments),

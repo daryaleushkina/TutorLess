@@ -14,10 +14,10 @@ import (
 // NumericSpec — вид поля и требуемое округление результата (решение Даши 12.10.2026); единицы у поля
 // числа — «$ ___», «___ %» (#45, решение Даши 04.12.2026: только у format number).
 type NumericSpec struct {
-	Format        string `json:"format"`
-	DecimalPlaces *int   `json:"decimalPlaces,omitempty"`
-	UnitBefore    string `json:"unitBefore,omitempty"`
-	UnitAfter     string `json:"unitAfter,omitempty"`
+	Format        NumericFormat `json:"format"`
+	DecimalPlaces *int          `json:"decimalPlaces,omitempty"`
+	UnitBefore    string        `json:"unitBefore,omitempty"`
+	UnitAfter     string        `json:"unitAfter,omitempty"`
 }
 type NumericResponse struct {
 	Number      string `json:"number,omitempty"`
@@ -41,15 +41,15 @@ type Series struct {
 	Values []float64 `json:"values"`
 }
 type Figure struct {
-	ID          string   `json:"id"`
-	Kind        string   `json:"kind"`
-	Title       string   `json:"title"`
-	XLabel      string   `json:"xLabel"`
-	YLabel      string   `json:"yLabel"`
-	Unit        string   `json:"unit"`
-	Categories  []string `json:"categories"`
-	Series      []Series `json:"series"`
-	Description string   `json:"description"`
+	ID          string     `json:"id"`
+	Kind        FigureKind `json:"kind"`
+	Title       string     `json:"title"`
+	XLabel      string     `json:"xLabel"`
+	YLabel      string     `json:"yLabel"`
+	Unit        string     `json:"unit"`
+	Categories  []string   `json:"categories"`
+	Series      []Series   `json:"series"`
+	Description string     `json:"description"`
 }
 
 // FitsSection учитывает оба раздела для выбора вариантов: RC и Quant используют один формат.
@@ -109,7 +109,7 @@ func validUnit(s string) bool {
 }
 
 func ValidateFigure(f Figure) error {
-	if !bounded(f.ID, 64) || !slices.Contains([]string{"bar", "line", "table"}, f.Kind) || !bounded(f.Title, 200) || !bounded(f.Description, 8000) {
+	if !bounded(f.ID, 64) || !slices.Contains([]FigureKind{FigureBar, FigureLine, FigureTable}, f.Kind) || !bounded(f.Title, 200) || !bounded(f.Description, 8000) {
 		return invalid("figure metadata")
 	}
 	if utf8.RuneCountInString(f.XLabel) > 200 || utf8.RuneCountInString(f.YLabel) > 200 || utf8.RuneCountInString(f.Unit) > 100 {
@@ -156,14 +156,14 @@ func ValidateNumericKey(q Question) error {
 func validateMaterials(q Question) error {
 	b := q.Body
 	if b.NumericEntry != nil {
-		if q.Type != NumericEntry || !slices.Contains([]string{"number", "fraction"}, b.NumericEntry.Format) {
+		if q.Type != NumericEntry || !slices.Contains([]NumericFormat{FormatNumber, FormatFraction}, b.NumericEntry.Format) {
 			return invalid("numeric format")
 		}
-		if p := b.NumericEntry.DecimalPlaces; p != nil && (*p < 0 || *p > 12 || b.NumericEntry.Format != "number") {
+		if p := b.NumericEntry.DecimalPlaces; p != nil && (*p < 0 || *p > 12 || b.NumericEntry.Format != FormatNumber) {
 			return invalid("rounding requires number format and 0..12 places")
 		}
 		for _, unit := range []string{b.NumericEntry.UnitBefore, b.NumericEntry.UnitAfter} {
-			if unit != "" && (b.NumericEntry.Format != "number" || !validUnit(unit)) {
+			if unit != "" && (b.NumericEntry.Format != FormatNumber || !validUnit(unit)) {
 				return invalid("numeric unit %q", unit)
 			}
 		}
@@ -192,10 +192,10 @@ var (
 	integerPattern = regexp.MustCompile(`^-?[0-9]+$`)
 )
 
-func numericValue(a NumericResponse, format string) (*big.Rat, error) {
+func numericValue(a NumericResponse, format NumericFormat) (*big.Rat, error) {
 	bad := func() (*big.Rat, error) { return nil, fmt.Errorf("%w: numeric format", ErrBadAnswer) }
 	switch format {
-	case "number":
+	case FormatNumber:
 		if a.Numerator != "" || a.Denominator != "" || len(a.Number) > 128 || !decimalPattern.MatchString(a.Number) {
 			return bad()
 		}
@@ -204,7 +204,7 @@ func numericValue(a NumericResponse, format string) (*big.Rat, error) {
 			return bad()
 		}
 		return r, nil
-	case "fraction":
+	case FormatFraction:
 		if a.Number != "" || len(a.Numerator) > 128 || len(a.Denominator) > 128 || !integerPattern.MatchString(a.Numerator) || !integerPattern.MatchString(a.Denominator) {
 			return bad()
 		}

@@ -259,7 +259,7 @@ func TestApply(t *testing.T) {
 	if got := statuses(t, it.pool); got != "retired,approved,approved,approved" {
 		t.Fatalf("approved import over approved and retired: %s", got)
 	}
-	if got := read(t, it.pool, `SELECT string_agg(difficulty || '|' || (explanation->'solution'->>'en'), ';' ORDER BY id) FROM questions WHERE id IN ('a1000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000002')`); got != "hard|"+s.Questions[0].Explanation.Solution.En+";"+s.Questions[1].Difficulty+"|"+s.Questions[1].Explanation.Solution.En+" Edited." {
+	if got := read(t, it.pool, `SELECT string_agg(difficulty || '|' || (explanation->'solution'->>'en'), ';' ORDER BY id) FROM questions WHERE id IN ('a1000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000002')`); got != "hard|"+s.Questions[0].Explanation.Solution.En+";"+string(s.Questions[1].Difficulty)+"|"+s.Questions[1].Explanation.Solution.En+" Edited." {
 		t.Fatalf("approved import content: %s", got)
 	}
 

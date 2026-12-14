@@ -128,7 +128,7 @@ func Validate(f Form) error {
 	}
 	topics := map[string]training.Section{}
 	for _, t := range f.Set.Topics {
-		topics[t.ID] = training.Section(t.Section)
+		topics[t.ID] = t.Section
 	}
 	questions := map[uuid.UUID]questionset.Question{}
 	for _, q := range f.Set.Questions {
@@ -190,7 +190,7 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f Form, status content.Statu
 		return questionset.Result{}, err
 	}
 	l := f.Layout
-	return questionset.ApplyWith(ctx, pool, f.Set, status, questionset.UsageMock, func(ctx context.Context, q *db.Queries) error {
+	return questionset.ApplyWith(ctx, pool, f.Set, status, content.UsageMock, func(ctx context.Context, q *db.Queries) error {
 		if status == content.Draft {
 			if err := keepsPublished(ctx, q, l); err != nil {
 				return err

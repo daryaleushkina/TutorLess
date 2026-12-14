@@ -90,7 +90,7 @@ func trainingTypes(rows []db.CountApprovedQuestionsRow, exam api.Exam, supported
 		}
 		sections := training.ConstructorSections(t, func(sec training.Section) bool {
 			return slices.ContainsFunc(rows, func(r db.CountApprovedQuestionsRow) bool {
-				return r.QuestionType == string(t) && r.Section == string(sec)
+				return r.QuestionType == string(t) && r.Section == sec
 			})
 		})
 		for _, sec := range sections {
@@ -110,11 +110,11 @@ func trainingTypes(rows []db.CountApprovedQuestionsRow, exam api.Exam, supported
 		// Сложность темы приходит несколькими строками (с текстом и рисунком и без) — числа складываются.
 		counts := &topics[len(topics)-1].Available
 		switch r.Difficulty {
-		case "easy":
+		case training.DifficultyEasy:
 			counts.Easy += r.Available
-		case "medium":
+		case training.DifficultyMedium:
 			counts.Medium += r.Available
-		case "hard":
+		case training.DifficultyHard:
 			counts.Hard += r.Available
 		}
 		types[i].Topics = topics

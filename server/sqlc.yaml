@@ -62,3 +62,10 @@ sql:
             go_type: github.com/daryaleushkina/greprepapp/server/internal/content.Status
           - column: mock_forms.status
             go_type: github.com/daryaleushkina/greprepapp/server/internal/content.Status
+          # Сложность и место задания, раздел темы — свои типы (ревью s2 качество п. 5): опечатка не собирается, exhaustive видит switch.
+          - column: questions.difficulty
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/training.Difficulty
+          - column: questions.usage
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/content.Usage
+          - column: topics.section
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/training.Section

@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/training"
 	"github.com/google/uuid"
 )
 
@@ -245,7 +246,7 @@ type GetProgressWeakTopicParams struct {
 
 type GetProgressWeakTopicRow struct {
 	TopicID      string
-	Section      string
+	Section      training.Section
 	TitleRu      string
 	TitleEn      string
 	Total        int

@@ -19,7 +19,7 @@ type checkedBy struct {
 	Section       string
 	Answer        []string
 	NumericAnswer *training.NumericResponse
-	NumericFormat string
+	NumericFormat training.NumericFormat
 	DecimalPlaces *int
 	SelectCount   int
 	Options       [][]string
@@ -72,7 +72,7 @@ func TestQuestionTypesFixtureMatchesSeed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sections := map[string]string{}
+	sections := map[string]training.Section{}
 	for _, tp := range s.Topics {
 		sections[tp.ID] = tp.Section
 	}
@@ -87,7 +87,7 @@ func TestQuestionTypesFixtureMatchesSeed(t *testing.T) {
 			p := passages[q.PassageID]
 			b.Passage = &p
 		}
-		seed[q.ID] = checkedPart(q.Type, sections[q.Topic], q.Answer, q.NumericAnswer, b)
+		seed[q.ID] = checkedPart(q.Type, string(sections[q.Topic]), q.Answer, q.NumericAnswer, b)
 	}
 
 	seen := map[uuid.UUID]bool{}

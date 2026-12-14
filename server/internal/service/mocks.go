@@ -801,7 +801,7 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 	for _, m := range measures {
 		r := api.MockMeasureResult{
 			Measure: api.Section(m.Measure), Correct: m.Correct, Total: m.Total, Careless: m.Careless,
-			Repeat: slices.Contains(repeated, string(m.Measure)),
+			Repeat: slices.Contains(repeated, training.Section(m.Measure)),
 		}
 		if m.Withheld != "" {
 			r.Withheld = api.NewOptMockWithheld(api.MockWithheld(m.Withheld))

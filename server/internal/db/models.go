@@ -9,6 +9,7 @@ import (
 
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
+	"github.com/daryaleushkina/greprepapp/server/internal/training"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -240,7 +241,7 @@ type Question struct {
 	ID            uuid.UUID
 	QuestionType  string
 	TopicID       string
-	Difficulty    string
+	Difficulty    training.Difficulty
 	Status        content.Status
 	Body          []byte
 	Answer        []string
@@ -250,7 +251,7 @@ type Question struct {
 	NumericAnswer []byte
 	PassageID     *string
 	FigureID      *string
-	Usage         string
+	Usage         content.Usage
 }
 
 type QuestionFigure struct {
@@ -331,7 +332,7 @@ type TheoryArticle struct {
 
 type Topic struct {
 	ID       string
-	Section  string
+	Section  training.Section
 	TitleRu  string
 	TitleEn  string
 	Position int

@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
+	"github.com/daryaleushkina/greprepapp/server/internal/training"
 	"github.com/google/uuid"
 )
 
@@ -23,7 +24,7 @@ type GetTheoryArticleRow struct {
 	Minutes int
 	TitleRu string
 	TitleEn string
-	Section string
+	Section training.Section
 }
 
 // Одобренная статья темы вместе с названием и разделом темы — заголовок страницы и мини-проверок. Минуты — из
@@ -222,7 +223,7 @@ SELECT id, exam_id, section FROM topics WHERE id = ANY ($1::text[]) ORDER BY id
 type TheoryTopicsRow struct {
 	ID      string
 	ExamID  string
-	Section string
+	Section training.Section
 }
 
 // Темы статей файла: статья без темы в базе — отказ всего файла, раздел нужен проверке мини-проверок.

@@ -35,6 +35,42 @@ const (
 	Quant  Section = "quant"
 )
 
+// Difficulty — сложность задания (CHECK questions.difficulty в 00002_trainings.sql; sqlc отдаёт столбец этим типом).
+type Difficulty string
+
+const (
+	DifficultyEasy   Difficulty = "easy"
+	DifficultyMedium Difficulty = "medium"
+	DifficultyHard   Difficulty = "hard"
+)
+
+// Valid — сложность из допустимых.
+func (d Difficulty) Valid() bool {
+	switch d {
+	case DifficultyEasy, DifficultyMedium, DifficultyHard:
+		return true
+	default:
+		return false
+	}
+}
+
+// NumericFormat — запись ответа-числа: десятичная или дробь в два поля.
+type NumericFormat string
+
+const (
+	FormatNumber   NumericFormat = "number"
+	FormatFraction NumericFormat = "fraction"
+)
+
+// FigureKind — вид рисунка Data Interpretation.
+type FigureKind string
+
+const (
+	FigureBar   FigureKind = "bar"
+	FigureLine  FigureKind = "line"
+	FigureTable FigureKind = "table"
+)
+
 // Mode — «Практика» или «Проверка».
 type Mode string
 

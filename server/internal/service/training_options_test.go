@@ -13,18 +13,18 @@ import (
 // задания (вопросы к тексту); сложность темы из нескольких строк (с текстом и без) складывается.
 func TestTrainingTypes(t *testing.T) {
 	t.Parallel()
-	row := func(sec training.Section, typ training.Type, topic, difficulty string, n int, passage bool) db.CountApprovedQuestionsRow {
+	row := func(sec training.Section, typ training.Type, topic string, difficulty training.Difficulty, n int, passage bool) db.CountApprovedQuestionsRow {
 		return db.CountApprovedQuestionsRow{
-			Section: string(sec), QuestionType: string(typ), TopicID: topic, TitleRu: topic + "-ru", TitleEn: topic + "-en",
+			Section: sec, QuestionType: string(typ), TopicID: topic, TitleRu: topic + "-ru", TitleEn: topic + "-en",
 			Difficulty: difficulty, HasPassage: passage, Available: n,
 		}
 	}
 	rows := []db.CountApprovedQuestionsRow{
-		row(training.Verbal, training.MultipleChoice, "rc", "medium", 2, true),
-		row(training.Verbal, training.TextCompletion, "vocab", "hard", 1, false),
-		row(training.Quant, training.MultipleChoice, "algebra", "easy", 3, false),
-		row(training.Quant, training.MultipleChoice, "algebra", "easy", 2, true),
-		row(training.Quant, training.MultipleChoice, "algebra", "hard", 4, false),
+		row(training.Verbal, training.MultipleChoice, "rc", training.DifficultyMedium, 2, true),
+		row(training.Verbal, training.TextCompletion, "vocab", training.DifficultyHard, 1, false),
+		row(training.Quant, training.MultipleChoice, "algebra", training.DifficultyEasy, 3, false),
+		row(training.Quant, training.MultipleChoice, "algebra", training.DifficultyEasy, 2, true),
+		row(training.Quant, training.MultipleChoice, "algebra", training.DifficultyHard, 4, false),
 	}
 	supported := []api.QuestionType{
 		api.QuestionType(training.MultipleChoice), api.QuestionType(training.TextCompletion), api.QuestionType(training.QuantitativeComparison),

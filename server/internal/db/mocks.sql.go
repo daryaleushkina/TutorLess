@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
+	"github.com/daryaleushkina/greprepapp/server/internal/training"
 	"github.com/google/uuid"
 )
 
@@ -865,7 +866,7 @@ type MockRepeatedMeasuresParams struct {
 }
 
 // Меры этой формы, которые человек уже начинал в прежних попытках: вопросы знакомы.
-func (q *Queries) MockRepeatedMeasures(ctx context.Context, arg MockRepeatedMeasuresParams) ([]string, error) {
+func (q *Queries) MockRepeatedMeasures(ctx context.Context, arg MockRepeatedMeasuresParams) ([]training.Section, error) {
 	rows, err := q.db.Query(ctx, mockRepeatedMeasures,
 		arg.UserID,
 		arg.FormID,
@@ -876,9 +877,9 @@ func (q *Queries) MockRepeatedMeasures(ctx context.Context, arg MockRepeatedMeas
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []training.Section{}
 	for rows.Next() {
-		var section string
+		var section training.Section
 		if err := rows.Scan(&section); err != nil {
 			return nil, err
 		}

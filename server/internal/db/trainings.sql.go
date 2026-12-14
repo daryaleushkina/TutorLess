@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
+	"github.com/daryaleushkina/greprepapp/server/internal/training"
 	"github.com/google/uuid"
 )
 
@@ -25,12 +26,12 @@ ORDER BY t.position, t.id
 `
 
 type CountApprovedQuestionsRow struct {
-	Section      string
+	Section      training.Section
 	QuestionType string
 	TopicID      string
 	TitleRu      string
 	TitleEn      string
-	Difficulty   string
+	Difficulty   training.Difficulty
 	HasPassage   bool
 	HasFigure    bool
 	Available    int
@@ -308,7 +309,7 @@ type ImportQuestionParams struct {
 	ID            uuid.UUID
 	QuestionType  string
 	TopicID       string
-	Difficulty    string
+	Difficulty    training.Difficulty
 	Status        content.Status
 	Body          []byte
 	Answer        []string
@@ -316,7 +317,7 @@ type ImportQuestionParams struct {
 	NumericAnswer []byte
 	PassageID     *string
 	FigureID      *string
-	Usage         string
+	Usage         content.Usage
 }
 
 // Пакет заданий из приватного репозитория контента (greprep import-questions). Что можно менять, решает
@@ -708,7 +709,7 @@ LIMIT $9::integer
 type PickQuestionsParams struct {
 	MistakesOnly  bool
 	ExamID        string
-	Section       string
+	Section       training.Section
 	QuestionTypes []string
 	WithPassage   bool
 	WithFigure    bool
@@ -783,7 +784,7 @@ type QuestionImportStateRow struct {
 	Status  content.Status
 	Changed bool
 	Used    bool
-	Usage   string
+	Usage   content.Usage
 }
 
 // Задание пакета в базе: статус, изменилось ли содержимое и было ли оно в тренировках (тогда его ответы
@@ -1018,7 +1019,7 @@ type UpsertQuestionParams struct {
 	ID            uuid.UUID
 	QuestionType  string
 	TopicID       string
-	Difficulty    string
+	Difficulty    training.Difficulty
 	Status        content.Status
 	Body          []byte
 	Answer        []string
@@ -1053,7 +1054,7 @@ ON CONFLICT (id) DO UPDATE SET section = excluded.section, title_ru = excluded.t
 
 type UpsertTopicParams struct {
 	ID       string
-	Section  string
+	Section  training.Section
 	TitleRu  string
 	TitleEn  string
 	Position int

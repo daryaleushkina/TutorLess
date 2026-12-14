@@ -23,11 +23,11 @@ import (
 
 // Topic — тема заданий.
 type Topic struct {
-	ID       string        `json:"id"`
-	Exam     string        `json:"exam"`
-	Section  string        `json:"section"`
-	Title    training.Text `json:"title"`
-	Position int           `json:"position"`
+	ID       string           `json:"id"`
+	Exam     string           `json:"exam"`
+	Section  training.Section `json:"section"`
+	Title    training.Text    `json:"title"`
+	Position int              `json:"position"`
 }
 
 // Question — задание набора. Общий текст и рисунок — ссылкой на passages и figures, а не внутри body.
@@ -35,7 +35,7 @@ type Question struct {
 	ID            uuid.UUID                 `json:"id"`
 	Type          training.Type             `json:"type"`
 	Topic         string                    `json:"topic"`
-	Difficulty    string                    `json:"difficulty"`
+	Difficulty    training.Difficulty       `json:"difficulty"`
 	Body          training.Body             `json:"body"`
 	Answer        []string                  `json:"answer"`
 	Explanation   training.Explanation      `json:"explanation"`
@@ -75,14 +75,14 @@ func Validate(s Set) error {
 	if len(s.Questions) == 0 {
 		return errors.New("question set has no questions")
 	}
-	sections := map[string]string{}
+	sections := map[string]training.Section{}
 	exams := map[string]string{}
 	// Неиспользуемые темы допустимы: пакет объявляет все темы раздела, а задания есть не у каждой.
 	for _, t := range s.Topics {
 		if t.ID == "" || t.Exam == "" || t.Title.Ru == "" || t.Title.En == "" {
 			return fmt.Errorf("topic %q: id, exam and both titles are required", t.ID)
 		}
-		if sec := training.Section(t.Section); sec != training.Verbal && sec != training.Quant {
+		if t.Section != training.Verbal && t.Section != training.Quant {
 			return fmt.Errorf("topic %s: section %q", t.ID, t.Section)
 		}
 		if _, ok := exams[t.ID]; ok {
@@ -123,12 +123,10 @@ func Validate(s Set) error {
 			return fmt.Errorf("duplicate question %s", q.ID)
 		}
 		ids[q.ID] = true
-		if exams[q.Topic] != training.ExamOf(q.Type) || !training.FitsSection(q.Type, training.Section(sections[q.Topic])) {
+		if exams[q.Topic] != training.ExamOf(q.Type) || !training.FitsSection(q.Type, sections[q.Topic]) {
 			return fmt.Errorf("question %s: topic %q is not in the section of %s", q.ID, q.Topic, q.Type)
 		}
-		switch q.Difficulty {
-		case "easy", "medium", "hard":
-		default:
+		if !q.Difficulty.Valid() {
 			return fmt.Errorf("question %s: difficulty %q", q.ID, q.Difficulty)
 		}
 		body := q.Body
@@ -149,7 +147,7 @@ func Validate(s Set) error {
 			}
 			body.Figure = &f
 		}
-		if (body.Passage != nil && sections[q.Topic] != "verbal") || (body.Figure != nil && sections[q.Topic] != "quant") || (sections[q.Topic] == "verbal" && (q.Type == training.MultipleChoice || q.Type == training.MultipleChoiceMulti) && body.Passage == nil) {
+		if (body.Passage != nil && sections[q.Topic] != training.Verbal) || (body.Figure != nil && sections[q.Topic] != training.Quant) || (sections[q.Topic] == training.Verbal && (q.Type == training.MultipleChoice || q.Type == training.MultipleChoiceMulti) && body.Passage == nil) {
 			return fmt.Errorf("question %s: materials do not fit question section", q.ID)
 		}
 		err := training.Validate(training.Question{Type: q.Type, Body: body, Answer: q.Answer, NumericAnswer: q.NumericAnswer, Explanation: q.Explanation})
@@ -211,24 +209,18 @@ type Result struct {
 // своего срока (service.dbTimeout, 5 с). Замер 07.12.2026 на локальном Postgres: пакет из 500 заданий целиком,
 // с разбором файла, — 0,4 с, из 2000 — 1,3 с; пакеты у нас — 100–500 заданий.
 func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status) (Result, error) {
-	return ApplyWith(ctx, pool, s, status, UsageTraining, nil)
+	return ApplyWith(ctx, pool, s, status, content.UsageTraining, nil)
 }
 
-// Где живёт задание: в тренировках или в пробнике. Задания пробника в тренировки не попадают (решение Даши
-// 07.12.2026), и импорт не переносит задание из одного в другое: иначе знакомые по тренировкам вопросы оказались
-// бы в пробнике или наоборот.
-const (
-	UsageTraining = "training"
-	UsageMock     = "mock"
-)
-
 // ApplyWith — Apply с местом заданий и шагом after в той же транзакции после заданий (раскладка формы
-// пробника): ошибка шага отменяет и задания.
-func ApplyWith(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status, usage string, after func(context.Context, *db.Queries) error) (Result, error) {
+// пробника): ошибка шага отменяет и задания. Задания пробника в тренировки не попадают (решение Даши 07.12.2026), и
+// импорт не переносит задание из одного места в другое: иначе знакомые по тренировкам вопросы оказались бы в
+// пробнике или наоборот.
+func ApplyWith(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status, usage content.Usage, after func(context.Context, *db.Queries) error) (Result, error) {
 	if err := status.CheckImport(); err != nil {
 		return Result{}, err
 	}
-	if usage != UsageTraining && usage != UsageMock {
+	if !usage.Valid() {
 		return Result{}, errors.New("usage must be training or mock")
 	}
 	// Проверка и здесь, а не только в Parse: набор, собранный в коде, тоже не пройдёт в базу непроверенным.
@@ -317,7 +309,7 @@ func theoryChecks(ctx context.Context, q *db.Queries, s Set) error {
 type importer struct {
 	q      *db.Queries
 	status content.Status
-	usage  string
+	usage  content.Usage
 	pack   map[uuid.UUID]bool
 	kept   []string
 }
@@ -439,7 +431,7 @@ func (im *importer) question(ctx context.Context, item Question) (int64, error) 
 		return 0, err
 	}
 	state, err := im.q.QuestionImportState(ctx, db.QuestionImportStateParams{
-		ID: row.ID, QuestionType: row.QuestionType, TopicID: row.TopicID, Difficulty: row.Difficulty, Body: row.Body,
+		ID: row.ID, QuestionType: row.QuestionType, TopicID: row.TopicID, Difficulty: string(row.Difficulty), Body: row.Body,
 		Answer: row.Answer, Explanation: row.Explanation, NumericAnswer: row.NumericAnswer, PassageID: row.PassageID, FigureID: row.FigureID,
 	})
 	switch {
