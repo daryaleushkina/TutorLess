@@ -1,7 +1,8 @@
-// Подтверждение действия, которого не отменить: начать пробник заново, выйти с неотправленным на устройстве. Нативный
-// dialog держит фокус внутри (первым — первое действие) и закрывает фон для клавиатуры и диктора; alertdialog — роль
-// окна, которое требует ответа (WAI-ARIA APG, «Alert and Message Dialogs»). Esc, щелчок мимо окна и «Назад» Telegram —
-// отмена. Два действия — в строку, больше — столбцом, отмена последней (Apple HIG, «Alerts»).
+// Подтверждение действия, которого не отменить: начать пробник заново, выйти с неотправленным на устройстве, удалить
+// эссе. Нативный dialog держит фокус внутри и закрывает фон для клавиатуры и диктора; alertdialog — роль окна, которое
+// требует ответа (WAI-ARIA APG, «Alert and Message Dialogs»). Первым в фокусе — первое действие, а в окне с потерей данных
+// (destructive) — самое безопасное, отмена: случайный Enter не удалит (APG, «Alert Dialog»). Esc, щелчок мимо окна и
+// «Назад» Telegram — отмена. Два действия — в строку, больше — столбцом, отмена последней (Apple HIG, «Alerts»).
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useShell } from '../shellContext';
@@ -34,12 +35,17 @@ export function ConfirmSheet({ title, text, actions, onCancel, error }: Props): 
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const textId = useId();
+  // Отмена — последнее вторичное действие (Apple HIG): в окне с destructive фокус открывается на ней.
+  const safest = actions.some((action) => action.tone === 'destructive') ? actions.findLastIndex((action) => action.tone === 'secondary') : -1;
+  const initial = useRef<HTMLButtonElement>(null);
   useBackButton(shell === 'telegram' ? onCancel : null);
   // Закрыть — до того, как React уберёт окно из документа (layout, а не обычный эффект): тогда браузер сам вернёт фокус
-  // туда, откуда окно открыли, а не в начало страницы (HTML, «dialog focusing steps»).
+  // туда, откуда окно открыли, а не в начало страницы (HTML, «dialog focusing steps»). showModal ставит фокус на первое
+  // действие; в окне с destructive он сразу переходит на отмену — возврат фокуса при закрытии от этого не меняется.
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
+    initial.current?.focus();
     return () => element.close();
   }, []);
   return createPortal(<dialog ref={dialog} role="alertdialog" className={styles.confirmDialog} aria-labelledby={titleId} aria-describedby={textId}
@@ -49,7 +55,7 @@ export function ConfirmSheet({ title, text, actions, onCancel, error }: Props): 
       <p id={textId}>{text}</p>
       {error && <p role="alert" className={styles.confirmError}>{error}</p>}
       <div className={`${home.actions} ${styles.confirmActions}`} data-stacked={actions.length > 2 || undefined}>
-        {actions.map((action) => <button key={action.text} type="button" className={TONES[action.tone]} onClick={action.onClick}>{action.text}</button>)}
+        {actions.map((action, index) => <button key={action.text} ref={index === safest ? initial : undefined} type="button" className={TONES[action.tone]} onClick={action.onClick}>{action.text}</button>)}
       </div>
     </div>
   </dialog>, document.body);

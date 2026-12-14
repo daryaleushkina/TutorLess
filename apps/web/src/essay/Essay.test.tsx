@@ -992,6 +992,8 @@ describe('#78 — удалить эссе тренировки', () => {
     await screen.getByRole('button', { name: 'Удалить эссе' }).click();
     const dialog = screen.getByRole('alertdialog', { name: 'Удалить эссе?' });
     await expect.element(dialog).toHaveAccessibleDescription('Текст эссе удалится насовсем.');
+    // В фокусе — «Отмена», а не «Удалить»: случайный Enter не удалит эссе (WAI-ARIA APG, Alert Dialog).
+    await expect.element(dialog.getByRole('button', { name: 'Отмена' })).toHaveFocus();
     await dialog.getByRole('button', { name: 'Отмена' }).click();
     await expect.element(dialog).not.toBeInTheDocument();
     expect(del.calls).toEqual([]);

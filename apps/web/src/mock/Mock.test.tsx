@@ -69,6 +69,8 @@ describe('X1 — вкладка «Экзамен»', () => {
     const dialog = screen.getByRole('alertdialog', { name: 'Начать пробник заново?' });
     await expect.element(dialog).toBeVisible();
     await expect.element(dialog).toHaveAccessibleDescription(/^Незаконченная попытка закончится/);
+    // Без действия, которого не отменить, — первое действие в фокусе (здесь это и есть «Отмена»).
+    await expect.element(dialog.getByRole('button', { name: 'Отмена' })).toHaveFocus();
     await dialog.getByRole('button', { name: 'Отмена' }).click();
     await expect.element(dialog).not.toBeInTheDocument();
     // Фокус — туда, откуда окно открыли, а не в начало страницы (ConfirmSheet закрывает dialog до его удаления).
