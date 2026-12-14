@@ -27,13 +27,22 @@ test('имя — только видимая подпись; занята — ar
   probe.remove();
 });
 
+/** Ширина после загрузки шрифтов. Onest разбит на поднаборы по unicode-range (fontsource), и поднабор с «…» браузер
+ *  просит только при раскладке: без ожидания под нагрузкой его догрузка между двумя замерами сдвигала ширину на доли
+ *  пикселя (сначала раскладка — она запрашивает поднаборы, потом document.fonts.ready). */
+async function settledWidth(element: HTMLElement): Promise<number> {
+  element.getBoundingClientRect();
+  await document.fonts.ready;
+  return element.getBoundingClientRect().width;
+}
+
 test('ширина не меняется со сменой подписи — и у владельца с display: inline-flex («Показать ещё»)', async () => {
   for (const className of [undefined, screens.wordsMore]) {
     const { app, element } = await button(false, className);
-    const idle = element().getBoundingClientRect().width;
+    const idle = await settledWidth(element());
     await app.rerender(<I18nProvider locale="ru"><RetryButton retrying onRetry={() => {}} {...(className && { className })} /></I18nProvider>);
     await expect.element(page.getByRole('button', { name: 'Загружаем…', exact: true })).toBeVisible();
-    expect(element().getBoundingClientRect().width).toBe(idle);
+    expect(await settledWidth(element())).toBe(idle);
     // Скрытая подпись лежит под видимой, а не рядом: обёртка подписей — шириной в самую длинную, а не в их сумму.
     const labels = element().firstElementChild!;
     const widths = [...labels.children].map((child) => child.getBoundingClientRect().width);
