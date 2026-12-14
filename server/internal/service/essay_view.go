@@ -46,13 +46,15 @@ func (s *Service) essayView(ctx context.Context, q *db.Queries, userID, id uuid.
 	if err != nil {
 		return nil, err
 	}
-	evaluating, err := q.EssayEvaluating(ctx, db.EssayEvaluatingParams{EssayID: e.ID, PendingAfter: s.now().Add(-s.essays.limits.PendingTTL)})
+	// Одни часы на ответ: «идёт оценка» и serverNow сверяются с одним моментом (ревью s2b п. 40).
+	now := s.now()
+	evaluating, err := q.EssayEvaluating(ctx, db.EssayEvaluatingParams{EssayID: e.ID, PendingAfter: now.Add(-s.essays.limits.PendingTTL)})
 	if err != nil {
 		return nil, fmt.Errorf("essay evaluating: %w", err)
 	}
 	last, err := q.LatestEssayScore(ctx, e.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apiEssay(e, evaluating, nil, nil, s.now())
+		return apiEssay(e, evaluating, nil, nil, now)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("latest essay score: %w", err)
@@ -61,7 +63,7 @@ func (s *Service) essayView(ctx context.Context, q *db.Queries, userID, id uuid.
 	if err != nil {
 		return nil, fmt.Errorf("essay rewrites: %w", err)
 	}
-	return apiEssay(e, evaluating, &last, rewrites, s.now())
+	return apiEssay(e, evaluating, &last, rewrites, now)
 }
 
 // essayWords — число слов строки «Моих эссе»: из столбца, а у строки без него (до 00019) — по тексту.

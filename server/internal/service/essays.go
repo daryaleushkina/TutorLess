@@ -179,7 +179,7 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params ap
 		if err := idem.complete(tctx, q, p.user.ID, e.ID); err != nil {
 			return err
 		}
-		out, err = apiEssay(e, false, nil, nil, s.now())
+		out, err = apiEssay(e, false, nil, nil, now)
 		return err
 	})
 	if err != nil {
