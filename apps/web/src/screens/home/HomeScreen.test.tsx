@@ -143,6 +143,28 @@ test('возврат на главную через секунду не пере
   expect({ home: count('/api/home'), options: count('/api/trainings/options') }).toEqual(before);
 });
 
+// #110 (решение Даши 14.12.2026): своё «owner» статистику не перезапрашивает — данные сервера от записи владельца на этом
+// устройстве не меняются, а ключи с id аккаунта; «owner» другой вкладки — перезапрашивает, как раньше.
+test('своё «owner» главную не перезапрашивает, «owner» другой вкладки — перезапрашивает', async () => {
+  const server = fakeServer({ ...signedIn, 'GET /api/trainings/options': () => json(trainingOptions()) });
+  const homes = () => server.requests.filter((r) => r.method === 'GET' && new URL(r.url).pathname === '/api/home').length;
+  await claimTrainingStorage();
+  const { screen, queryClient } = await renderApp({ path: '/training' });
+  await expect.element(screen.getByRole('link', { name: /^Verbal/ })).toBeVisible();
+  await expect.poll(() => queryClient.isFetching()).toBe(0);
+  const before = homes();
+  // «Выйти и сохранить» и вход того же человека на этом устройстве — два своих «owner».
+  const owner = (await trainingRepository.store.currentOwner())!;
+  await trainingRepository.store.keepUnsent(owner);
+  await trainingRepository.store.signIn(owner.userId);
+  await expect.poll(() => queryClient.isFetching()).toBe(0);
+  expect(homes()).toBe(before);
+  const tab = new BroadcastChannel('greprep-trainings');
+  tab.postMessage({ kind: 'owner' });
+  tab.close();
+  await expect.poll(homes).toBe(before + 1);
+});
+
 // Внешнее ревью 10.12.2026: старт меняет «последний набор» главной на сервере — главная перезапрашивается и без
 // отправленных ответов (иначе 30 с свежести показывали бы прежний набор, а «Начать» повторял бы его).
 test('старт тренировки — главная перезапрашивает последний набор', async () => {
