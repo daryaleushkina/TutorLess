@@ -18,9 +18,6 @@ extension Components.Schemas.QuestionType {
 }
 extension Components.Schemas.TrainingMode {
     var label: LocalizedStringResource { self == .practice ? "Практика" : "Проверка" }
-    var hint: LocalizedStringResource {
-        self == .practice ? "Разбор после каждого вопроса, без таймера" : "Таймер как на экзамене, разбор в конце"
-    }
 }
 extension Components.Schemas.Difficulty {
     var label: LocalizedStringResource {
@@ -283,7 +280,7 @@ struct TrainingBuilderView: View {
         }
         return String(
             interface:
-                "На время, как на экзамене: \(model.minutes(r)) мин на \(TrainingCopy.questions(r.count)), разбор — в конце."
+                "На время, как на экзамене: \(model.minutes(r))\u{00A0}мин на\u{00A0}\(TrainingCopy.questions(r.count)), разбор — в конце."
         )
     }
 
@@ -392,6 +389,7 @@ struct TrainingTypeSheet: View {
             .contentShape(RoundedRectangle(cornerRadius: GPRadius.m))
         }
         .buttonStyle(PressScaleStyle()).foregroundStyle(Color(.text))
+        .accessibilityValue(selected ? Text("Выбран") : Text("Не выбран"))
         .accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier(id)
     }
 }
@@ -458,6 +456,12 @@ struct TrainingTopicsView: View {
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif
+        // Сняли все темы — подсказка объявляется, как `role="status"` веба.
+        .onChange(of: selectedCount == 0) { _, empty in
+            if empty {
+                AccessibilityNotification.Announcement(String(interface: "Выберите хотя бы одну тему")).post()
+            }
+        }
     }
 
     private var selectedCount: Int { model.form.topicIDs?.count ?? model.topics.count }
@@ -497,7 +501,9 @@ struct TrainingTopicsView: View {
                     .frame(minHeight: GPSize.opt).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(Color(.text))
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                // Флажок, как `role="checkbox"` веба: диктор слышит и выбранную, и снятую тему.
+                .accessibilityAddTraits(selected ? [.isToggle, .isSelected] : .isToggle)
+                .accessibilityValue(selected ? Text("Выбрана") : Text("Не выбрана"))
                 .accessibilityIdentifier("builder.topic.\(topic.id)")
             }
         }

@@ -234,9 +234,16 @@ struct TrainingStoreTests {
         #expect(try store.load { _ in Issue.record("повторный отчёт") }.isEmpty)
     }
 
-    @Test func invalidPositionsAreQuarantined() throws {
+    /// Позиция, точка возврата «Практики» и ключи невыбранных черновиков — внутри тренировки (как `model.ts` веба):
+    /// иначе «К вопросу N» вело бы за конец списка.
+    @Test(arguments: [0, 1, 2])
+    func invalidPositionsAreQuarantined(field: Int) throws {
         var t = TrainingFixture.stored()
-        t.position = t.total
+        switch field {
+        case 0: t.position = t.total
+        case 1: t.practiceReturnPosition = t.total
+        default: t.drafts = [t.total: ["A"]]
+        }
         try store.save(t)
         #expect(try store.load { _ in }.isEmpty)
     }

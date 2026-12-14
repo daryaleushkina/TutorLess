@@ -99,6 +99,8 @@ final class TrainingStore: @unchecked Sendable {
                         (0..<training.total).contains($0.position) && $0.body.trainingId == training.id
                     }),
                     (training.reportDrafts ?? [:]).keys.allSatisfy({ (0..<training.total).contains($0) }),
+                    training.practiceReturnPosition.map({ (0..<training.total).contains($0) }) ?? true,
+                    (training.drafts ?? [:]).keys.allSatisfy({ (0..<training.total).contains($0) }),
                     training.unsent.allSatisfy({ training.answers[$0] != nil }),
                     training.answers.allSatisfy({ $0.key == $0.value.position && (0..<training.total).contains($0.key) }
                     )

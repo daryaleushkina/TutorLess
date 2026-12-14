@@ -2,14 +2,9 @@ import Foundation
 import GPAPI
 import Observation
 
+/// Наборы сервера, которые понимает конструктор: `last` заполняет форму, `timed` задаёт длину «Проверки».
 enum TrainingPresetKind: String, CaseIterable {
     case last, timed
-    var label: LocalizedStringResource {
-        switch self {
-        case .last: "Как в прошлый раз"
-        case .timed: "Проверка на время"
-        }
-    }
 }
 
 struct BuilderPrefill: Hashable, Sendable {
@@ -100,7 +95,12 @@ final class BuilderModel {
     }
     var request: TrainingRequest? {
         guard let options else { return nil }
-        if let preset { return presets.indices.contains(preset) ? presets[preset].request : nil }
+        if let preset {
+            guard presets.indices.contains(preset) else { return nil }
+            var request = presets[preset].request
+            if request.questionTypes.count > 1 { request.difficulty = nil }
+            return request
+        }
         guard available > 0 else { return nil }
         let questions: Int
         if form.mode == .check, let timedCount {

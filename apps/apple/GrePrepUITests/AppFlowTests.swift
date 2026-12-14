@@ -710,6 +710,47 @@ final class AppFlowTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// «Практика» возвращается к засчитанному вопросу (R20): заметка, разбор за «Показать разбор», «К вопросу N» —
+    /// обратно с невыбранным выбором.
+    func testTrainingPracticeGoesBackAndReturns() throws {
+        let app = launch(reset: true)
+        startSession(app)
+        choose(app, correct: true)
+        app.buttons["question.check"].tap()
+        app.buttons["question.next"].tap()
+        XCTAssertEqual(app.staticTexts["session.progress"].label, "Вопрос 2 из 3")
+        app.buttons["option.C"].tap()
+        app.buttons["session.previous"].tap()
+        XCTAssertEqual(app.staticTexts["session.progress"].label, "Вопрос 1 из 3")
+        XCTAssertTrue(app.descendants(matching: .any)["session.pastNotice"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["explanation"].exists, "разбор прошлого — по кнопке")
+        try capture("past")
+        app.buttons["session.showExplanation"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["explanation"].waitForExistence(timeout: 5))
+        app.buttons["question.return"].tap()
+        XCTAssertEqual(app.staticTexts["session.progress"].label, "Вопрос 2 из 3")
+        XCTAssertTrue(app.buttons["option.C"].isSelected, "невыбранный до конца выбор вернулся")
+        app.buttons["session.close"].tap()
+        XCTAssertTrue(app.buttons["home.continue"].waitForExistence(timeout: 10))
+    }
+
+    /// ✕ «Проверки» спрашивает «Выйти из проверки?»: «Продолжить» оставляет в сессии, «Выйти» — на главную.
+    func testTrainingCheckExitAsksFirst() throws {
+        let app = launch(reset: true)
+        startSession(app, check: true)
+        choose(app, correct: true)
+        app.buttons["session.close"].tap()
+        XCTAssertTrue(app.buttons["sheet.primary"].waitForExistence(timeout: 5))
+        try capture("exit")
+        app.buttons["sheet.secondary"].tap()
+        XCTAssertTrue(app.staticTexts["session.progress"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["sheet.primary"].exists)
+        app.buttons["session.close"].tap()
+        XCTAssertTrue(app.buttons["sheet.primary"].waitForExistence(timeout: 5))
+        app.buttons["sheet.primary"].tap()
+        XCTAssertTrue(app.buttons["home.continue"].waitForExistence(timeout: 10))
+    }
+
     func testTrainingCheckThreeBlanksCountOnlyCompleteAnswer() throws {
         let app = launch(reset: true)
         if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
@@ -799,7 +840,21 @@ final class AppFlowTests: XCTestCase {
         app.buttons["explanation.whyNotToggle"].tap()
         XCTAssertTrue(app.staticTexts["explanation.whyNot"].firstMatch.waitForExistence(timeout: 5))
         try capture("review-question")
-        // Вопрос разбора — своя страница со шапкой R19: ✕ возвращает к списку.
+        // Вопрос разбора — своя страница со шапкой R19: «Следующий» и ‹ листают вопросы фильтра.
+        app.buttons["reviewItem.next"].tap()
+        XCTAssertEqual(app.staticTexts["session.progress"].label, "Вопрос 3 из 3")
+        app.buttons["session.previous"].tap()
+        XCTAssertEqual(app.staticTexts["session.progress"].label, "Вопрос 2 из 3")
+        // ✕ возвращает к списку, «К итогу» — к итогу сессии.
+        app.buttons["session.close"].tap()
+        XCTAssertTrue(app.buttons["review.item.1"].waitForExistence(timeout: 5))
+        app.buttons["review.item.2"].tap()
+        XCTAssertTrue(app.buttons["reviewItem.summary"].waitForExistence(timeout: 5))
+        app.buttons["reviewItem.summary"].tap()
+        XCTAssertTrue(app.buttons["summary.review"].waitForExistence(timeout: 5))
+        app.buttons["summary.review"].tap()
+        XCTAssertTrue(app.buttons["review.item.1"].waitForExistence(timeout: 5))
+        app.buttons["review.item.1"].tap()
         app.buttons["session.close"].tap()
         XCTAssertTrue(app.buttons["review.item.1"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.element(boundBy: 0).tap()

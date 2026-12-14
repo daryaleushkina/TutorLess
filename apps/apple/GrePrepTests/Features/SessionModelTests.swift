@@ -15,7 +15,6 @@ struct SessionModelTests {
     @Test func keyboardSelectsSixthSEOption() async throws {
         let q = TrainingFixture.sample(.sentenceEquivalence)
         let (model, _) = try await model(question: q)
-        #expect(model.screen?.selectionKeys == "A–F")
         model.selectKey("f")
         #expect(model.screen?.selection == [q.groups[0].options[5].id])
         model.selectKey("A")
@@ -283,7 +282,6 @@ struct SessionModelTests {
     @Test func practiceCannotJumpAndKeyboardFillsGroups() async throws {
         let q = TrainingFixture.question("tc_three_blanks_correct_reordered")
         let (model, _) = try await model(question: q)
-        #expect(model.screen?.selectionKeys == "A–C")
         model.goTo(1)
         model.openOverview()
         model.toggleFlag()
@@ -321,8 +319,8 @@ struct SessionModelTests {
         model.returnToCurrent()
         s = try #require(model.screen)
         #expect(s.position == 1 && !s.browsingPast && s.selection == ["B"])
-        // Просмотр засчитанного вопроса не переписывает ответ: модель держит записанное синхронно, без гонки с очередью.
-        #expect(model.screen?.training.answers[0]?.elapsedMs == 3000)
+        // Ответ «Практики» засчитан на «Проверить» (время 0): ни «Дальше», ни просмотр прошлого его не переписывают.
+        #expect(model.screen?.training.answers[0]?.elapsedMs == 0)
         await eventually { trainings.trainings[model.id]?.drafts?[1] == ["B"] }
         model.previous()
         model.next()

@@ -185,8 +185,11 @@ struct SessionQuestion: View {
                 question.groups.indices.contains(index)
                 ? question.groups[index].options.filter { chosen.contains($0.id) } : []
             let word = options.map { Math.plainText($0.text) }.joined(separator: " / ")
-            let padding = String(repeating: "\u{2002}", count: max(1, (6 - word.count) / 2))
-            var blank = AttributedString(word.isEmpty ? padding + padding : padding + word + padding)
+            // Пробелы цифровой ширины неразрывны: пустой пропуск не теряет подчёркивание на переносе строки, а короткое
+            // слово добирается до ширины в шесть знаков (`min-width` у `.blank` веба); длинное — без лишних отступов.
+            let padding = String(repeating: "\u{2007}", count: max(0, (6 - word.count) / 2))
+            var blank = AttributedString(
+                word.isEmpty ? String(repeating: "\u{2007}", count: 6) : padding + word + padding)
             let color = revealed ? Color(.right) : Color(.text)
             blank.foregroundColor = color
             blank.underlineStyle = Text.LineStyle(pattern: .solid, color: color)
@@ -423,6 +426,8 @@ struct ChoiceIndicator: View {
 struct SessionVerdict: View {
     let screen: SessionModel.Screen
     let english: Bool
+    /// Фокус диктора на вердикте сразу после «Проверить» (`role="status"` у веба): кнопка под пальцем сменилась.
+    var focus: AccessibilityFocusState<Bool>.Binding?
 
     private enum Kind { case correct, wrong, dontKnow, unanswered }
 
@@ -452,9 +457,12 @@ struct SessionVerdict: View {
                 Text(verbatim: title(kind, locale: locale)).gpText(\.h3)
                     .foregroundStyle(kind == .correct ? Color(.right) : kind == .wrong ? Color(.wrong) : Color(.text))
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("explanation.verdict")
+                    .optionalAccessibilityFocus(focus)
                 if kind == .dontKnow {
-                    Text(verbatim: String("Задание попадёт в «Повторить мои ошибки»", locale: locale)).gpText(\.meta)
-                        .foregroundStyle(Color(.text3)).fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: String("Задание попадёт в\u{00A0}«Повторить мои ошибки»", locale: locale)).gpText(
+                        \.meta
+                    )
+                    .foregroundStyle(Color(.text3)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

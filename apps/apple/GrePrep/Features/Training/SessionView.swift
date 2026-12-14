@@ -55,12 +55,6 @@ struct TrainingSessionView: View {
     }
 }
 
-/// Подтверждение выхода из «Проверки» и завершения с вопросами без ответа (лист веба `TrainingSheet`).
-enum SessionConfirmation: Identifiable {
-    case exit, finish
-    var id: Self { self }
-}
-
 private struct TrainingSessionContent: View {
     let model: SessionModel
     let runsClock: Bool
@@ -75,13 +69,19 @@ private struct TrainingSessionContent: View {
     @State private var review = false
     @State private var reportPosition: Int?
     @State private var theory: TheoryRoute?
-    @State private var confirmation: SessionConfirmation?
+    /// Лист «Выйти из проверки?» (`TrainingSheet` веба); завершение без ответов подтверждается в листе «Вопросы».
+    @State private var confirmation = false
     /// Разбор прошлого вопроса «Практики» раскрыт кнопкой «Показать разбор» (R20).
     @State private var pastExplanation = false
 
+    /// Клавиши — только у незаконченной сессии: на итоге и «Время вышло» Return не запускает «Повторить» сам (веб
+    /// тоже их там не слушает).
     private var keyboardEnabled: Bool {
-        hasKeyboard && !review && reportPosition == nil && theory == nil && confirmation == nil && !model.overview
+        hasKeyboard && !review && reportPosition == nil && theory == nil && !confirmation && !model.overview
+            && model.screen.map { !$0.training.isFinished } == true
     }
+    @AccessibilityFocusState private var headerFocused: Bool
+    @AccessibilityFocusState private var verdictFocused: Bool
 
     var body: some View {
         GeometryReader { geometry in
@@ -98,21 +98,22 @@ private struct TrainingSessionContent: View {
                         session(s, wide: wide)
                     }
                 } else {
-                    ContentUnavailableView(
-                        "Тренировки нет на устройстве", systemImage: "tray",
-                        description: Text("Она могла устареть. Начните новую с экрана «Тренировка».")
-                    )
+                    // Своей шапки здесь нет, системная полоса скрыта — выход кнопкой на самом экране.
+                    ContentUnavailableView {
+                        Label("Тренировки нет на устройстве", systemImage: "tray")
+                    } description: {
+                        Text("Она могла устареть. Начните новую с экрана «Тренировка».")
+                    } actions: {
+                        Button("Закрыть", action: onClose).buttonStyle(SecondaryCapsuleStyle())
+                            .accessibilityIdentifier("session.missing.close")
+                    }
                     .background(Color(.bg))
                 }
             }
             .background(Color(.bg).ignoresSafeArea())
             .environment(\.gpWideLayout, wide)
         }
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #else
-            .toolbar(.hidden, for: .windowToolbar)
-        #endif
+        .trainingChrome()
         .focusable(keyboardEnabled).focusEffectDisabled().focused($keyboardFocus)
         .onKeyPress(
             characters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"),
@@ -155,7 +156,15 @@ private struct TrainingSessionContent: View {
         }
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.tick() } }
         .onChange(of: keyboardEnabled) { _, enabled in keyboardFocus = enabled }
-        .onChange(of: model.screen?.position) { _, _ in pastExplanation = false }
+        .onChange(of: model.screen?.position) { _, _ in
+            pastExplanation = false
+            // Новый вопрос — фокус диктора на «Вопрос N из M», как фокус веба на заголовке вопроса.
+            headerFocused = true
+        }
+        .onChange(of: model.screen?.revealed) { _, revealed in
+            // «Проверить» сменилась на «Дальше» под пальцем: диктор переходит к вердикту.
+            if revealed == true, model.screen?.browsingPast == false { verdictFocused = true }
+        }
         .onChange(of: model.selectionLimit) { _, limit in
             // Лишний выбор не принят: подсказка повторяется диктору, как role="status" у подсказки веба.
             guard limit, let q = model.screen?.question else { return }
@@ -182,13 +191,12 @@ private struct TrainingSessionContent: View {
                 SessionOverviewSheet(model: model, screen: s)
             }
         }
-        .sheet(item: $confirmation) { kind in
-            SessionConfirmationSheet(
-                kind: kind, unanswered: model.screen.map(unanswered) ?? 0,
-                onContinue: { confirmation = nil },
-                onConfirm: {
-                    confirmation = nil
-                    if kind == .exit { onClose() } else { model.end() }
+        .sheet(isPresented: $confirmation) {
+            SessionExitSheet(
+                onContinue: { confirmation = false },
+                onExit: {
+                    confirmation = false
+                    onClose()
                 })
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("training.session")
@@ -220,7 +228,7 @@ private struct TrainingSessionContent: View {
         let previous: (() -> Void)? = !s.training.isCheck && s.position > 0 ? { model.previous() } : nil
         return SessionHeader(
             section: s.training.session.section, label: label, position: s.position, total: s.training.total,
-            remaining: s.remaining, onClose: close, onPrevious: previous)
+            remaining: s.remaining, focus: $headerFocused, onClose: close, onPrevious: previous)
     }
 
     private func content(_ s: SessionModel.Screen, wide: Bool, frame: CGFloat) -> some View {
@@ -270,7 +278,7 @@ private struct TrainingSessionContent: View {
             }
             if s.training.isCheck { checkTools(s) }
             if s.revealed {
-                SessionVerdict(screen: s, english: english)
+                SessionVerdict(screen: s, english: english, focus: $verdictFocused)
             } else {
                 Text(verbatim: String(interface: TrainingText.instruction(s.question))).gpText(\.meta)
                     .foregroundStyle(Color(.text3)).accessibilityIdentifier("session.instruction")
@@ -316,8 +324,10 @@ private struct TrainingSessionContent: View {
             Button(action: model.toggleFlag) {
                 Label("Вернуться", systemImage: s.flagged ? "flag.fill" : "flag")
             }
+            // Имя для диктора — видимое «Вернуться» (голосовое управление находит кнопку по нему), состояние — значением.
             .buttonStyle(ToolCapsuleStyle(pressed: s.flagged))
-            .accessibilityLabel(s.flagged ? Text("Снять отметку") : Text("Отметить, чтобы вернуться"))
+            .accessibilityValue(s.flagged ? Text("отмечен") : Text("не отмечен"))
+            .accessibilityHint(s.flagged ? Text("Снять отметку") : Text("Отметить, чтобы вернуться"))
             .accessibilityAddTraits(s.flagged ? .isSelected : [])
             .accessibilityIdentifier("question.flag")
         }
@@ -332,13 +342,17 @@ private struct TrainingSessionContent: View {
                     .multilineTextAlignment(wide ? .trailing : .center).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("session.note")
             }
-            HStack(spacing: GPSpace.s12) {
-                if wide { Spacer(minLength: 0) }
-                secondary(s)
-                Button(action: primary) { Text(verbatim: primaryTitle(s)) }
-                    .buttonStyle(PrimaryCapsuleStyle(expands: !wide))
-                    .disabled(!s.training.isCheck && !s.revealed && !s.canCheck)
-                    .accessibilityIdentifier(primaryID(s))
+            // Крупный текст: кнопки встают друг под другом, а не рвут подписи по слогам.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: GPSpace.s12) {
+                    if wide { Spacer(minLength: 0) }
+                    secondary(s)
+                    primaryButton(s, expands: !wide)
+                }
+                VStack(spacing: GPSpace.s8) {
+                    primaryButton(s, expands: true)
+                    secondary(s)
+                }
             }
         }
         .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s12).padding(.bottom, GPSpace.s16)
@@ -347,6 +361,15 @@ private struct TrainingSessionContent: View {
         .overlay(alignment: .top) {
             if wide { Rectangle().fill(Color(.line)).frame(height: GPSize.hairline).accessibilityHidden(true) }
         }
+    }
+
+    private func primaryButton(_ s: SessionModel.Screen, expands: Bool) -> some View {
+        Button(action: primary) {
+            Text(verbatim: primaryTitle(s)).fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(PrimaryCapsuleStyle(expands: expands))
+        .disabled(!s.training.isCheck && !s.revealed && !s.canCheck)
+        .accessibilityIdentifier(primaryID(s))
     }
 
     private func note(_ s: SessionModel.Screen) -> String? {
@@ -403,14 +426,13 @@ private struct TrainingSessionContent: View {
 
     private func close() {
         guard let s = model.screen else { return onClose() }
-        if s.training.isCheck && !s.training.isFinished { confirmation = .exit } else { onClose() }
+        if s.training.isCheck && !s.training.isFinished { confirmation = true } else { onClose() }
     }
 
     private func repeatMistakes() {
         Task { if let id = await model.repeatMistakes() { onRepeat(id) } }
     }
 
-    private func unanswered(_ s: SessionModel.Screen) -> Int { s.training.total - s.answeredCount }
 }
 
 /// Небольшая капсула действия над заданием («Вопросы», «Вернуться»): высота касания, шрифт action; нажатая — фон `text`.
@@ -445,8 +467,13 @@ private struct ToolLabelStyle: LabelStyle {
 struct SessionOverviewSheet: View {
     let model: SessionModel
     let screen: SessionModel.Screen
-    @State private var confirming = false
-    @Environment(\.dismiss) private var dismiss
+    @State private var confirming: Bool
+
+    init(model: SessionModel, screen: SessionModel.Screen, confirming: Bool = false) {
+        self.model = model
+        self.screen = screen
+        _confirming = State(initialValue: confirming)
+    }
 
     private var unanswered: Int { screen.training.total - screen.answeredCount }
 
@@ -491,29 +518,36 @@ struct SessionOverviewSheet: View {
         return Button {
             model.goTo(index)
         } label: {
-            Text(index + 1, format: .number).gpText(\.action).monospacedDigit()
-                .frame(maxWidth: .infinity, minHeight: GPSize.tapTarget)
-                .background(
-                    answered ? Color(.surface3) : Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.m)
-                )
-                .overlay {
-                    let shape = RoundedRectangle(cornerRadius: GPRadius.m)
-                    if current {
-                        shape.strokeBorder(Color(.text), lineWidth: GPSize.hairline * 2)
-                    } else if answered {
-                        shape.strokeBorder(Color(.line), lineWidth: GPSize.hairline)
-                    } else {
-                        shape.strokeBorder(
-                            Color(.lineStrong), style: StrokeStyle(lineWidth: GPSize.hairline, dash: [GPSpace.s4]))
-                    }
+            // Отвеченный отмечен галочкой, а не только заливкой: заливка и пунктир — ниже 3 : 1 (WCAG 1.4.11).
+            VStack(spacing: GPSpace.s2) {
+                Text(index + 1, format: .number).gpText(\.action).monospacedDigit()
+                if answered {
+                    Image(systemName: "checkmark").font(.system(size: GPSpace.s10, weight: .bold))
+                        .accessibilityHidden(true)
                 }
-                .overlay(alignment: .topTrailing) {
-                    if flagged {
-                        Image(systemName: "flag.fill").font(.system(size: GPSpace.s10)).padding(GPSpace.s4)
-                            .accessibilityHidden(true)
-                    }
+            }
+            .frame(maxWidth: .infinity, minHeight: GPSize.tapTarget).padding(.vertical, GPSpace.s4)
+            .background(
+                answered ? Color(.surface3) : Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.m)
+            )
+            .overlay {
+                let shape = RoundedRectangle(cornerRadius: GPRadius.m)
+                if current {
+                    shape.strokeBorder(Color(.text), lineWidth: GPSize.hairline * 2)
+                } else if answered {
+                    shape.strokeBorder(Color(.line), lineWidth: GPSize.hairline)
+                } else {
+                    shape.strokeBorder(
+                        Color(.lineStrong), style: StrokeStyle(lineWidth: GPSize.hairline, dash: [GPSpace.s4]))
                 }
-                .foregroundStyle(Color(.text))
+            }
+            .overlay(alignment: .topTrailing) {
+                if flagged {
+                    Image(systemName: "flag.fill").font(.system(size: GPSpace.s10)).padding(GPSpace.s4)
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(Color(.text))
         }
         .buttonStyle(PressScaleStyle())
         .accessibilityLabel("Вопрос \(index + 1)")
@@ -529,28 +563,18 @@ struct SessionOverviewSheet: View {
     }
 }
 
-/// Лист подтверждения выхода из «Проверки» и завершения с вопросами без ответа.
-struct SessionConfirmationSheet: View {
-    let kind: SessionConfirmation
-    let unanswered: Int
+/// Лист «Выйти из проверки?»: ответы сохранятся, время продолжит идти.
+struct SessionExitSheet: View {
     let onContinue: () -> Void
-    let onConfirm: () -> Void
+    let onExit: () -> Void
 
     var body: some View {
-        TrainingSheetContent(
-            title: kind == .exit
-                ? String(interface: "Выйти из проверки?") : String(interface: "Без ответа: \(unanswered). Завершить?"),
-            onClose: onContinue
-        ) {
-            if kind == .exit {
-                Text("Ответы сохранятся, время продолжит идти").gpText(\.body).foregroundStyle(Color(.text2))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        TrainingSheetContent(title: String(interface: "Выйти из проверки?"), onClose: onContinue) {
+            Text("Ответы сохранятся, время продолжит идти").gpText(\.body).foregroundStyle(Color(.text2))
+                .fixedSize(horizontal: false, vertical: true)
             SheetActions(
                 secondary: String(interface: "Продолжить"), onSecondary: onContinue,
-                primary: kind == .exit
-                    ? String(interface: "Выйти из проверки") : String(interface: "Завершить проверку"),
-                onPrimary: onConfirm)
+                primary: String(interface: "Выйти из проверки"), onPrimary: onExit)
         }
         .accessibilityIdentifier("session.confirmation")
     }
@@ -564,12 +588,26 @@ struct SheetActions: View {
     let onPrimary: () -> Void
 
     var body: some View {
-        HStack(spacing: GPSpace.s12) {
-            Button(action: onSecondary) { Text(verbatim: secondary) }.buttonStyle(SecondaryCapsuleStyle())
-                .accessibilityIdentifier("sheet.secondary")
-            Button(action: onPrimary) { Text(verbatim: primary) }.buttonStyle(PrimaryCapsuleStyle())
-                .accessibilityIdentifier("sheet.primary")
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: GPSpace.s12) {
+                secondaryButton
+                primaryButton
+            }
+            VStack(spacing: GPSpace.s8) {
+                primaryButton
+                secondaryButton.frame(maxWidth: .infinity)
+            }
         }
+    }
+
+    private var secondaryButton: some View {
+        Button(action: onSecondary) { Text(verbatim: secondary).fixedSize(horizontal: false, vertical: true) }
+            .buttonStyle(SecondaryCapsuleStyle()).accessibilityIdentifier("sheet.secondary")
+    }
+
+    private var primaryButton: some View {
+        Button(action: onPrimary) { Text(verbatim: primary).fixedSize(horizontal: false, vertical: true) }
+            .buttonStyle(PrimaryCapsuleStyle()).accessibilityIdentifier("sheet.primary")
     }
 }
 
@@ -581,7 +619,26 @@ struct TrainingSheetContent<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @State private var height: CGFloat = GPSize.opt * 4
 
+    /// Высота листа — по содержимому, но не выше экрана: дальше содержимое листается (альбомный iPhone, крупный текст).
     var body: some View {
+        ScrollView {
+            sheetBody.onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: {
+                height = $0
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.height(height)])
+        .presentationBackground(Color(.bg))
+        .presentationDragIndicator(.hidden)
+        #if os(macOS)
+            .frame(minWidth: GPLayout.contentMax * 0.6, idealHeight: height)
+            .onExitCommand(perform: onClose)
+        #endif
+    }
+
+    private var sheetBody: some View {
         VStack(alignment: .leading, spacing: GPSpace.s20) {
             HStack(alignment: .firstTextBaseline, spacing: GPSpace.s12) {
                 Text(verbatim: title).gpText(\.h2).fixedSize(horizontal: false, vertical: true)
@@ -598,19 +655,7 @@ struct TrainingSheetContent<Content: View>: View {
         .foregroundStyle(Color(.text))
         .padding(GPLayout.gutter)
         .frame(maxWidth: GPLayout.contentMax)
-        .onGeometryChange(for: CGFloat.self) {
-            $0.size.height
-        } action: {
-            height = $0
-        }
-        .presentationDetents([.height(height)])
-        .presentationBackground(Color(.bg))
-        .presentationDragIndicator(.hidden)
         .accessibilityElement(children: .contain)
-        #if os(macOS)
-            .frame(minWidth: GPLayout.contentMax * 0.6)
-            .onExitCommand(perform: onClose)
-        #endif
     }
 }
 

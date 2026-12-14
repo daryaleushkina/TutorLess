@@ -427,9 +427,12 @@ struct ScreenSnapshotTests {
         await assertScreens(overviewSheet(model), named: "training-overview")
         await assertScreens(
             overviewSheet(model).environment(\.textScale, GPType.textScaleLarge), named: "training-overview-larger")
+        // «Завершить проверку» с вопросами без ответа — подтверждение в том же листе.
+        await assertScreens(overviewSheet(model, confirming: true), named: "training-finish-confirm", devices: [.phone])
         await assertScreens(
-            confirmationSheet(.finish, unanswered: 2), named: "training-finish-confirm", devices: [.phone])
-        await assertScreens(confirmationSheet(.exit, unanswered: 2), named: "training-exit", devices: [.phone])
+            SessionExitSheet(onContinue: {}, onExit: {})
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Color(.bg)),
+            named: "training-exit", devices: [.phone])
         let q = TrainingFixture.sample(.textCompletion, blanks: 3)
         let partial = try await sessionModel(q, check: true)
         partial.select(q.answer[0])
@@ -437,13 +440,8 @@ struct ScreenSnapshotTests {
         await assertScreens(overviewSheet(partial), named: "training-overview-partial", devices: [.pad])
     }
 
-    private func overviewSheet(_ model: SessionModel) -> some View {
-        SessionOverviewSheet(model: model, screen: model.screen!)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Color(.bg))
-    }
-
-    private func confirmationSheet(_ kind: SessionConfirmation, unanswered: Int) -> some View {
-        SessionConfirmationSheet(kind: kind, unanswered: unanswered, onContinue: {}, onConfirm: {})
+    private func overviewSheet(_ model: SessionModel, confirming: Bool = false) -> some View {
+        SessionOverviewSheet(model: model, screen: model.screen!, confirming: confirming)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Color(.bg))
     }
 
@@ -760,7 +758,8 @@ struct ScreenSnapshotTests {
             window.contentViewController = controller
             window.makeKeyAndOrderFront(nil)
             defer { window.orderOut(nil) }
-            await eventually { window.firstResponder != nil }
+            // Само окно — первый отвечающий до того, как SwiftUI отдал фокус сессии: клавиши, посланные раньше, теряются.
+            await eventually { window.firstResponder.map { $0 !== window } == true }
             func key(_ characters: String, code: UInt16) throws {
                 let event = try #require(
                     NSEvent.keyEvent(

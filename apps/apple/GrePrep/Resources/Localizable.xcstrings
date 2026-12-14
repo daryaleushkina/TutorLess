@@ -4489,16 +4489,6 @@
         }
       }
     },
-    "Задание попадёт в «Повторить мои ошибки»": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Added to “Repeat my mistakes”"
-          }
-        }
-      }
-    },
     "Разбор": {
       "localizations": {
         "en": {
@@ -4514,7 +4504,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No flagged questions."
+            "value": "No marked questions."
           }
         }
       }
@@ -4524,7 +4514,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Flagged · %lld"
+            "value": "Marked · %lld"
           }
         }
       }
@@ -4591,16 +4581,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Explanation right after each answer, no timer."
-          }
-        }
-      }
-    },
-    "На время, как на экзамене: %lld мин на %@, разбор — в конце.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exam pace: %lld minutes for %@, explanations at the end."
           }
         }
       }
@@ -4723,6 +4703,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ available — your practice will have %@"
+          }
+        }
+      }
+    },
+    "На время, как на экзамене: %lld мин на %@, разбор — в конце.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exam pace: %lld minutes for %@, explanations at the end."
+          }
+        }
+      }
+    },
+    "Задание попадёт в «Повторить мои ошибки»": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added to “Review my mistakes”"
+          }
+        }
+      }
+    },
+    "К списку ответов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to all answers"
+          }
+        }
+      }
+    },
+    "не отмечен": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not marked"
+          }
+        }
+      }
+    },
+    "Выбрана": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected"
+          }
+        }
+      }
+    },
+    "Не выбрана": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not selected"
           }
         }
       }

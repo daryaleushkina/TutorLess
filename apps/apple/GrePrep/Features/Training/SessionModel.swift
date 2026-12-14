@@ -70,11 +70,6 @@ final class SessionModel {
             let index = missing.first ?? (question.groups.count - 1)
             return question.groups.indices.contains(index) ? question.groups[index] : nil
         }
-        var selectionKeys: String {
-            let count = min(keyboardGroup?.options.count ?? 0, SessionModel.optionKeys.count)
-            guard count > 1 else { return String(SessionModel.optionKeys.prefix(count)) }
-            return "A–" + String(SessionModel.optionKeys[count - 1])
-        }
     }
 
     init(id: String, trainings: TrainingModel) {
@@ -250,9 +245,10 @@ final class SessionModel {
 
     private func closeVisit() {
         guard let s = screen, !s.training.isFinished else { return }
-        // Сохраняем также время после последнего выбора; частичный ответ при этом остаётся частичным. Прошлый вопрос
-        // «Практики» засчитан раньше: просмотр его не переписывает и не отправляет заново (как на вебе).
-        if s.training.isCheck || (s.answer != nil && !s.browsingPast) {
+        // «Проверка» дописывает время после последнего выбора; частичный ответ при этом остаётся частичным. Ответ
+        // «Практики» засчитан на «Проверить» и при уходе с вопроса не переписывается и не отправляется заново — ни
+        // «Дальше», ни ‹ (как на вебе).
+        if s.training.isCheck {
             save(s, optionIDs: s.selection, dontKnow: s.answer?.dontKnow ?? false, flagged: s.flagged)
         }
     }

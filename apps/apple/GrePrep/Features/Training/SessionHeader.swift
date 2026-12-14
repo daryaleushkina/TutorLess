@@ -10,6 +10,10 @@ struct SessionHeader: View {
     let position: Int
     let total: Int
     var remaining: Int?
+    /// Имя ✕ для диктора: из сессии — выход, со страницы вопроса разбора — к списку.
+    var closeLabel: LocalizedStringKey = "Закрыть тренировку"
+    /// Фокус диктора на «Вопрос N из M» при смене вопроса: это заголовок экрана (скрытый `<h1>` веба).
+    var focus: AccessibilityFocusState<Bool>.Binding?
     var onClose: (() -> Void)?
     var onPrevious: (() -> Void)?
     var onNext: (() -> Void)?
@@ -21,7 +25,7 @@ struct SessionHeader: View {
         VStack(spacing: GPSpace.s4) {
             HStack(spacing: GPSpace.s8) {
                 if let onClose {
-                    iconButton("xmark", label: "Закрыть тренировку", id: "session.close", action: onClose)
+                    iconButton("xmark", label: closeLabel, id: "session.close", action: onClose)
                 }
                 HStack(spacing: GPSpace.s8) {
                     Circle().fill(studySection.color).frame(width: GPSpace.s8, height: GPSpace.s8)
@@ -35,7 +39,9 @@ struct SessionHeader: View {
                 Text("\(position + 1) из \(total)").gpText(\.meta).fontWeight(.semibold).monospacedDigit()
                     .foregroundStyle(Color(.text3)).fixedSize()
                     .accessibilityLabel("Вопрос \(position + 1) из \(total)")
+                    .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("session.progress")
+                    .optionalAccessibilityFocus(focus)
                 if let remaining {
                     Text(verbatim: String(format: "%d:%02d", remaining / 60, remaining % 60))
                         .gpText(\.h3).monospacedDigit().fixedSize()
@@ -83,5 +89,27 @@ struct SessionHeader: View {
         }
         .buttonStyle(PressScaleStyle()).foregroundStyle(Color(.text))
         .accessibilityLabel(Text(label)).accessibilityIdentifier(id)
+    }
+}
+
+extension View {
+    /// Фокус диктора, если экран его передал (`SessionHeader`, `SessionVerdict` в мини-проверке теории — без него).
+    @ViewBuilder func optionalAccessibilityFocus(_ focus: AccessibilityFocusState<Bool>.Binding?) -> some View {
+        if let focus { accessibilityFocused(focus) } else { self }
+    }
+
+    /// Своя шапка вместо системной полосы (решение Даши 15.12.2026). На iPhone и iPad полоса скрыта. На Mac в полосе
+    /// окна остаётся только заголовок «Тренировка»: без элемента в полосе AppKit не делает вид клавиш SwiftUI первым
+    /// отвечающим, и буквы, Return и стрелки не доходят до сессии (проверка `trainingMacKeyboard`).
+    func trainingChrome() -> some View {
+        #if os(iOS)
+            toolbar(.hidden, for: .navigationBar)
+        #else
+            toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("Тренировка").gpText(\.meta).foregroundStyle(Color(.text2))
+                }
+            }
+        #endif
     }
 }

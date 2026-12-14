@@ -227,8 +227,10 @@ private struct TrainingReviewContent: View {
                             .frame(width: GPSpace.s28, height: GPSpace.s28).accessibilityHidden(true)
                         Text(verbatim: ReviewTime.format(t.answers[p]?.elapsedMs ?? 0)).gpText(\.meta).monospacedDigit()
                             .foregroundStyle(Color(.text3))
-                        Image(systemName: "chevron.forward").font(.system(size: GPSpace.s14, weight: .semibold))
-                            .foregroundStyle(Color(.text3)).accessibilityHidden(true)
+                        if !wide {
+                            Image(systemName: "chevron.forward").font(.system(size: GPSpace.s14, weight: .semibold))
+                                .foregroundStyle(Color(.text3)).accessibilityHidden(true)
+                        }
                     }
                     .foregroundStyle(Color(.text)).padding(.horizontal, GPSpace.s16).padding(.vertical, GPSpace.s12)
                     .frame(minHeight: GPSize.opt).frame(maxWidth: .infinity, alignment: .leading)
@@ -237,7 +239,12 @@ private struct TrainingReviewContent: View {
                 }
                 .buttonStyle(PressScaleStyle()).accessibilityElement(children: .combine)
                 .accessibilityLabel(
-                    "Вопрос \(p + 1), \(String(interface: outcome.label)), \(q.questionType.label), \(q.topicTitle.localized)"
+                    Text(
+                        verbatim: [
+                            String(interface: "Вопрос \(p + 1)"), String(interface: outcome.label),
+                            flagged ? String(interface: "отмечен") : "", q.questionType.label, q.topicTitle.localized,
+                            String(interface: "Время на вопрос: \(ReviewTime.format(t.answers[p]?.elapsedMs ?? 0))"),
+                        ].filter { !$0.isEmpty }.joined(separator: ", "))
                 )
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityIdentifier("review.item.\(p)")
@@ -340,6 +347,56 @@ enum ReviewTime {
     }
 #endif
 
+#if os(iOS)
+    /// ←/→ на странице вопроса разбора: UIKeyCommand не зависит от фокуса SwiftUI, который NavigationStack может
+    /// вернуть прошлой странице.
+    private struct ArrowKeyCommands: UIViewControllerRepresentable {
+        let enabled: Bool
+        let left: () -> Void
+        let right: () -> Void
+        func makeUIViewController(context: Context) -> ArrowKeyResponder { ArrowKeyResponder() }
+        func updateUIViewController(_ controller: ArrowKeyResponder, context: Context) {
+            controller.configure(enabled: enabled, left: left, right: right)
+        }
+    }
+
+    final class ArrowKeyResponder: UIViewController {
+        private var enabled = false
+        private var visible = false
+        private var left: () -> Void = {}
+        private var right: () -> Void = {}
+        override var canBecomeFirstResponder: Bool { enabled && visible }
+        override var keyCommands: [UIKeyCommand]? {
+            guard canBecomeFirstResponder else { return nil }
+            return [
+                UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(previous(_:))),
+                UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(next(_:))),
+            ].map { command in
+                command.wantsPriorityOverSystemBehavior = true
+                return command
+            }
+        }
+        func configure(enabled: Bool, left: @escaping () -> Void, right: @escaping () -> Void) {
+            self.enabled = enabled
+            self.left = left
+            self.right = right
+            if canBecomeFirstResponder { becomeFirstResponder() } else { resignFirstResponder() }
+        }
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            visible = true
+            if enabled { becomeFirstResponder() }
+        }
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            visible = false
+            resignFirstResponder()
+        }
+        @objc private func previous(_ command: UIKeyCommand) { if canBecomeFirstResponder { left() } }
+        @objc private func next(_ command: UIKeyCommand) { if canBecomeFirstResponder { right() } }
+    }
+#endif
+
 extension ReviewModel.Outcome {
     var label: LocalizedStringResource {
         switch self {
@@ -359,18 +416,29 @@ struct TrainingReviewItemView: View {
     let onSummary: () -> Void
     @State private var reportPosition: Int?
     @State private var theory: TheoryRoute?
+    @State private var explanation: TrainingViewModelState<SessionModel>
     @FocusState private var keyboardFocus: Bool
+    @AccessibilityFocusState private var headerFocused: Bool
     @Environment(\.hasHardwareKeyboard) private var hasKeyboard
     private static let swipeDistance: CGFloat = 60
 
     init(model: ReviewModel, position: Int, onClose: @escaping () -> Void = {}, onSummary: @escaping () -> Void = {}) {
         self.model = model
         _position = State(initialValue: position)
+        _explanation = State(
+            wrappedValue: TrainingViewModelState { SessionModel(id: model.id, trainings: model.trainings) })
         self.onClose = onClose
         self.onSummary = onSummary
     }
 
-    private var keyboardEnabled: Bool { hasKeyboard && reportPosition == nil && theory == nil }
+    /// Стрелки SwiftUI — на Mac; на iPad их ведут UIKeyCommand (`ArrowKeyCommands`), иначе шаг считался бы дважды.
+    private var keyboardEnabled: Bool {
+        #if os(macOS)
+            hasKeyboard && reportPosition == nil && theory == nil
+        #else
+            false
+        #endif
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -381,7 +449,7 @@ struct TrainingReviewItemView: View {
                 VStack(spacing: 0) {
                     SessionHeader(
                         section: t.session.section, label: String(interface: "Разбор"), position: position,
-                        total: t.total, onClose: onClose,
+                        total: t.total, closeLabel: "К списку ответов", focus: $headerFocused, onClose: onClose,
                         onPrevious: neighbors.previous.map { previous in { position = previous } },
                         onNext: neighbors.next.map { next in { position = next } }
                     )
@@ -389,7 +457,7 @@ struct TrainingReviewItemView: View {
                     .frame(maxWidth: frame).frame(maxWidth: .infinity)
                     ScrollView {
                         ReviewQuestionView(
-                            screen: screen, trainings: model.trainings, slow: model.isSlow(position), wide: wide,
+                            screen: screen, explanation: explanation.value, slow: model.isSlow(position), wide: wide,
                             onReport: { reportPosition = position }
                         )
                         .id(position)
@@ -406,17 +474,13 @@ struct TrainingReviewItemView: View {
                                 position = previous
                             }
                         })
-                    HStack(spacing: GPSpace.s12) {
-                        if wide { Spacer(minLength: 0) }
-                        if let next = neighbors.next {
-                            Button("К итогу", action: onSummary).buttonStyle(SecondaryCapsuleStyle())
-                                .accessibilityIdentifier("reviewItem.summary")
-                            Button("Следующий") { position = next }.buttonStyle(PrimaryCapsuleStyle(expands: !wide))
-                                .accessibilityIdentifier("reviewItem.next")
-                        } else {
-                            Button("К итогу", action: onSummary).buttonStyle(PrimaryCapsuleStyle(expands: !wide))
-                                .accessibilityIdentifier("reviewItem.summary")
+                    // Крупный текст: кнопки встают друг под другом, а не рвут подписи по слогам.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: GPSpace.s12) {
+                            if wide { Spacer(minLength: 0) }
+                            footer(next: neighbors.next, expands: !wide)
                         }
+                        VStack(spacing: GPSpace.s8) { footer(next: neighbors.next, expands: true) }
                     }
                     .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s12).padding(.bottom, GPSpace.s16)
                     .frame(maxWidth: frame).frame(maxWidth: .infinity)
@@ -432,11 +496,7 @@ struct TrainingReviewItemView: View {
                 ContentUnavailableView("Тренировки нет на устройстве", systemImage: "tray").background(Color(.bg))
             }
         }
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #else
-            .toolbar(.hidden, for: .windowToolbar)
-        #endif
+        .trainingChrome()
         .focusable(keyboardEnabled).focusEffectDisabled().focused($keyboardFocus)
         .onKeyPress(keys: [.leftArrow, .rightArrow], phases: .down) { press in
             guard keyboardEnabled, press.modifiers.isEmpty else { return .ignored }
@@ -447,6 +507,21 @@ struct TrainingReviewItemView: View {
         }
         .onAppear { keyboardFocus = keyboardEnabled }
         .onChange(of: keyboardEnabled) { _, enabled in keyboardFocus = enabled }
+        .onChange(of: position) { _, _ in
+            // Другой вопрос — «Почему не …?» свёрнуто, язык разбора тот же; диктор — на «Вопрос N из M».
+            explanation.value.whyNotOpen = false
+            headerFocused = true
+        }
+        #if os(iOS)
+            // На iPad фокус SwiftUI после перехода NavigationStack ненадёжен — стрелки через UIKeyCommand, как у списка.
+            .background {
+                ArrowKeyCommands(
+                    enabled: hasKeyboard && reportPosition == nil && theory == nil,
+                    left: { if let previous = model.neighbors(of: position).previous { position = previous } },
+                    right: { if let next = model.neighbors(of: position).next { position = next } }
+                ).frame(width: 0, height: 0).accessibilityHidden(true)
+            }
+        #endif
         .theoryNavigation(model.trainings, route: $theory)
         .sheet(isPresented: Binding(get: { reportPosition != nil }, set: { if !$0 { reportPosition = nil } })) {
             if let p = reportPosition {
@@ -454,6 +529,25 @@ struct TrainingReviewItemView: View {
             }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("reviewItem.page")
+    }
+}
+
+extension TrainingReviewItemView {
+    /// Низ страницы вопроса: «К итогу» и «Следующий», на последнем — только «К итогу».
+    @ViewBuilder fileprivate func footer(next: Int?, expands: Bool) -> some View {
+        if let next {
+            Button(action: onSummary) { Text("К итогу").fixedSize(horizontal: false, vertical: true) }
+                .buttonStyle(SecondaryCapsuleStyle()).accessibilityIdentifier("reviewItem.summary")
+            Button {
+                position = next
+            } label: {
+                Text("Следующий").fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(PrimaryCapsuleStyle(expands: expands)).accessibilityIdentifier("reviewItem.next")
+        } else {
+            Button(action: onSummary) { Text("К итогу").fixedSize(horizontal: false, vertical: true) }
+                .buttonStyle(PrimaryCapsuleStyle(expands: expands)).accessibilityIdentifier("reviewItem.summary")
+        }
     }
 }
 
@@ -470,9 +564,22 @@ struct ReviewQuestionView: View {
         screen: SessionModel.Screen, trainings: TrainingModel, slow: Bool = false, wide: Bool = false,
         onReport: @escaping () -> Void = {}
     ) {
+        // Модель объяснения — лениво, при первом body: создание вида не читает TrainingModel.
         self.screen = screen
         _explanation = State(
             wrappedValue: TrainingViewModelState { SessionModel(id: screen.training.id, trainings: trainings) })
+        self.slow = slow
+        self.wide = wide
+        self.onReport = onReport
+    }
+
+    /// explanation — модель разбора страницы: язык и «Почему не …?» переживают смену вопроса.
+    init(
+        screen: SessionModel.Screen, explanation: SessionModel, slow: Bool = false, wide: Bool = false,
+        onReport: @escaping () -> Void = {}
+    ) {
+        self.screen = screen
+        _explanation = State(wrappedValue: TrainingViewModelState { explanation })
         self.slow = slow
         self.wide = wide
         self.onReport = onReport

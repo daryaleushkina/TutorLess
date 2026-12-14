@@ -49,7 +49,10 @@ struct TrainingReviewTests {
             #expect(controller.keyCommands == nil)
         }
     #endif
-    private func ready(finished: Bool = true, awaitingReport: Bool = false, storage: TrainingStore? = nil) async throws
+    private func ready(
+        finished: Bool = true, awaitingReport: Bool = false, storage: TrainingStore? = nil,
+        adjust: (inout StoredTraining) -> Void = { _ in }
+    ) async throws
         -> (TrainingModel, String)
     {
         let store = storage ?? self.store
@@ -74,6 +77,7 @@ struct TrainingReviewTests {
                 try store.save(newer)
             }
         }
+        adjust(&t)
         try store.save(t)
         let model = TrainingModel(
             store: store, now: { Date(timeIntervalSince1970: 1_800_000_000) },
@@ -106,6 +110,29 @@ struct TrainingReviewTests {
         #expect(review.training == nil && review.positions.isEmpty && review.screen(0) == nil)
         review.moveSelection(1)
     }
+    /// «Отмеченные», соседи по фильтру для ‹ › и «дольше среднего» (R16, R19, как у веба).
+    @Test func flaggedFilterNeighborsAndSlowQuestions() async throws {
+        let (trainings, id) = try await ready { t in
+            t.answers[0]?.elapsedMs = 30_000
+            t.answers[1]?.elapsedMs = 90_000
+            t.answers[1]?.flagged = true
+            t.answers[2] = .init(
+                position: 2, optionIds: [], dontKnow: false, flagged: true, answeredAt: Date(), elapsedMs: 0)
+        }
+        let review = ReviewModel(id: id, trainings: trainings)
+        #expect(review.flagged == [1, 2])
+        #expect(review.neighbors(of: 1) == (0, 2) && review.neighbors(of: 0) == (nil, 1))
+        #expect(review.isSlow(1) && !review.isSlow(0) && !review.isSlow(2))
+        review.filter = .flagged
+        #expect(
+            review.positions == [1, 2] && review.neighbors(of: 1) == (nil, 2) && review.neighbors(of: 2) == (1, nil))
+        #expect(review.neighbors(of: 0) == (nil, nil), "вопрос вне фильтра — без соседей")
+        review.filter = .mistakes
+        #expect(review.neighbors(of: 2) == (1, nil))
+        review.showAll()
+        #expect(review.filter == .all)
+    }
+
     @Test func unfinishedCheckHasNoReview() async throws {
         let (trainings, id) = try await ready(finished: false)
         let review = ReviewModel(id: id, trainings: trainings)

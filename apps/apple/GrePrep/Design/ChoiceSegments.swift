@@ -18,10 +18,14 @@ struct ChoiceSegments<Value: Hashable>: View {
                 Button {
                     onSelect(option.value)
                 } label: {
-                    Text(verbatim: option.title).gpText(\.seg).lineLimit(1).minimumScaleFactor(0.8)
+                    // Крупный текст переносит подпись на вторую строку, а не ужимает её и не режет число многоточием.
+                    Text(verbatim: option.title).gpText(\.seg).lineLimit(2).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(isSelected ? Color(.bg) : Color(.text3))
-                        .padding(.horizontal, GPSpace.s12)
-                        .frame(maxWidth: fills ? .infinity : nil, minHeight: GPSize.tapTarget)
+                        .padding(.horizontal, GPSpace.s12).padding(.vertical, GPSpace.s4)
+                        .frame(
+                            minWidth: GPSize.tapTarget, maxWidth: fills ? .infinity : nil, minHeight: GPSize.tapTarget
+                        )
                         .background(isSelected ? Color(.text) : Color.clear, in: Capsule())
                         .contentShape(Capsule())
                 }

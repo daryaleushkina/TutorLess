@@ -141,6 +141,18 @@ struct BuilderModelTests {
         #expect(model.request?.section == .quant && model.request?.count == 12 && !model.form.isMixed)
     }
 
+    @Test func mixedPresetStartsWithoutDifficulty() {
+        var options = TrainingFixture.options
+        options.presets[0].request = .init(
+            exam: .gre, section: .verbal, questionTypes: [.textCompletion, .sentenceEquivalence], difficulty: .hard,
+            count: 12, mode: .check)
+        let model = model()
+        model.use(options)
+        #expect(model.preset == 0 && model.form.isMixed)
+        // У набора с несколькими типами сложности нет — как requestOf веба.
+        #expect(model.request?.difficulty == nil && model.request?.questionTypes.count == 2)
+    }
+
     @Test func topicsAndPaceBelongToSectionAndType() {
         var options = TrainingFixture.options
         options.types.append(

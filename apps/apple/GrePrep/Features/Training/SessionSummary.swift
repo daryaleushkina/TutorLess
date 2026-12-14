@@ -24,8 +24,10 @@ struct SessionSummaryScreen: View {
                 .accessibilityLabel("Готово").accessibilityIdentifier("summary.close")
                 Spacer(minLength: 0)
             }
+            // ✕ — у левого края колонки итога, как «назад» у итога веба, а не у края широкой рамки.
+            .frame(maxWidth: GPLayout.contentMax)
             .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s8)
-            .frame(maxWidth: frame).frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity)
             ScrollView {
                 SessionSummary(screen: screen, result: result, wide: wide, onReview: onReview)
                     .padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s20)
@@ -162,6 +164,7 @@ struct SessionSummary: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(Text(verbatim: "\(result.correct) \(TrainingCopy.correctOf(result.total))"))
+            .accessibilityAddTraits(.isHeader)
             FlowLayout(spacing: GPSpace.s8) {
                 ForEach(screen.training.session.items, id: \.position) { item in
                     let chosen = screen.training.answers[item.position]?.optionIds ?? []
