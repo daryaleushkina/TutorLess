@@ -46,12 +46,16 @@ expr=""
 sha=""
 ref=""
 fields=""
+job=""
+log=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --jq) expr="$2"; shift ;;
     --commit) sha="$2"; shift ;;
     --ref) ref="$2"; shift ;;
     --json) fields="$2"; shift ;;
+    --job) job="$2"; shift ;;
+    --log) log=1 ;;
   esac
   shift
 done
@@ -64,7 +68,12 @@ case "$sub" in
     esac
     [ -f "$file" ] || echo '[]' >"$file"
     exec jq -r "$expr" "$file" ;;
-  'run view') exec jq -r "$expr" "$GP_GH/jobs-$id.json" ;;
+  'run view')
+    if [ -n "$log" ]; then
+      [ -f "$GP_GH/log-$job.txt" ] && cat "$GP_GH/log-$job.txt"
+      exit 0
+    fi
+    exec jq -r "$expr" "$GP_GH/jobs-$id.json" ;;
   'workflow run')
     echo "remote:$ref:$(git --git-dir="$GP_GH_REMOTE" rev-parse -q --verify "refs/heads/$ref" || echo none)" >>"$GP_GH/calls"
     for f in "$GP_GH"/after-start-*.json; do
@@ -73,14 +82,17 @@ case "$sub" in
   *) echo "Неожиданный gh: $sub" >&2; exit 2 ;;
 esac`;
 
-type Run = { databaseId: number; status: string; conclusion: string; headBranch: string; url: string; updatedAt: string };
+type Run = { databaseId: number; status: string; conclusion: string; headBranch: string; url: string; updatedAt: string; createdAt: string };
 // Время — как отдаёт GitHub: без долей секунды (fromdateiso8601 их не читает).
 const githubTime = (ms = Date.now()) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
-const ghRun = (id: number, status: 'completed' | 'in_progress' | 'queued', conclusion = '', headBranch = 'ci/x', updatedAt = githubTime()): Run => ({
-  databaseId: id, status, conclusion, headBranch, url: `https://github.com/o/r/actions/runs/${id}`, updatedAt,
+const ghRun = (id: number, status: 'completed' | 'in_progress' | 'queued', conclusion = '', headBranch = 'ci/x', updatedAt = githubTime(), createdAt = updatedAt): Run => ({
+  databaseId: id, status, conclusion, headBranch, url: `https://github.com/o/r/actions/runs/${id}`, updatedAt, createdAt,
 });
-const ghJobs = (gate = 'success', e2e = gate) => ({
-  jobs: [{ name: 'gate', conclusion: gate }, { name: 'e2e 1/2', conclusion: e2e }, { name: 'e2e 2/2', conclusion: e2e }, { name: 'release', conclusion: 'skipped' }],
+const ghJobs = (gate = 'success', e2e = gate, mutations = gate) => ({
+  jobs: [
+    { name: 'gate', conclusion: gate, databaseId: 70 }, { name: 'mutations', conclusion: mutations, databaseId: 71 },
+    { name: 'e2e 1/2', conclusion: e2e, databaseId: 72 }, { name: 'e2e 2/2', conclusion: e2e, databaseId: 73 }, { name: 'release', conclusion: 'skipped', databaseId: 74 },
+  ],
 });
 
 /** Репозиторий с удалённым (голым) origin и заглушкой gh. */
@@ -226,6 +238,74 @@ describe('pre-push', () => {
     expect(r.stderr).toContain('pre-push: Actions зелёный — https://github.com/o/r/actions/runs/7');
     expect(c.calls()).not.toContain('workflow run');
     expect(c.remoteRef(c.ciBranch)).toBe('');
+  });
+
+  // Выжившие мутанты до 25.12 и тесты-дубли пуш не останавливают — автор видит их на экране, а не только в журнале.
+  it('зелёный прогон — строки мутаций и проверки изменений из журналов gate и mutations на экране', () => {
+    const c = ciRepo(['server/go.mod', 'package.json']);
+    c.json(`runs-${c.sha}.json`, [ghRun(7, 'completed', 'success')]);
+    c.json('jobs-7.json', ghJobs());
+    fs.writeFileSync(path.join(c.gh, 'log-71.txt'), [
+      'mutations\tМутации\t2026-12-20T10:00:00.1Z gate: мутации — выжили 1 из 3 проверенных строк',
+      'mutations\tМутации\t2026-12-20T10:00:00.2Z прочее из журнала',
+      '',
+    ].join('\n'));
+    fs.writeFileSync(path.join(c.gh, 'log-70.txt'), 'gate\tГейт\t2026-12-20T10:00:00.3Z gate: изменения — покрыто 95.00% изменённых строк\n');
+    const r = c.prePush();
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('pre-push: из Actions —\n  gate: изменения — покрыто 95.00% изменённых строк\n  gate: мутации — выжили 1 из 3 проверенных строк\n');
+    expect(r.stderr).not.toContain('прочее из журнала');
+  });
+
+  it('прогон без задания mutations — не зелёный: мутации обязаны пройти и в Actions', () => {
+    const c = ciRepo();
+    c.json(`runs-${c.sha}.json`, [ghRun(9, 'completed', 'success')]);
+    c.json('jobs-9.json', { jobs: ghJobs().jobs.filter((j) => j.name !== 'mutations') });
+    const r = c.prePush();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('Actions на этом коммите красный');
+  });
+
+  // С перехода мутаций в блок прогон, проверивший их ещё предупреждением, коммит в main не пускает.
+  it('прогон, начатый до перехода мутаций в блок, после перехода не в счёт — хук запускает новый', () => {
+    const c = ciRepo(['server/go.mod', 'package.json']);
+    const hour = 3600_000;
+    c.json(`runs-${c.sha}.json`, [ghRun(5, 'completed', 'success', 'ci/x', githubTime(Date.now() - 2 * hour))]);
+    c.json('jobs-5.json', ghJobs());
+    c.json(`after-start-${c.sha}.json`, [ghRun(6, 'completed', 'success', c.ciBranch)]);
+    c.json('jobs-6.json', ghJobs());
+    const r = c.prePush({ CI_VERIFIED_MUTATIONS_BLOCK_FROM: githubTime(Date.now() - hour) });
+    expect(r.status, r.stderr).toBe(0);
+    expect(c.calls()).toContain(`gh workflow run deploy.yml --ref ${c.ciBranch}`);
+    expect(r.stderr).toContain('Actions зелёный — https://github.com/o/r/actions/runs/6');
+  });
+
+  it('вершины main с GitHub здесь нет или пуш её не продолжает — отказ до Actions и гейта на Маке', () => {
+    const c = ciRepo();
+    const missing = c.prePush({}, 'f'.repeat(40));
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('pre-push: вершины main на GitHub (ffffffffffff) здесь нет — git fetch origin');
+    expect(c.calls()).toBe('');
+    // Ветка в стороне от вершины main: GitHub отказал бы как non-fast-forward.
+    c.git('checkout', '-q', '-b', 'side', 'HEAD');
+    c.write('other.txt');
+    c.git('add', '.');
+    c.git('commit', '-q', '-m', 'Другая вершина');
+    const tip = c.git('rev-parse', 'HEAD').stdout.trim();
+    c.git('checkout', '-q', '-');
+    const apart = c.prePush({}, tip);
+    expect(apart.status).toBe(1);
+    expect(apart.stderr).toContain('пуш не продолжает main на GitHub');
+    expect(c.calls()).toBe('');
+  });
+
+  // Бэкенд и веб в репозитории есть, а модуля Go и зависимостей нет: пошли бы на Маке — гейт упал бы. Пришедший из
+  // окружения GATE_CI_RUN их бы молча пропустил.
+  it('GATE_CI=local и GATE_CI_RUN из окружения — гейт всё равно целиком на Маке', () => {
+    const c = ciRepo(['server/go.mod', 'package.json']);
+    const r = c.prePush({ GATE_CI: 'local', GATE_CI_RUN: 'https://github.com/o/r/actions/runs/1' });
+    expect(r.stderr).not.toContain('в Actions на этом коммите');
+    expect(r.status).toBe(1);
   });
 
   it('прогона нет — хук отправляет коммит веткой ci/<коммит>, запускает на ней Deploy, ждёт зелёного и убирает ветку', () => {

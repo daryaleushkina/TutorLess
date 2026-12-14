@@ -242,7 +242,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
 
   // Так pre-push проверяет коммит до пуша в main: ветка ci/<коммит> и Deploy на ней запуском руками
   // (scripts/hooks/ci-verified). В событии нет before; checkout — в глубину одного коммита.
-  it('в Actions запуск руками — сравнение с общим предком с main на GitHub, а не с его вершиной; нет предка — предупреждение', () => {
+  it('в Actions запуск руками — сравнение с общим предком с main на GitHub, а не с его вершиной; нет предка — красный', () => {
     const { run, base, dir, git, write, commit } = fixture();
     write('apps/web/src/screen.ts', 'export const x = 1;\n');
     const head = commit('change');
@@ -262,19 +262,43 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     const r = run({ base: head, reports: { 'web.xml': '<coverage/>' }, parts: ['web'], env, diffCover: coverage(5, []) });
     expect(r.status, r.stderr).toBe(0);
     expect(r.calls).toContain(`--compare-branch=${base} `);
-    // На GitHub нет main (или общего предка в 100 коммитах) — пропуск с предупреждением, а не красный навсегда.
+    // Общего предка нет (или не докачался): этот прогон — единственная проверка покрытия бэкенда и веба, Мак рядом с ним
+    // её не делает. Красный, лечится повтором — а не зелёный с предупреждением, который пустил бы правку в main.
     git('push', '-q', 'origin', ':refs/heads/main');
     git('update-ref', '-d', 'refs/remotes/origin/main');
     const lost = run({ base: head, reports: { 'web.xml': '<coverage/>' }, parts: ['web'], env });
-    expect(lost.status, lost.stderr).toBe(0);
-    expect(lost.stdout).toMatch(/^::warning title=Изменения против базы::нет общего предка с main на GitHub/m);
+    expect(lost.status, lost.stderr).toBe(1);
+    expect(lost.stdout).toMatch(/^::error title=Изменения против базы::нет общего предка с main на GitHub — повторить прогон/m);
     expect(lost.calls).toBe('');
   });
 
   it('на Маке коммита базы нет и он не докачивается — красный: pre-push только что сравнивал с этой вершиной', () => {
-    const r = fixture().run({ base: 'f'.repeat(40) });
+    const r = fixture().run({ base: 'f'.repeat(40), parts: ['web'] });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`нет коммита базы ${'f'.repeat(40)} и он не докачался`);
+    expect(r.stderr).toContain('gate: изменения — прежней вершины ffffffffffff нет на GitHub: git fetch origin и повторить');
+  });
+
+  // На Маке .git общий для всех рабочих деревьев: fetch --depth сделал бы полный клон неглубоким, история origin/main
+  // оборвалась бы, а с ней merge-base и rebase во всех деревьях.
+  it('на Маке недостающая база докачивается без --depth: репозиторий остаётся полным', () => {
+    const { run, dir, git } = fixture();
+    const origin = path.join(dir, 'origin.git');
+    spawnSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+    git('remote', 'add', 'origin', origin);
+    git('push', '-q', 'origin', 'main');
+    // Вершина main на GitHub, которой на Маке ещё нет (её запушили не отсюда).
+    const other = path.join(dir, 'other');
+    spawnSync('git', ['clone', '-q', origin, other]);
+    fs.writeFileSync(path.join(other, 'README.md'), 'с другого устройства\n');
+    const otherGit = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: other, encoding: 'utf8' }).stdout.trim();
+    otherGit('add', '-A');
+    otherGit('commit', '-q', '-m', 'elsewhere');
+    otherGit('push', '-q', 'origin', 'HEAD:refs/heads/main');
+    const remoteTip = otherGit('rev-parse', 'HEAD');
+    const r = run({ base: remoteTip, reports: { 'web.xml': '<coverage/>' }, parts: ['web'], diffCover: coverage(5, []) });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls).toContain(`--compare-branch=${remoteTip} `);
+    expect(git('rev-parse', '--is-shallow-repository')).toBe('false');
   });
 
   it('в Actions прежней вершины нет на GitHub (принудительный пуш) — пропуск с предупреждением, как у мутаций', () => {
@@ -283,7 +307,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     const event = path.join(dir, 'event.json');
     fs.writeFileSync(event, JSON.stringify({ before: 'f'.repeat(40), after: head, forced: true }));
     const summary = path.join(dir, 'summary.md');
-    const r = run({ base: head, env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary } });
+    const r = run({ base: head, parts: ['web'], env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary } });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^::warning title=Изменения против базы::прежней вершины ffffffffffff нет на GitHub/m);
     expect(r.stderr).toContain('gate: изменения — пропуск: прежней вершины');

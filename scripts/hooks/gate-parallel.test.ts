@@ -285,6 +285,18 @@ describe('gate — части после бэкенда параллельно',
     expect(r.stderr).toContain('gate: зелёный — Apple Android (в Actions: бэкенд, веб, e2e) (пропущено: мутации)');
   });
 
+  // В Actions мутации — своим заданием mutations (deploy.yml): в задании gate они делили бы ядра и срок с вебом.
+  it('в Actions с GATE_MUTATIONS_JOB=separate мутации не идут в задании gate; на Маке та же переменная ничего не меняет', () => {
+    const { dir, env, gate, repo } = fixture({ web: ':', mutations: 'touch "$GP_TEST_DIR/mutations-ran"' });
+    const ci = spawnSync('/bin/sh', [gate], { cwd: repo, encoding: 'utf8', env: { ...env, GITHUB_ACTIONS: 'true', GATE_MUTATIONS_JOB: 'separate', GP_TEST_MUTATIONS: 'run' }, timeout: PROCESS_TIMEOUT_MS });
+    expect(ci.status, ci.stderr).toBe(0);
+    expect(ci.stderr).toContain('gate: мутации — своим заданием mutations в этом прогоне');
+    expect(fs.existsSync(path.join(dir, 'mutations-ran'))).toBe(false);
+    const mac = spawnSync('/bin/sh', [gate], { cwd: repo, encoding: 'utf8', env: { ...env, GATE_MUTATIONS_JOB: 'separate', GP_TEST_MUTATIONS: 'run' }, timeout: PROCESS_TIMEOUT_MS });
+    expect(mac.status, mac.stderr).toBe(0);
+    expect(fs.existsSync(path.join(dir, 'mutations-ran'))).toBe(true);
+  });
+
   // Лёгкий режим (решение Даши 13.12.2026): задет договор, а не приложение — покрытие Apple не снимается, и ждать его
   // отчёт gate-diff-cover не должен.
   it('Apple в лёгком режиме — в gate-diff-cover его нет: отчёта покрытия лёгкий режим не оставляет', () => {

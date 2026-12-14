@@ -11,8 +11,13 @@
 #   sh scripts/hooks/ci-verified drop <коммит> <remote>  — убрать эту ветку (прогон её больше не читает)
 #   sh scripts/hooks/ci-verified gc <remote> [коммит]    — убрать ветки ci/*, чьи прогоны закончились сутки назад
 #                                                          (кроме ветки этого коммита)
+#   sh scripts/hooks/ci-verified notes <адрес прогона>   — строки мутаций и проверки изменений из журналов заданий
+#                                                          gate и mutations: выжившие до 25.12 пуш не останавливают,
+#                                                          и автор должен их видеть, а не только журнал прогона
 #
-# Зелёный — прогон не на main, где задание gate и все задания e2e закончились успехом (не пропущены и не отменены).
+# Зелёный — прогон не на main, где задания gate и mutations и все задания e2e закончились успехом (не пропущены и не
+# отменены). С перехода мутаций в блок (MUTATIONS_BLOCK_FROM — полночь 2026-12-25 по Москве, как BLOCK_FROM в
+# gate-mutations.ts) прогоны, начатые раньше, не в счёт: они проверяли мутации ещё предупреждением.
 # Прогоны main не в счёт: Deploy на main для проверенного коммита сам ничего не проверяет. Нужен gh с доступом к
 # репозиторию: на Маке — gh auth login, в Actions — GH_TOKEN. Пауза между опросами — CI_VERIFIED_POLL (секунд, 20).
 #
@@ -21,20 +26,24 @@
 set -eu
 
 poll="${CI_VERIFIED_POLL:-20}"
+# Тесты задают свою границу (git-hooks.test.ts); гейт и Actions — нет.
+MUTATIONS_BLOCK_FROM="${CI_VERIFIED_MUTATIONS_BLOCK_FROM:-2026-12-24T21:00:00Z}"
 branch_of() { printf 'ci/%.12s' "$1"; }
 
 # Все ли нужные задания прогона зелёные: true или false.
 jobs_green() {
-  gh run view "$1" --json jobs --jq '[.jobs[] | select(.name == "gate" or (.name | startswith("e2e ")))]
+  gh run view "$1" --json jobs --jq '[.jobs[] | select(.name == "gate" or .name == "mutations" or (.name | startswith("e2e ")))]
     | (map(select(.name == "gate")) | length) == 1
+      and (map(select(.name == "mutations")) | length) == 1
       and (map(select(.name | startswith("e2e "))) | length) > 0
       and all(.conclusion == "success")'
 }
 
 state() {
   # Незаконченный прогон отдаёт пустой conclusion — на его месте «-», иначе read сдвинет поля.
-  runs="$(gh run list --workflow deploy.yml --commit "$1" -L 50 --json databaseId,status,conclusion,headBranch,url \
-    --jq '.[] | select(.headBranch != "main")
+  runs="$(gh run list --workflow deploy.yml --commit "$1" -L 50 --json databaseId,status,conclusion,headBranch,url,createdAt \
+    --jq '("'"$MUTATIONS_BLOCK_FROM"'" | fromdateiso8601) as $block | .[] | select(.headBranch != "main")
+      | select(now < $block or (.createdAt | fromdateiso8601) >= $block)
       | "\(.databaseId) \(.status) \(if (.conclusion // "") == "" then "-" else .conclusion end) \(.url)"')" || return 2
   green=""
   pending=""
@@ -141,6 +150,17 @@ gc() {
   done
 }
 
+# Строки «gate: мутации …» и «gate: изменения …» из журналов заданий gate и mutations. Строка журнала gh —
+# «задание<TAB>шаг<TAB>время строка». Не ответил gh — молча ничего: это подсказка, а не проверка.
+notes() {
+  id="${1##*/}"
+  jobs="$(gh run view "$id" --json jobs --jq '.jobs[] | select(.name == "gate" or .name == "mutations") | .databaseId')" || return 0
+  for job in $jobs; do
+    gh run view "$id" --log --job "$job" 2>/dev/null |
+      awk -F '\t' '{ line = $3; sub(/^[^ ]* /, "", line); if (line ~ /^gate: (мутации|изменения)/) print line }' || true
+  done | head -n 80
+}
+
 command="${1:-}"
 case "$command" in
   state) state "$2" ;;
@@ -148,8 +168,9 @@ case "$command" in
   start) start "$2" "$3" ;;
   drop) drop "$2" "$3" ;;
   gc) gc "$2" "${3:-}" ;;
+  notes) notes "$2" ;;
   *)
-    echo "ci-verified: state|wait|start|drop|gc — см. начало файла" >&2
+    echo "ci-verified: state|wait|start|drop|gc|notes — см. начало файла" >&2
     exit 2
     ;;
 esac

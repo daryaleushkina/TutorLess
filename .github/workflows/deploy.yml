@@ -84,7 +84,37 @@ jobs:
         env:
           GATE_BASE: ${{ github.sha }}
           GATE_E2E: shards
+          # Мутации — своим заданием mutations ниже.
+          GATE_MUTATIONS_JOB: separate
         run: sh scripts/hooks/gate
+
+  # Мутации по изменённым строкам (scripts/hooks/gate-mutations, решения Даши 10.12.2026) — своим заданием рядом с gate
+  # и e2e: в задании gate они делили бы четыре ядра с dom-тестами веба (срок теста 15 с) и его 30 минут, а мутанты Go с
+  # перепроверками идут дольше. На Маке гейт гонит их рядом с Apple, здесь Apple нет. База — из события: push — before,
+  # запуск руками (ветка ci/<коммит> от pre-push) — общий предок с main.
+  mutations:
+    needs: verified
+    if: ${{ !cancelled() && vars.DEPLOY_ENABLED == 'true' && needs.verified.outputs.run == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Postgres для тестов Go (compose.yaml)
+        run: docker compose up -d --wait postgres
+      - name: Мутации (scripts/hooks/gate-mutations)
+        env:
+          TEST_DATABASE_URL: postgres://greprep:greprep@127.0.0.1:55432/greprep?sslmode=disable
+        run: sh scripts/hooks/gate-mutations
 
   # Сквозные тесты веба — шесть машин, каждая гоняет свою часть (playwright --shard). На одной машине в два потока
   # они шли 30–46 минут и упирались в лимит; шардами — несколько минут. Репозиторий публичный — минуты бесплатны.
@@ -125,12 +155,12 @@ jobs:
             playwright-report/
           retention-days: 7
 
-  # Выкладка — после зелёных gate и e2e здесь или по проверенному прогону ветки (verified).
+  # Выкладка — после зелёных gate, e2e и мутаций здесь или по проверенному прогону ветки (verified).
   release:
-    needs: [verified, gate, e2e]
+    needs: [verified, gate, e2e, mutations]
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.verified.outputs.run != ''
-      || (needs.gate.result == 'success' && needs.e2e.result == 'success')) }}
+      || (needs.gate.result == 'success' && needs.e2e.result == 'success' && needs.mutations.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

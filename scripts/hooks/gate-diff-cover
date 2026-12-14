@@ -35,50 +35,78 @@ hooks="$(cd "$(dirname "$0")" && pwd)"
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 
+expected="$*"
+clones=""
+case " $expected " in *" go "* | *" web "*) clones=yes ;; esac
+# Без частей с отчётами сравнивать нечего — и базу не трогаем: на Маке рядом с прогоном Actions без Apple и Android
+# так бывает каждый раз.
+if [ -z "$expected" ]; then
+  echo "gate: изменения — частей с отчётами покрытия в этом гейте нет: покрытие правки и копии в тестах — пропуск" >&2
+  exit 0
+fi
+
+# Докачка — с --depth только в неглубоком репозитории (checkout в Actions). Полный клон с --depth сам становится
+# неглубоким, а на Маке это общий .git всех рабочих деревьев: история обрывается, merge-base и rebase ломаются.
+shallow="$(git rev-parse --is-shallow-repository 2>/dev/null || echo false)"
+fetch() {
+  if [ "$shallow" = true ]; then git fetch --quiet --no-tags "$@"; else
+    # Без глубины: первый аргумент — --depth=…, --unshallow, в полном клоне он не нужен.
+    shift
+    git fetch --quiet --no-tags "$@"
+  fi
+}
+# Недостижимая база в Actions: предупреждение — только у push, чьего before на GitHub больше нет (принудительный пуш:
+# повтор дал бы тот же красный, правкой кода он не чинится). Запуск руками — проверка pre-push на ветке ci/<коммит>, и
+# она единственная для покрытия бэкенда и веба (Мак рядом с ней их не делает): там это сбой докачки — красный, лечится
+# повтором прогона. На Маке — красный с подсказкой. Общее правило с мутациями (gate-mutations.ts, gate).
+lost() {
+  if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${GITHUB_EVENT_NAME:-}" = push ]; then
+    why="$1 (принудительный пуш?) — покрытие правки и копии в тестах не проверены"
+    echo "::warning title=Изменения против базы::$why"
+    echo "gate: изменения — пропуск: $why" >&2
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "**Изменения против базы:** $why." >>"$GITHUB_STEP_SUMMARY"; fi
+    exit 0
+  fi
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    echo "::error title=Изменения против базы::$1 — повторить прогон (gh run rerun --failed)"
+    echo "gate: изменения — $1: повторить прогон (gh run rerun --failed)" >&2
+  else
+    echo "gate: изменения — $1: git fetch origin и повторить" >&2
+  fi
+  exit 1
+}
+
 base="${GATE_BASE:-}"
 if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "$base" ] && [ -n "${GITHUB_EVENT_PATH:-}" ] &&
   [ "$(git rev-parse "$base^{commit}" 2>/dev/null || true)" = "$(git rev-parse HEAD)" ]; then
   if [ "${GITHUB_EVENT_NAME:-}" = push ]; then
     base="$(node -e 'const e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(e.before ?? "")' "$GITHUB_EVENT_PATH")"
   else
-    # Запуск руками: checkout в глубину одного коммита, у HEAD нет предков. Докачиваем main и историю HEAD, как мутации
-    # (gate-mutations.ts, reachable); сравнение — с общим предком, а не с вершиной main: правки main после ответвления
-    # не должны считаться правками этого коммита.
-    git fetch --quiet --no-tags --depth=100 origin +refs/heads/main:refs/remotes/origin/main "$(git rev-parse HEAD)" >&2 || true
-    base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
-    if [ -z "$base" ]; then
-      why="нет общего предка с main на GitHub в 100 коммитах — покрытие правки и копии в тестах не проверены"
-      echo "::warning title=Изменения против базы::$why"
-      echo "gate: изменения — пропуск: $why" >&2
-      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "**Изменения против базы:** $why." >>"$GITHUB_STEP_SUMMARY"; fi
-      exit 0
-    fi
+    # Запуск руками: checkout в глубину одного коммита, у HEAD нет предков. Докачиваем main и историю HEAD всё глубже,
+    # пока не найдётся общий предок (долгая ветка длиннее 100 коммитов — тоже), как мутации (gate-mutations.ts,
+    # reachable). Сравнение — с общим предком, а не с вершиной main: правки main после ответвления — не правки коммита.
+    head="$(git rev-parse HEAD)"
+    base=""
+    for depth in --depth=100 --depth=1000 --unshallow; do
+      if [ "$depth" = --unshallow ] && [ "$(git rev-parse --is-shallow-repository)" != true ]; then break; fi
+      fetch "$depth" origin +refs/heads/main:refs/remotes/origin/main "$head" >&2 || true
+      base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
+      if [ -n "$base" ]; then break; fi
+    done
+    if [ -z "$base" ]; then lost "нет общего предка с main на GitHub"; fi
   fi
 fi
 case "$base" in
   '' | 0000000000000000000000000000000000000000)
-    echo "gate: изменения — пропуск: нет базы (запуск руками, первый пуш или workflow вручную) — покрытие правки и копии в тестах не проверены" >&2
+    echo "gate: изменения — пропуск: нет базы (запуск руками на Маке или первый пуш) — покрытие правки и копии в тестах не проверены" >&2
     exit 0
     ;;
 esac
 if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
   # В Actions checkout в глубину одного коммита: базу докачиваем так же. Сравнение — двумя точками (дерево с деревом),
   # общий предок не нужен.
-  git fetch --quiet --no-tags --depth=1 origin "$base" >&2 || true
-  if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-    if [ "${GITHUB_ACTIONS:-}" = true ]; then
-      # Принудительный пуш: прежней вершины main на GitHub больше нет, и повтор прогона дал бы тот же красный — правкой
-      # кода он не чинится. Эту разницу уже проверил pre-push на Маке; мутации поступают так же (общее правило —
-      # agent-tasks/2026-12-10-code-review/s6/FIXLOG-coverage.md, «Итоговый обзор», п. 10).
-      why="прежней вершины ${base%"${base#????????????}"} нет на GitHub (принудительный пуш?) — покрытие правки и копии в тестах не проверены"
-      echo "::warning title=Изменения против базы::$why"
-      echo "gate: изменения — пропуск: $why" >&2
-      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "**Изменения против базы:** $why." >>"$GITHUB_STEP_SUMMARY"; fi
-      exit 0
-    fi
-    echo "gate: изменения — нет коммита базы $base и он не докачался: git fetch origin и повторить" >&2
-    exit 1
-  fi
+  fetch --depth=1 origin "$base" >&2 || true
+  if ! git cat-file -e "$base^{commit}" 2>/dev/null; then lost "прежней вершины ${base%"${base#????????????}"} нет на GitHub"; fi
 fi
 
 work="$(mktemp -d)"
@@ -100,13 +128,7 @@ diff_cover() {
   fi
 }
 
-expected="$*"
-clones=""
-case " $expected " in *" go "* | *" web "*) clones=yes ;; esac
-if [ -z "$expected" ]; then
-  echo "gate: изменения — частей с отчётами покрытия в этом гейте нет: покрытие правки и копии в тестах — пропуск" >&2
-  exit 0
-elif [ -n "${GATE_REPORTS:-}" ]; then
+if [ -n "${GATE_REPORTS:-}" ]; then
   echo "gate: изменения — покрытие изменённых строк (diff-cover, база ${base%"${base#???????}"})" >&2
   missing=""
   for part in $expected; do

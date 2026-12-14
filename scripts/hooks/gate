@@ -180,9 +180,13 @@ fi
 # без модуля, синтаксис), и тогда часть идёт и покажет ошибку, а не пропускается молча.
 # Прогон Actions на этом коммите (GATE_CI_RUN) гоняет мутации сам — в задании gate, рядом с бэкендом и вебом: на Маке
 # второй раз не нужны.
+# В самом Actions мутации — своим заданием mutations (deploy.yml): там они не делят ядра и срок задания gate с вебом.
 if [ -n "$ci_run" ] && { [ -f server/go.mod ] || [ -f package.json ]; }; then
   skipped="$skipped мутации"
   echo "gate: мутации — в Actions на этом коммите ($ci_run)" >&2
+elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${GATE_MUTATIONS_JOB:-}" = separate ]; then
+  skipped="$skipped мутации"
+  echo "gate: мутации — своим заданием mutations в этом прогоне" >&2
 elif [ -f server/go.mod ] || [ -f package.json ]; then
   if why="$(sh "$hooks/mutations-touched")"; then touched=0; else touched=$?; fi
   if [ "$touched" -eq 3 ]; then

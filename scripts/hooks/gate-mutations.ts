@@ -505,12 +505,12 @@ function git(root: string, ...args: string[]) {
 /** База разницы: GATE_MUTATIONS_BASE; в GitHub Actions — что было в ветке до пуша (событие push), при ручном запуске —
  *  origin/main; иначе GATE_BASE от pre-push. В Actions GATE_BASE — сам коммит (так apple-touched видит пустую
  *  разницу, deploy.yml), поэтому он здесь не годится. */
-export function chooseBase(env: NodeJS.ProcessEnv, readEvent: (file: string) => string = (f) => fs.readFileSync(f, 'utf8')): { base?: string; why: string } {
+export function chooseBase(env: NodeJS.ProcessEnv, readEvent: (file: string) => string = (f) => fs.readFileSync(f, 'utf8')): { base?: string; why: string; push?: true } {
   if (env.GATE_MUTATIONS_BASE) return { base: env.GATE_MUTATIONS_BASE, why: 'GATE_MUTATIONS_BASE' };
   if (env.GITHUB_ACTIONS === 'true') {
     if (env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_EVENT_PATH) {
       const before: unknown = (JSON.parse(readEvent(env.GITHUB_EVENT_PATH)) as { before?: unknown }).before;
-      if (typeof before === 'string' && /^[0-9a-f]{40}$/.test(before) && !ZERO.test(before)) return { base: before, why: 'до пуша (событие push)' };
+      if (typeof before === 'string' && /^[0-9a-f]{40}$/.test(before) && !ZERO.test(before)) return { base: before, why: 'до пуша (событие push)', push: true };
       return { why: 'у события push нет прошлого коммита (новая ветка)' };
     }
     return { base: 'origin/main', why: 'origin/main (ручной запуск в Actions)' };
@@ -520,13 +520,25 @@ export function chooseBase(env: NodeJS.ProcessEnv, readEvent: (file: string) => 
   return { why: 'базы нет (запуск руками) — задать GATE_MUTATIONS_BASE=origin/main' };
 }
 
-/** В Actions репозиторий выкачан на глубину 1: истории до базы нет, и merge-base не найти. Дотягиваем 100 коммитов. */
+/** В Actions репозиторий выкачан на глубину 1: истории до базы нет, и merge-base не найти. Дотягиваем всё глубже — 100,
+ *  1000 коммитов, затем всю историю, — пока не найдётся общий предок: долгая ветка тоже должна найти базу. Коммита базы
+ *  на GitHub нет (fetch отказал) — глубже не нужно. На Маке не докачиваем вовсе: там полный клон и общий .git всех
+ *  рабочих деревьев, и fetch с --depth сделал бы его неглубоким. */
 function reachable(root: string, base: string, env: NodeJS.ProcessEnv): boolean {
-  if (git(root, 'merge-base', base, 'HEAD').status === 0) return true;
+  const found = () => git(root, 'merge-base', base, 'HEAD').status === 0;
+  if (found()) return true;
   if (env.GITHUB_ACTIONS !== 'true') return false;
   const want = base === 'origin/main' ? '+refs/heads/main:refs/remotes/origin/main' : base;
-  git(root, 'fetch', '--no-tags', '--quiet', '--depth=100', 'origin', want, git(root, 'rev-parse', 'HEAD').stdout.trim());
-  return git(root, 'merge-base', base, 'HEAD').status === 0;
+  const head = git(root, 'rev-parse', 'HEAD').stdout.trim();
+  const shallow = () => git(root, 'rev-parse', '--is-shallow-repository').stdout.trim() === 'true';
+  // Полный checkout (fetch-depth: 0) — без глубины, иначе он стал бы неглубоким.
+  if (!shallow()) return git(root, 'fetch', '--no-tags', '--quiet', 'origin', want, head).status === 0 && found();
+  for (const depth of ['--depth=100', '--depth=1000', '--unshallow']) {
+    if (git(root, 'fetch', '--no-tags', '--quiet', depth, 'origin', want, head).status !== 0) return found();
+    if (found()) return true;
+    if (!shallow()) return false;
+  }
+  return false;
 }
 
 function collectChanges(root: string, base: string): Changes {
@@ -865,11 +877,11 @@ function stepSummary(env: NodeJS.ProcessEnv, lines: string[]) {
  * Что изменено в пуше против базы — или почему мутациям нечего делать (нет базы, нет кода). unreachable — база есть,
  * но её коммит не докачался: это не «нечего делать», решает gate() (общее правило с gate-diff-cover).
  */
-function pushChanges(env: NodeJS.ProcessEnv): { root: string; base: string; why: string; changes: Changes } | { skip: string; unreachable?: boolean } {
+function pushChanges(env: NodeJS.ProcessEnv): { root: string; base: string; why: string; changes: Changes } | { skip: string; unreachable?: boolean; push?: true } {
   const root = git(process.cwd(), 'rev-parse', '--show-toplevel').stdout.trim();
-  const { base, why } = chooseBase(env);
+  const { base, why, push } = chooseBase(env);
   if (!base) return { skip: why };
-  if (!reachable(root, base, env)) return { skip: `база ${base.slice(0, 12)} (${why}) не найдена в истории`, unreachable: true };
+  if (!reachable(root, base, env)) return { skip: `база ${base.slice(0, 12)} (${why}) не найдена в истории`, unreachable: true, ...(push ? { push } : {}) };
   const changes = collectChanges(root, base);
   if (![...changes.keys()].some((f) => isGoSource(f) || isGoTest(f) || isTsSource(f) || isTsTest(f))) {
     return { skip: 'в пуше нет правок кода Go и TypeScript, который мутируется' };
@@ -909,15 +921,21 @@ export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   }
   const found = pushChanges(env);
   if ('skip' in found && found.unreachable) {
-    // Общее правило с gate-diff-cover (s6/FIXLOG-coverage.md, «Итоговый обзор», п. 10). В Actions базы нет после
-    // принудительного пуша: повтор дал бы тот же красный, а правкой кода он не чинится — предупреждение, правку уже
-    // проверил pre-push на Маке. На Маке это поломка окружения — красный с подсказкой.
-    if (env.GITHUB_ACTIONS === 'true') {
+    // Общее правило с gate-diff-cover. Предупреждение — только у push, чьего before на GitHub больше нет (принудительный
+    // пуш: повтор дал бы тот же красный, правкой кода он не чинится). Запуск руками — проверка pre-push на ветке
+    // ci/<коммит>, единственная для мутаций (Мак рядом с ней их не гоняет): там это сбой докачки — красный, лечится
+    // повтором. На Маке — поломка окружения, красный с подсказкой.
+    if (env.GITHUB_ACTIONS === 'true' && found.push) {
       const why = `${found.skip} (принудительный пуш?) — мутации правки не проверены`;
       process.stdout.write(`::warning title=Мутации::${why}\n`);
       stepSummary(env, [`**Мутации:** ${why}.`]);
       say(`пропуск: ${why}`);
       return 0;
+    }
+    if (env.GITHUB_ACTIONS === 'true') {
+      process.stdout.write(`::error title=Мутации::${found.skip} — повторить прогон (gh run rerun --failed)\n`);
+      say(`красный: ${found.skip} — повторить прогон (gh run rerun --failed)`);
+      return 1;
     }
     say(`красный: ${found.skip} и не докачалась — git fetch origin и повторить`);
     return 1;

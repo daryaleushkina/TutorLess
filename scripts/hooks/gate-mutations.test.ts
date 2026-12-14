@@ -24,6 +24,14 @@ const changes = (entries: Record<string, Record<number, string>>): Changes =>
   new Map(Object.entries(entries).map(([file, lines]) => [file, new Map(Object.entries(lines).map(([n, text]) => [Number(n), text]))]));
 
 describe('gate-mutations — правила', () => {
+  // ci-verified не засчитывает прогоны, начатые до перехода в блок; граница у него своя строка (задание verified в
+  // Actions выкачивает только этот файл) — она обязана совпадать с BLOCK_FROM, полночью по Москве.
+  it('граница прогонов в ci-verified — та же полночь BLOCK_FROM по Москве', () => {
+    const text = fs.readFileSync(path.join(HOOKS, 'ci-verified'), 'utf8');
+    const from = /CI_VERIFIED_MUTATIONS_BLOCK_FROM:-([0-9TZ:-]+)\}/.exec(text)?.[1];
+    expect(from).toBe(new Date(`${BLOCK_FROM}T00:00:00+03:00`).toISOString().replace('.000Z', 'Z'));
+  });
+
   it('режим по дате: по 2026-12-24 включительно — предупреждение, с 2026-12-25 — блок; GATE_MUTATIONS главнее даты', () => {
     expect(BLOCK_FROM).toBe('2026-12-25');
     expect(resolveMode(undefined, '2026-12-24')).toBe('warn');
@@ -355,7 +363,9 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     expect(fixture({ 'apps/web/src/calc/min.test.ts': 'x\n' }, { 'apps/web/src/calc/min.test.ts': 'y\n' }).touched().status).toBe(0);
   });
 
-  it('база есть, но не докачалась: часть идёт; на Маке красный с подсказкой, в Actions — предупреждение и пропуск', () => {
+  // Предупреждение — только у push, чьего before на GitHub больше нет (принудительный пуш). Запуск руками на ветке
+  // ci/<коммит> — единственная проверка мутаций для пуша: недостижимая база там — сбой докачки, красный.
+  it('база есть, но не докачалась: часть идёт; на Маке и при запуске руками в Actions — красный, у push — предупреждение', () => {
     const fx = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
     const gone = { GATE_MUTATIONS_BASE: 'f'.repeat(40) };
     expect(fx.touched(gone).status).toBe(0);
@@ -363,12 +373,49 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     expect(mac.status).toBe(1);
     expect(mac.stderr).toContain('git fetch origin');
     expect(mac.calls).toBe('');
+    const manual = fx.run({ ...gone, GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch' });
+    expect(manual.status, manual.stderr).toBe(1);
+    expect(manual.stdout).toMatch(/^::error title=Мутации::база ffffffffffff .* повторить прогон/m);
     const summary = path.join(path.dirname(fx.repo), 'summary.md');
-    const ci = fx.run({ ...gone, GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: summary });
-    expect(ci.status, ci.stderr).toBe(0);
-    expect(ci.stdout).toMatch(/^::warning title=Мутации::база ffffffffffff .* мутации правки не проверены$/m);
+    const event = path.join(path.dirname(fx.repo), 'event.json');
+    fs.writeFileSync(event, JSON.stringify({ before: 'f'.repeat(40) }));
+    const forced = fx.run({ GATE_MUTATIONS_BASE: '', GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary });
+    expect(forced.status, forced.stderr).toBe(0);
+    expect(forced.stdout).toMatch(/^::warning title=Мутации::база ffffffffffff .* мутации правки не проверены$/m);
     expect(fs.readFileSync(summary, 'utf8')).toContain('**Мутации:** база ffffffffffff');
-    expect(ci.calls).toBe('');
+    expect(forced.calls).toBe('');
+  });
+
+  // checkout в Actions — в глубину одного коммита. Ветка длиннее 100 коммитов: общий предок с main находится не с первой
+  // докачки, а глубже по шагам; без этого мутации остались бы без базы.
+  it('в Actions неглубокий checkout: база дальше 100 коммитов находится докачкой по шагам', () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-gate-mutations-deep-')));
+    temporaryDirs.push(dir);
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+    const at = (cwd: string) => (...args: string[]) => spawnSync('git', args, { cwd, env, encoding: 'utf8' });
+    const work = path.join(dir, 'work');
+    fs.mkdirSync(work);
+    const w = at(work);
+    w('init', '-q', '-b', 'main');
+    fs.mkdirSync(path.join(work, 'server/internal/calc'), { recursive: true });
+    fs.writeFileSync(path.join(work, 'server/internal/calc/calc.go'), goFile(''));
+    w('add', '-A');
+    w('commit', '-q', '-m', 'base');
+    w('checkout', '-q', '-b', 'ci/x');
+    for (let i = 0; i < 120; i++) w('commit', '-q', '--allow-empty', '-m', `step ${i}`);
+    fs.writeFileSync(path.join(work, 'server/internal/calc/calc.go'), goFile('\tif a < b {\n\t\treturn a\n\t}\n'));
+    w('commit', '-q', '-am', 'change');
+    const origin = path.join(dir, 'origin.git');
+    spawnSync('git', ['clone', '-q', '--bare', work, origin], { env });
+    const repo = path.join(dir, 'checkout');
+    spawnSync('git', ['clone', '-q', '--depth=1', '--branch', 'ci/x', `file://${origin}`, repo], { env });
+    expect(at(repo)('rev-parse', '--is-shallow-repository').stdout.trim()).toBe('true');
+    const outer = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GATE_|GITHUB_)/.test(name)));
+    const r = spawnSync('/bin/sh', [path.join(HOOKS, 'mutations-touched')], {
+      cwd: repo, encoding: 'utf8', timeout: PROCESS_TIMEOUT_MS, env: { ...outer, ...env, GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch' },
+    });
+    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+    expect(Number(at(repo)('rev-list', '--count', 'HEAD').stdout.trim())).toBeGreaterThan(100);
   });
 
   it('без базы (запуск руками) — пропуск с подсказкой', () => {

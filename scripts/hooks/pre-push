@@ -32,6 +32,9 @@ done
 
 hooks="$(cd "$(dirname "$0")" && pwd)"
 cd "$(git rev-parse --show-toplevel)" || exit 1
+# Адрес прогона Actions гейту даёт только этот хук. Пришедший из окружения (прошлый пуш в той же оболочке) пропустил бы
+# бэкенд, веб и мутации и с GATE_CI=local.
+unset GATE_CI_RUN
 
 # Гейт проверяет рабочую папку, поэтому она должна совпадать с тем, что пушим.
 if [ "$sha" != "$(git rev-parse HEAD)" ]; then
@@ -48,6 +51,20 @@ if [ -n "$dirty" ]; then
   echo "$dirty" >&2
   echo "Закоммить или убери их (git stash -u)." >&2
   exit 1
+fi
+
+# Вершины main с GitHub здесь нет (её запушили не с этого Мака, а git fetch не было) или пуш её не продолжает: GitHub
+# всё равно откажет («fetch first»), а хук до этого гонял бы Actions, Apple в полном режиме (без базы apple-touched
+# выбирает его) и Android. Отказ сразу, с подсказкой.
+if [ "$base" != 0000000000000000000000000000000000000000 ]; then
+  if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    echo "pre-push: вершины main на GitHub (${base%"${base#????????????}"}) здесь нет — git fetch origin и перебазировать на origin/main" >&2
+    exit 1
+  fi
+  if ! git merge-base --is-ancestor "$base" "$sha"; then
+    echo "pre-push: пуш не продолжает main на GitHub (${base%"${base#????????????}"}) — перебазировать на origin/main" >&2
+    exit 1
+  fi
 fi
 
 if [ "${GATE_CI:-actions}" = local ]; then
@@ -94,6 +111,12 @@ if ! url="$(sh "$hooks/ci-verified" wait "$sha")"; then
   exit 1
 fi
 echo "pre-push: Actions зелёный — $url" >&2
+# Выжившие мутанты (до 25.12 — предупреждение), тесты-дубли и пропуски проверки изменений — автору на экран.
+notes="$(sh "$hooks/ci-verified" notes "$url" 2>/dev/null || true)"
+if [ -n "$notes" ]; then
+  echo "pre-push: из Actions —" >&2
+  printf '%s\n' "$notes" | sed 's/^/  /' >&2
+fi
 # Зелёному прогону ветка больше не нужна: Deploy на main находит его по коммиту. Старые ветки ci/* (красные прогоны
 # суточной давности) — фоном и молча: их уборка пуск не задерживает.
 sh "$hooks/ci-verified" drop "$sha" "$remote" >/dev/null 2>&1 || true
