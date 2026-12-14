@@ -16,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -33,15 +34,76 @@ class EssayDraftStoreTest {
             store.remember("e1", "First.", 1_000)
             store.persist("e1")
             store.persist("e1")
-            store.markSent("e1", 2_000, "Second.")
+            // Сервер принял другой текст или другую отметку — это не он: черновик остаётся неотправленным.
             store.markSent("e1", 1_000, "Second.")
+            store.markSent("e1", 2_000, "First.")
             store.markSent("missing", 1_000, "Second.")
             val again = EssayDraftStore(folder.root, graph.reporter)
-            assertEquals(EssayDraft("e1", "Second.", 2_000, sentAtMillis = 2_000), again.get("e1"))
-            assertFalse(again.get("e1")!!.unsent)
+            assertEquals(EssayDraft("e1", "Second.", 2_000), again.get("e1"))
+            assertTrue(again.get("e1")!!.unsent)
             again.remove("e1")
             assertNull(EssayDraftStore(folder.root, graph.reporter).get("e1"))
         }
+
+    // #107 (решение Даши 14.12.2026, как у веба): текст, который сервер принял, на устройстве не хранится — ни в памяти,
+    // ни в файле. Следующий набор всё равно ложится хотя бы на секунду позже принятого: сервер хранит целые секунды.
+    @Test fun acceptedTextLeavesNothingOnTheDevice() =
+        runTest(main.dispatcher) {
+            val graph = TestGraph(this, main.dispatcher, folder.root)
+            val store = EssayDraftStore(folder.root, graph.reporter)
+            store.remember("e1", "Private text.", 1_500)
+            store.persist("e1")
+            assertEquals(1_500L, store.startSending("e1")?.savedAtMillis)
+            store.markSent("e1", 1_500, "Private text.")
+            assertNull(store.get("e1"))
+            assertNull(EssayDraftStore(folder.root, graph.reporter).get("e1"))
+            assertTrue(draftFiles().isEmpty())
+            assertEquals(2_000L, store.remember("e1", "Private text. More.", 1_600))
+            store.persist("e1")
+            assertEquals(EssayDraft("e1", "Private text. More.", 2_000), EssayDraftStore(folder.root, graph.reporter).get("e1"))
+        }
+
+    // Набранное, пока ответ на отправку был в пути, сервер не видел: оно остаётся неотправленным и на диске.
+    @Test fun textTypedWhileTheSaveWasInFlightStaysUnsent() =
+        runTest(main.dispatcher) {
+            val graph = TestGraph(this, main.dispatcher, folder.root)
+            val store = EssayDraftStore(folder.root, graph.reporter)
+            store.remember("e1", "First.", 1_000)
+            store.startSending("e1")
+            assertEquals(2_000L, store.remember("e1", "First. Second.", 1_200))
+            store.persist("e1")
+            store.markSent("e1", 1_000, "First.")
+            val again = EssayDraftStore(folder.root, graph.reporter)
+            assertEquals(EssayDraft("e1", "First. Second.", 2_000), again.get("e1"))
+            assertTrue(again.get("e1")!!.unsent)
+        }
+
+    // Прежние выпуски хранили принятый текст с отметкой «дошло» (sentAtMillis ≥ savedAtMillis): такой файл стирается
+    // при чтении, без отчёта — текст уже на сервере. Неотправленный файл прежнего выпуска читается как раньше.
+    @Test fun acceptedCopiesLeftByOlderReleasesAreErased() =
+        runTest(main.dispatcher) {
+            val graph = TestGraph(this, main.dispatcher, folder.root)
+            val dir = File(folder.root, "essays").apply { mkdirs() }
+            val sent =
+                File(
+                    dir,
+                    fileName("e1"),
+                ).apply { writeText("""{"essayId":"e1","body":"Old.","savedAtMillis":1000,"sentAtMillis":1000}""") }
+            File(dir, fileName("e2")).writeText("""{"essayId":"e2","body":"Unsent.","savedAtMillis":1500,"sentAtMillis":1000}""")
+            val store = EssayDraftStore(folder.root, graph.reporter)
+            assertNull(store.get("e1"))
+            assertFalse(sent.exists())
+            assertEquals(EssayDraft("e2", "Unsent.", 1_500, sentAtMillis = 1_000), store.get("e2"))
+            // Граница следующей отметки — принятая прежним выпуском, а не только отправка этого запуска.
+            assertEquals(2_000L, store.remember("e2", "Unsent. More.", 1_600))
+            advanceUntilIdle()
+            assertTrue(graph.publicApi.reports.isEmpty())
+        }
+
+    private fun draftFiles(): List<File> = File(folder.root, "essays").listFiles { file -> file.name.endsWith(".json") }.orEmpty().toList()
+
+    private fun fileName(essayId: String): String =
+        MessageDigest.getInstance("SHA-256").digest(essayId.toByteArray()).joinToString("") { "%02x".format(it) } + ".json"
 
     @Test fun brokenOrMisplacedFilesAreDroppedWithAReport() =
         runTest(main.dispatcher) {

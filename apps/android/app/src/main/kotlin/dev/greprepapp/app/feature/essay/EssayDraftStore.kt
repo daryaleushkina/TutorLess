@@ -9,8 +9,10 @@ import java.io.IOException
 import java.security.MessageDigest
 
 /**
- * Черновик эссе на устройстве: текст и когда его набрали (часы устройства — по ним сервер выбирает самый поздний текст,
- * saveEssay), и до какой правки сервер его уже получил. Пока sentAtMillis < savedAtMillis, текст есть только здесь.
+ * Черновик эссе на устройстве: текст, которого сервер ещё не принял, и когда его набрали (часы устройства — по ним сервер
+ * выбирает самый поздний текст, saveEssay). Принятый текст на устройстве не хранится (#107): его черновик стирается.
+ * sentAtMillis — отметка принятого текста, её писали только прежние выпуски: файл, где она не меньше savedAtMillis
+ * («дошло»), стирается при чтении, а у неотправленного она остаётся нижней границей следующей отметки (remember).
  */
 @Serializable
 data class EssayDraft(
@@ -24,8 +26,9 @@ data class EssayDraft(
 
 /**
  * Черновики эссе (X9): текст попадает в память сразу при наборе и следом — на диск, на сервер — примерно раз в две
- * секунды, поэтому набранное без сети или перед тем, как система закрыла приложение, не теряется. Эссе — личный текст
- * входа: выход его стирает, вход другого человека — тоже (PersonalData). 401 не стирает: неотправленный текст ждёт, пока
+ * секунды, поэтому набранное без сети или перед тем, как система закрыла приложение, не теряется. На устройстве лежит
+ * только то, чего сервер ещё не принял (#107, решение Даши 14.12.2026, как у веба): текст эссе — личные данные, и копия
+ * дошедшего лежала бы до выхода, даже если эссе удалили на другом устройстве. Эссе — личный текст входа: выход его стирает, вход другого человека — тоже (PersonalData). 401 не стирает: неотправленный текст ждёт, пока
  * тот же человек войдёт снова, — как тренировки (TrainingStore, решение Даши 09.10.2026, #25). Чей текст — owner: id
  * человека и SHA-256 токена. Файл — на эссе, имя — хэш id: id приходит с сервера и в путь как есть не попадает.
  */
@@ -38,7 +41,10 @@ class EssayDraftStore(
     private val drafts = HashMap<String, EssayDraft>()
     private val unwritten = HashSet<String>()
 
-    /** Отметка текста, ушедшего на сервер последним (ответа могло ещё не быть): набранное после — позже неё. */
+    /**
+     * Отметка текста, ушедшего на сервер последним (ответа могло ещё не быть): набранное после — позже неё. Переживает
+     * стирание принятого черновика (markSent): следующий набор всё равно ляжет хотя бы на секунду позже принятого.
+     */
     private val sending = HashMap<String, Long>()
     private var owner: Owner? = null
     private var loaded = false
@@ -58,7 +64,8 @@ class EssayDraftStore(
         folder.listFiles { file -> file.name.endsWith(SUFFIX) }?.forEach { file ->
             try {
                 val draft = ApiJson.decodeFromString(EssayDraft.serializer(), file.readText())
-                if (file.name == fileName(draft.essayId)) drafts[draft.essayId] = draft else file.delete()
+                // Принятый сервером текст прежние выпуски хранили с отметкой «дошло»: он уже на сервере (#107).
+                if (file.name == fileName(draft.essayId) && draft.unsent) drafts[draft.essayId] = draft else file.delete()
             } catch (failure: IOException) {
                 reporter.report("essay draft read failed: ${failure.javaClass.simpleName}", route = ROUTE)
             } catch (failure: IllegalArgumentException) {
@@ -126,8 +133,9 @@ class EssayDraftStore(
     }
 
     /**
-     * Сервер принял текст body с отметкой savedAtMillis. Отправленным черновик становится, только если в нём всё ещё этот
-     * текст: набранное, пока ответ был в пути, остаётся неотправленным и уходит следующим.
+     * Сервер принял текст body с отметкой savedAtMillis. Если в черновике всё ещё этот текст, черновик стирается: копия
+     * того, что уже на сервере, на устройстве не нужна (#107). Набранное, пока ответ был в пути, остаётся неотправленным
+     * и уходит следующим; принятая отметка остаётся в sending, и следующий набор ляжет позже неё (remember).
      */
     @Synchronized
     fun markSent(
@@ -137,19 +145,23 @@ class EssayDraftStore(
     ) {
         load()
         val old = drafts[essayId] ?: return
-        if (old.body != body || old.sentAtMillis >= savedAtMillis) return
-        drafts[essayId] = old.copy(sentAtMillis = savedAtMillis)
-        unwritten -= essayId
-        write(drafts.getValue(essayId))
+        if (old.body != body || old.savedAtMillis != savedAtMillis) return
+        sending[essayId] = maxOf(sending[essayId] ?: 0, savedAtMillis)
+        forget(essayId)
     }
 
     /** Эссе больше не правится (оценено, пробник, его нет): черновик не нужен. */
     @Synchronized
     fun remove(essayId: String) {
         load()
+        sending -= essayId
+        forget(essayId)
+    }
+
+    /** Стереть черновик из памяти и с диска; не стёрся файл — затереть пустым (пустой при чтении удаляется). */
+    private fun forget(essayId: String) {
         drafts.remove(essayId)
         unwritten -= essayId
-        sending -= essayId
         File(folder, fileName(essayId)).let { if (it.exists() && !it.delete()) it.writeText("") }
     }
 

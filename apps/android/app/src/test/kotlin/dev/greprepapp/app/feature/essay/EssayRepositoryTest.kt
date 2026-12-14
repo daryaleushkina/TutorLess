@@ -147,7 +147,9 @@ class EssayRepositoryTest {
             assertEquals(id, sentId)
             assertEquals("First words and more.", sent.body)
             assertEquals("1970-01-01T00:00:02Z", sent.savedAt)
-            assertFalse(g.essays.draft(id)!!.unsent)
+            // Сервер принял текст — копии на устройстве больше нет (#107).
+            assertNull(g.essays.draft(id))
+            assertNull(EssayDraftStore(folder.root, g.reporter).get(id))
             // Уже отправленное не уходит второй раз; нового нет — нет и запроса.
             g.essays.flush(id)
             advanceUntilIdle()
@@ -188,8 +190,8 @@ class EssayRepositoryTest {
             drafts.setWritable(true)
         }
 
-    // Текст набран, пока сохранение в пути, в ту же секунду: ответ не помечает его отправленным — он уходит следующим,
-    // с отметкой позже отправленной, и на диске лежит он.
+    // Текст набран, пока сохранение в пути, в ту же секунду: ответ не стирает его как принятый — он уходит следующим,
+    // с отметкой позже отправленной, и до этого на диске лежит он.
     @Test fun textTypedWhileASaveIsInFlightIsSentNext() =
         runTest(main.dispatcher) {
             val g = graph()
@@ -211,7 +213,8 @@ class EssayRepositoryTest {
             assertEquals(EssayResult.Ok(Unit), g.essays.sendDraft(id))
             assertEquals(listOf("First.", "First. Second."), g.essaysApi.saves.map { it.second.body })
             assertEquals(listOf("1970-01-01T00:00:01Z", "1970-01-01T00:00:02Z"), g.essaysApi.saves.map { it.second.savedAt })
-            assertEquals("First. Second.", EssayDraftStore(folder.root, g.reporter).get(id)?.body)
+            // Принят и второй текст — на устройстве не осталось ничего (#107).
+            assertNull(EssayDraftStore(folder.root, g.reporter).get(id))
         }
 
     // Часы телефона спешат на 10 минут (#79): сервер начал эссе в 11:19:30 по своим и ответил в 11:20, телефон получил

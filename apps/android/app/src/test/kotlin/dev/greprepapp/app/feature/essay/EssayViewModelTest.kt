@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 import java.time.Duration
 import java.time.Instant
 import kotlin.reflect.KClass
@@ -87,6 +88,9 @@ class EssayViewModelTest {
             // Текст не менялся — запросов нет.
             later(5)
             assertEquals(2, graph.essaysApi.saves.size)
+            // Сервер принял последний текст — копии на устройстве нет ни в памяти, ни в файле (#107).
+            assertNull(graph.essays.draft(id))
+            assertTrue(File(folder.root, "essays").listFiles { file -> file.name.endsWith(".json") }.orEmpty().isEmpty())
             graph.clock.now = Instant.parse("2026-12-10T11:51:00Z")
             later(0)
             assertTrue(vm.timer.value!!.expired)
@@ -1100,16 +1104,17 @@ class EssayViewModelTest {
             assertEquals(listOf("Server text. More."), graph.essaysApi.saves.map { it.second.body })
         }
 
-    // Эссе удалили с другого устройства: открытие отвечает 404 not_found — «Эссе нет», и черновик на устройстве (здесь уже
-    // отправленный, файл с отметкой sentAt) стирается, как у веба (EssayScreen, essayDrafts.remove). 404 без кода договора
-    // (страница прокси) — сбой с повтором, черновик на месте.
+    // Эссе удалили с другого устройства: открытие отвечает 404 not_found — «Эссе нет», и неотправленный черновик на
+    // устройстве стирается, как у веба (EssayScreen, essayDrafts.remove). 404 без кода договора (страница прокси) — сбой
+    // с повтором, черновик на месте.
     @Test fun anEssayDeletedElsewhereTakesItsDraftWithIt() =
         runTest(main.dispatcher) {
             setup(Reply.Page(404))
+            graph.essaysApi.save = Reply.NetworkDown
             graph.essays.keepDraft(id, "Typed here.", Instant.parse("2026-12-10T11:25:00Z").toEpochMilli())
-            assertEquals(EssayResult.Ok(Unit), graph.essays.sendDraft(id))
+            assertEquals(EssayResult.Failed(EssayProblem.Offline), graph.essays.sendDraft(id))
             advanceUntilIdle()
-            assertFalse(graph.essays.draft(id)!!.unsent)
+            assertTrue(graph.essays.draft(id)!!.unsent)
             val vm = model()
             advanceUntilIdle()
             assertEquals(Content.Unavailable(EssayProblem.Failed), vm.state.value.content)
