@@ -184,7 +184,7 @@ fi
 if [ -n "$ci_run" ] && { [ -f server/go.mod ] || [ -f package.json ]; }; then
   skipped="$skipped мутации"
   echo "gate: мутации — в Actions на этом коммите ($ci_run)" >&2
-elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${GATE_MUTATIONS_JOB:-}" = separate ]; then
+elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${GATE_MUTATIONS_JOB:-}" = separate ] && { [ -f server/go.mod ] || [ -f package.json ]; }; then
   skipped="$skipped мутации"
   echo "gate: мутации — своим заданием mutations в этом прогоне" >&2
 elif [ -f server/go.mod ] || [ -f package.json ]; then

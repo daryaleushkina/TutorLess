@@ -343,7 +343,10 @@ function fixture(base: Files, change: Files) {
   temporaryDirs.push(dir);
   const repo = path.join(dir, 'repo');
   fs.mkdirSync(repo);
-  const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  // Гейт, внутри которого идут эти тесты, задаёт свои GATE_* и GITHUB_* (в Actions — GITHUB_ACTIONS): здесь они решать
+  // не должны.
+  const outer = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GATE_|GITHUB_)/.test(name)));
+  const gitEnv = { ...outer, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   const git = (...args: string[]) => spawnSync('git', args, { cwd: repo, env: gitEnv, encoding: 'utf8' }).stdout.trim();
   const write = (files: Files) => {
     for (const [file, body] of Object.entries(files)) {
@@ -358,8 +361,6 @@ function fixture(base: Files, change: Files) {
   const baseSha = git('rev-parse', 'HEAD');
   write(change);
   const calls = path.join(dir, 'calls');
-  // Гейт, внутри которого идут эти тесты, задаёт свои GATE_* и GITHUB_*: здесь они решать не должны.
-  const outer = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GATE_|GITHUB_)/.test(name)));
   const run = (extra: Record<string, string> = {}) => {
     // Журнал вызовов — свой у каждого запуска.
     fs.writeFileSync(calls, '');
@@ -450,7 +451,8 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
   it('в Actions неглубокий checkout: база дальше 100 коммитов находится докачкой по шагам', () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-gate-mutations-deep-')));
     temporaryDirs.push(dir);
-    const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+    const outer = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GATE_|GITHUB_)/.test(name)));
+    const env = { ...outer, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
     const at = (cwd: string) => (...args: string[]) => spawnSync('git', args, { cwd, env, encoding: 'utf8' });
     const work = path.join(dir, 'work');
     fs.mkdirSync(work);
@@ -469,7 +471,6 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     const repo = path.join(dir, 'checkout');
     spawnSync('git', ['clone', '-q', '--depth=1', '--branch', 'ci/x', `file://${origin}`, repo], { env });
     expect(at(repo)('rev-parse', '--is-shallow-repository').stdout.trim()).toBe('true');
-    const outer = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GATE_|GITHUB_)/.test(name)));
     const r = spawnSync('/bin/sh', [path.join(HOOKS, 'mutations-touched')], {
       cwd: repo, encoding: 'utf8', timeout: PROCESS_TIMEOUT_MS, env: { ...outer, ...env, GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch' },
     });

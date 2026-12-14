@@ -8,7 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const HOOKS = path.dirname(fileURLToPath(import.meta.url));
-const ENV: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+// Гейт, внутри которого идут эти тесты, и Actions задают свои GATE_* и GITHUB_* (GITHUB_ACTIONS, GATE_MUTATIONS_JOB…):
+// хуки в тестах их видеть не должны, иначе в задании gate они шли бы другим путём, чем на Маке.
+const ENV: NodeJS.ProcessEnv = {
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(GATE_|GITHUB_)/.test(name))),
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+};
 
 function repo(email = 't@example.com') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gp-git-hooks-'));
