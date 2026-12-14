@@ -104,7 +104,7 @@ export function EssayPart({ stored, part, now }: { stored: StoredMock; part: Moc
           <p className={styles.count}>{text.words(words)}</p>
         </section>
       </div>
-      {sheet === 'leave' && <LeaveSheet onStay={() => setSheet(undefined)} onLeave={() => { void save(true); void navigate({ to: '/exam' }); }} />}
+      {sheet === 'leave' && <LeaveSheet onStay={() => setSheet(undefined)} onLeave={() => { setSheet(undefined); void save(true); void navigate({ to: '/exam' }); }} />}
       {sheet === 'end' && <TrainingSheet title={text.endSectionTitle} onClose={() => setSheet(undefined)}>
         <p>{text.endSectionText(0)}</p>
         <TrainingActions secondary={{ text: text.keepWorking, disabled: false, onClick: () => setSheet(undefined) }} primary={{ text: text.endSection, disabled: false, onClick: () => { setSheet(undefined); end(false); } }} />

@@ -235,7 +235,7 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
           : question.passage && question.questionType !== 'select_in_passage' ? <PassageQuestion key={question.passage.id} question={question}
             first={items.find((row) => row.question.passage?.id === question.passage?.id)?.position === position}>{content}</PassageQuestion> : content}
       </>}
-      {sheet === 'leave' && <LeaveSheet onStay={() => setSheet(undefined)} onLeave={leave} />}
+      {sheet === 'leave' && <LeaveSheet onStay={() => setSheet(undefined)} onLeave={() => { setSheet(undefined); leave(); }} />}
       {sheet === 'end' && <TrainingSheet title={text.endSectionTitle} onClose={() => setSheet(undefined)}>
         <p lang="en">{text.endSectionText(total - answeredCount)}</p>
         <TrainingActions secondary={{ text: text.keepWorking, disabled: false, onClick: () => setSheet(undefined) }} primary={{ text: text.endSection, disabled: false, onClick: () => { setSheet(undefined); end(false); } }} />

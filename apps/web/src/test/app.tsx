@@ -94,3 +94,15 @@ export async function clickRecovering(queryClient: QueryClient, button: Locator,
   await button.click();
   expect(recovered, 'кнопку перерисовали до нажатия: фоновый перезапрос (на экране статистики — claimTrainingStorage)').toBe(true);
 }
+
+/**
+ * Держит следующий переход маршрутизатора, пока тест его не отпустит: экран, с которого уходят, остаётся на месте — как
+ * пока грузится ленивый кусок следующего экрана (медленная сеть, фоновая догрузка ещё не дошла). Так проверяется, что
+ * действие закрывает своё окно само, а не уходом с экрана (#108). Возвращает «отпустить».
+ */
+export function holdNavigation(router: ReturnType<typeof makeRouter>): () => void {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const unblock = router.history.block({ blockerFn: async () => { await released; return false; }, enableBeforeUnload: false });
+  return () => { unblock(); release(); };
+}

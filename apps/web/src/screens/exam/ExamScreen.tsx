@@ -73,7 +73,9 @@ export function ExamScreen() {
         {gre && essays.data && essays.data.items.length > 0 && <MyEssays items={essays.data.items} />}
       </div>
     </div>}
-    {replacing && <ReplaceSheet onClose={() => setReplacing(undefined)} onConfirm={() => void navigate({ to: '/exam/start/$formId', params: { formId: replacing.formId }, search: { scope: replacing.scope } })} />}
+    {/* Окно закрывает само «Начать заново», а не уход с экрана: пока грузится экран старта, оно не висит с «Отменой»,
+        которая уже ничего не отменяет, и не встречает вернувшегося на вкладку (#108). */}
+    {replacing && <ReplaceSheet onClose={() => setReplacing(undefined)} onConfirm={() => { setReplacing(undefined); void navigate({ to: '/exam/start/$formId', params: { formId: replacing.formId }, search: { scope: replacing.scope } }); }} />}
   </section>;
 }
 

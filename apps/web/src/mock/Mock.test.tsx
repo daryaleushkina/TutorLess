@@ -1,7 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { apiError, clickRecovering, fakeServer, json, OPTIONS, QUOTA, renderApp, user, type Handler } from '../test/app';
+import { apiError, clickRecovering, fakeServer, holdNavigation, json, OPTIONS, QUOTA, renderApp, user, type Handler } from '../test/app';
 import { ESSAY_ID, evaluation, less } from '../test/essay';
 import { activePart, answer, ATTEMPT_ID, examQuestion, finishedPart, FORM_ID, items, mockAttempt, mockCatalog, mockResult, mockServer, pendingPart, review } from '../test/mock';
 import { storedMock, type StoredMock } from './model';
@@ -80,7 +80,12 @@ describe('X1 — вкладка «Экзамен»', () => {
     await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument();
     await expect.element(screen.getByRole('button', { name: 'Начать весь' }).first()).toHaveFocus();
     await screen.getByRole('button', { name: 'Одна секция' }).first().click();
+    // #108: окно закрывает само «Начать заново», а не уход с экрана — пока экран старта грузится, оно не висит с «Отменой»,
+    // которая уже ничего не отменяет, и не встречает человека, вернувшегося на вкладку.
+    const release = holdNavigation(router);
     await screen.getByRole('button', { name: 'Начать заново' }).click();
+    await expect.element(screen.getByRole('alertdialog')).not.toBeInTheDocument();
+    release();
     await expect.poll(() => router.state.location.href).toBe('/exam/start/dev-practice-1?scope=one');
     await router.navigate({ to: '/exam' });
     await screen.getByRole('button', { name: 'Продолжить' }).click();
@@ -231,7 +236,11 @@ describe('X3 — эссе', () => {
     await expect.element(sheet).toMatchTextContent('The section timer keeps running');
     await sheet.getByRole('button', { name: 'Stay' }).click();
     await screen.getByRole('button', { name: 'Close' }).click();
+    // Окно закрывает само «Leave» (#108), даже пока вкладка «Экзамен» ещё не открылась.
+    const release = holdNavigation(router);
     await screen.getByRole('button', { name: 'Leave' }).click();
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+    release();
     await expect.poll(() => router.state.location.pathname).toBe('/exam');
     await expect.poll(() => server.sent.essays.at(-1)?.body).toBe('Short draft');
   });
@@ -778,7 +787,11 @@ describe('остальные состояния', () => {
     await screen.getByRole('button', { name: 'Close' }).click();
     await screen.getByRole('button', { name: 'Stay' }).click();
     await screen.getByRole('button', { name: 'Close' }).click();
+    // Окно закрывает само «Leave» (#108), даже пока вкладка «Экзамен» ещё не открылась.
+    const release = holdNavigation(router);
     await screen.getByRole('button', { name: 'Leave' }).click();
+    await expect.element(screen.getByRole('dialog')).not.toBeInTheDocument();
+    release();
     await expect.poll(() => router.state.location.pathname).toBe('/exam');
   });
   test('Quant: график у вопроса, калькулятор закрывается своим крестиком', async () => {
