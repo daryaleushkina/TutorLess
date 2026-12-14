@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -615,6 +616,43 @@ func TestEssayMock(t *testing.T) {
 	wantError(t, e.essayCall(t, token, "POST", "/api/mocks/attempts/"+short+"/essay/evaluate", nil), http.StatusUnprocessableEntity, "essay_too_short")
 	if items := list(e.essayCall(t, token, "GET", "/api/essays", nil).body["items"]); len(items) != 1 {
 		t.Fatalf("short mock essay listed: %v", items)
+	}
+}
+
+// Две вкладки разом оценивают эссе пробника: обе не нашли эссе и создают его, вторая упирается в уникальность
+// эссе попытки — и берёт уже созданное соседом, а не отвечает 500. Пауза в триггере держит первую вставку открытой,
+// пока вторая вкладка ищет эссе и тоже начинает вставку.
+func TestMockEssayTwoTabsShareOneEssay(t *testing.T) {
+	t.Parallel()
+	e, clock := newEssayEnv(t, fakeScorer)
+	token, _ := e.devSignIn(t, "essay-mock-tabs", "")
+	attempt := e.startMock(t, token, "essay")["id"].(string)
+	base := "/api/mocks/attempts/" + attempt
+	e.mockPart(t, token, attempt, "essay", "start", nil)
+	if r := e.mockCall(t, token, "PUT", base+"/essay", map[string]any{"body": essayText(300), "savedAt": clock.Now().Format(time.RFC3339Nano)}); r.status != http.StatusNoContent {
+		t.Fatalf("save mock essay: %d %s", r.status, r.raw)
+	}
+	clock.advance(time.Minute)
+	e.mockPart(t, token, attempt, "essay", "finish", map[string]any{"finishedAt": clock.Now().Format(time.RFC3339Nano), "timedOut": false})
+	e.exec(t, `CREATE FUNCTION slow_mock_essay() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN IF NEW.kind = 'mock' THEN PERFORM pg_sleep(1); END IF; RETURN NEW; END $$`)
+	e.exec(t, `CREATE TRIGGER slow_mock_essay BEFORE INSERT ON essays FOR EACH ROW EXECUTE FUNCTION slow_mock_essay()`)
+	results := make([]resp, 2)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Go(func() { results[i] = e.essayCall(t, token, "POST", base+"/essay/evaluate", nil) })
+	}
+	wg.Wait()
+	for i, r := range results {
+		// Вторая вкладка может застать оценку первой ещё идущей — 409, но не 500.
+		pending := r.status == http.StatusConflict && strings.Contains(r.raw, "essay_evaluation")
+		if r.status != http.StatusOK && !pending {
+			t.Fatalf("tab %d: %d %s", i+1, r.status, r.raw)
+		}
+	}
+	var n int
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM essays WHERE mock_attempt_id = $1`, attempt).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("mock essays of the attempt: %d, %v", n, err)
 	}
 }
 
