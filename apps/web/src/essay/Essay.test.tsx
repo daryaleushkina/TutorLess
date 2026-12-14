@@ -1,3 +1,4 @@
+import type { Essay } from '@greprep/api-client';
 import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { describe, expect, test, vi } from 'vitest';
 import { apiError, fakeServer, json, QUOTA, renderApp, user, type Handler } from '../test/app';
@@ -1028,6 +1029,116 @@ describe('#78 — удалить эссе тренировки', () => {
     await screen.getByRole('alertdialog').getByRole('button', { name: 'Удалить' }).click();
     await expect.element(screen.getByRole('alertdialog').getByRole('alert')).toHaveTextContent('Нет сети — удалить эссе можно, когда сеть вернётся');
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue(LONG);
+  });
+  /**
+   * Сервер, где удаление настоящее: после DELETE (или удаления «на другом устройстве» — gone()) эссе нет ни для чтения,
+   * ни для сохранения — 404 not_found, как у сервера. hold — держать сохранения до release (сохранение в пути).
+   */
+  const deletable = (initial: Essay = essay({ body: LONG }), save?: Handler) => {
+    const server = essayServer(initial);
+    let deleted = false;
+    let release = () => {};
+    let held: Promise<void> | undefined;
+    const path = `/api/essays/${ESSAY_ID}`;
+    const missing = (handler: Handler): Handler => (req) => deleted ? apiError(404, 'not_found') : handler(req);
+    const put = save ?? server.handlers[`PUT ${path}/body`]!;
+    const handlers: Record<string, Handler> = { ...server.handlers,
+      [`GET ${path}`]: missing(server.handlers[`GET ${path}`]!),
+      // Сервер записывает сразу, а ответ держится: удаление может прийти, пока ответ ещё в пути.
+      [`PUT ${path}/body`]: async (req) => { const response = await missing(put)(req); await held; return response; },
+      [`POST ${path}/evaluate`]: missing(server.handlers[`POST ${path}/evaluate`]!),
+      [`POST ${path}/rewrites`]: missing(server.handlers[`POST ${path}/rewrites`]!),
+      [`DELETE ${path}`]: () => { deleted = true; return new Response(null, { status: 204 }); } };
+    return { server, handlers, gone: () => { deleted = true; }, hold: () => { held = new Promise((resolve) => { release = resolve; }); }, release: () => release() };
+  };
+  /** Сохранения текста, ушедшие после удаления на сервере. */
+  const savesAfterDelete = (requests: Request[]) => requests.slice(requests.findIndex((r) => r.method === 'DELETE')).filter((r) => r.method === 'PUT');
+  /** Все запросы, начатые к этому моменту, дошли до fetch: цепочка обещаний сохранения — микрозадачи, макрозадача их дожидается. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  async function confirmDelete(screen: Awaited<ReturnType<typeof boot>>['screen'], router: Awaited<ReturnType<typeof boot>>['router']) {
+    await screen.getByRole('button', { name: 'Удалить эссе' }).click();
+    await screen.getByRole('alertdialog').getByRole('button', { name: 'Удалить' }).click();
+    await expect.poll(() => router.state.location.pathname).toBe('/exam');
+    await expect.element(screen.getByText('Здесь будут пробные экзамены GRE.')).toBeVisible();
+    await settle();
+  }
+  test('набрали и сразу «Удалить» (меньше 2 с) — текст не возвращается на устройство и не уходит на сервер после удаления', async () => {
+    const remote = deletable();
+    const { screen, router, server } = await boot(`/exam/essay/${ESSAY_ID}`, remote.handlers);
+    await screen.getByRole('textbox', { name: 'Текст эссе' }).fill(`${LONG} and more`);
+    await confirmDelete(screen, router);
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    expect(savesAfterDelete(server.requests)).toEqual([]);
+  });
+  test('сохранение не удалось, потом «Удалить» — то же: ни черновика, ни сохранения после удаления', async () => {
+    const remote = deletable(essay({ body: LONG }), () => apiError(500, 'internal'));
+    const { screen, router, server } = await boot(`/exam/essay/${ESSAY_ID}`, remote.handlers);
+    await screen.getByRole('textbox', { name: 'Текст эссе' }).fill(`${LONG} and more`);
+    await expect.element(screen.getByText(/^Не получилось сохранить на сервере/)).toBeVisible();
+    await confirmDelete(screen, router);
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    expect(savesAfterDelete(server.requests)).toEqual([]);
+  });
+  test('«Удалить», пока сохранение в пути: его ответ не возвращает черновик, следующее не уходит', async () => {
+    const remote = deletable();
+    remote.hold();
+    const sent = vi.spyOn(EssayDrafts.prototype, 'sent');
+    const { screen, router, server } = await boot(`/exam/essay/${ESSAY_ID}`, remote.handlers);
+    await screen.getByRole('textbox', { name: 'Текст эссе' }).fill(`${LONG} and more`);
+    await expect.poll(() => server.requests.filter((r) => r.method === 'PUT')).toHaveLength(1);
+    await confirmDelete(screen, router);
+    // Сохранение дошло до сервера раньше удаления (его ответ — 200): ответ приходит, когда эссе уже удалено.
+    remote.release();
+    await expect.poll(() => sent).toHaveBeenCalled();
+    await settle();
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    expect(savesAfterDelete(server.requests)).toEqual([]);
+  });
+  test('«Удалить» с плашки «изменено на другом устройстве» — несохранённый черновик стёрт и не возвращается', async () => {
+    const remote = deletable(essay({ body: 'Written on the laptop.', revision: 3 }));
+    localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, body: `${LONG} mine`, savedAt: new Date().toISOString(), sent: false, base: 2 }));
+    const { screen, router, server } = await boot(`/exam/essay/${ESSAY_ID}`, remote.handlers);
+    await expect.element(screen.getByRole('alert').getByText('Эссе изменено на другом устройстве')).toBeVisible();
+    await confirmDelete(screen, router);
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    expect(server.requests.filter((r) => r.method === 'PUT')).toEqual([]);
+  });
+  test.each([
+    ['сохранение — 404', (remote: ReturnType<typeof deletable>) => remote.handlers],
+    ['сохранение — 412, а сверка — 404', (remote: ReturnType<typeof deletable>) => ({ ...remote.handlers, [`PUT /api/essays/${ESSAY_ID}/body`]: () => apiError(412, 'essay_revision_conflict') })],
+  ] as const)('эссе удалили на другом устройстве (%s) — «Эссе не найдено», черновика нет, автосохранение стоит', async (_name, handlers) => {
+    const remote = deletable(essay({ body: LONG }));
+    const { screen, server } = await boot(`/exam/essay/${ESSAY_ID}`, handlers(remote));
+    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue(LONG);
+    remote.gone();
+    await screen.getByRole('textbox', { name: 'Текст эссе' }).fill(`${LONG} typed meanwhile`);
+    await expect.element(screen.getByText('Эссе не найдено')).toBeVisible();
+    await settle();
+    const saves = server.requests.filter((r) => r.method === 'PUT').length;
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    expect(screen.getByText(/^Не получилось сохранить на сервере/).query()).toBeNull();
+    // Уход со страницы больше ничего не шлёт.
+    window.dispatchEvent(new Event('pagehide'));
+    await settle();
+    expect(server.requests.filter((r) => r.method === 'PUT')).toHaveLength(saves);
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+  });
+  test('эссе удалили на другом устройстве, а здесь «Отправить на оценку» — «Эссе не найдено», а не «Не получилось»', async () => {
+    const remote = deletable(essay({ body: LONG }));
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, remote.handlers);
+    await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toHaveValue(LONG);
+    remote.gone();
+    await screen.getByRole('button', { name: 'Отправить на оценку' }).click();
+    await expect.element(screen.getByText('Эссе не найдено')).toBeVisible();
+    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+  });
+  test('оценённое эссе удалили на другом устройстве, а здесь проверяют абзац — «Эссе не найдено»', async () => {
+    const remote = deletable(scored());
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, remote.handlers);
+    await expect.element(screen.getByRole('heading', { level: 1, name: 'Три совета' })).toBeVisible();
+    remote.gone();
+    await checkLastParagraph(screen);
+    await expect.element(screen.getByText('Эссе не найдено')).toBeVisible();
   });
   test('эссе пробника не удаляется: кнопки нет', async () => {
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, essayServer(scored({ kind: 'mock' })).handlers);

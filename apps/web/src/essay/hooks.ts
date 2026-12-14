@@ -114,6 +114,25 @@ export function useEssayError() {
 }
 
 /**
+ * Эссе нет на сервере — удалено здесь или на другом устройстве (#78). Только 404 с кодом not_found: другой отказ (сеть,
+ * сбой, ответ не по договору) ничего не говорит о том, есть ли эссе, и текст человека из-за него не стирается.
+ */
+export const isEssayGone = (error: unknown): boolean => isApiError(error) && error.code === 'not_found';
+
+/**
+ * Действие экрана (сохранение, оценка, правка абзаца) узнало, что эссе удалено: перечитать его — 404 переведёт экран в
+ * «Эссе не найдено», а тот сотрёт черновик устройства; «Мои эссе» — перечитать без него.
+ */
+export function essayVanished(client: QueryClient, owner: string, id: string): void {
+  void client.invalidateQueries({ queryKey: [ESSAY_KEY, owner, id], exact: true });
+  void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
+}
+
+/** Последний ответ сервера об этом эссе — «его нет» (кэш запроса эссе). */
+export const essayGoneInCache = (client: QueryClient, owner: string, id: string): boolean =>
+  isEssayGone(client.getQueryState([ESSAY_KEY, owner, id])?.error);
+
+/**
  * Удалить эссе тренировки насовсем (#78): на сервере, затем черновик устройства и кэш. Эссе, которого на сервере уже нет
  * (404 — удалено с другого устройства), считается удалённым. Отказ (нет сети, идёт оценка) — исключение, черновик и кэш
  * на месте.
@@ -122,7 +141,7 @@ export async function removeEssay(client: QueryClient, owner: string, id: string
   try {
     await deleteEssay(id);
   } catch (error) {
-    if (!(isApiError(error) && error.code === 'not_found')) throw error;
+    if (!isEssayGone(error)) throw error;
   }
   essayDrafts.remove(owner, id);
   client.removeQueries({ queryKey: [ESSAY_KEY, owner, id], exact: true });

@@ -22,7 +22,7 @@ import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts, openDraft } from './drafts';
 import { holdEditorLock, saveDraft } from './save';
-import { applyEssay, day, ESSAY_KEY, fetchEssay, removeEssay, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
+import { applyEssay, day, ESSAY_KEY, essayGoneInCache, essayVanished, fetchEssay, isEssayGone, removeEssay, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark, SCORING_DEADLINE_MS } from './rules';
 import styles from './Essay.module.css';
 import { isNetworkError, isOffline } from '../offline';
@@ -50,12 +50,14 @@ export function EssayScreen() {
   const close = () => void navigate({ to: '/exam' });
   // Эссе удалено или уже оценено (оценили с другого устройства): черновик на устройстве больше никуда не уйдёт, а
   // висел бы «не дошёл до сервера» при каждом выходе (обзор ветки tutorless-ac).
-  const gone = isApiError(essay.error) && essay.error.code === 'not_found';
+  const gone = isEssayGone(essay.error);
   const evaluated = essay.data?.evaluation !== undefined;
   useEffect(() => { if (gone || evaluated) essayDrafts.remove(owner, essayId); }, [gone, evaluated, owner, essayId]);
   // Письмо и оценка — по ответу сервера после открытия: копия из кэша прошлого открытия могла устареть (текст, идущая
   // оценка), и следующий набор затёр бы на сервере всё эссе. Без сети — копия кэша, текст новее — в черновике устройства.
-  const data = essay.isFetchedAfterMount || !online || essay.fetchStatus === 'paused' ? essay.data : undefined;
+  // Удалённое (перечитали после 404 сохранения, оценки или правки) — «Эссе не найдено», хотя прошлый ответ ещё в кэше:
+  // неудачный перечёт данные не убирает (#78).
+  const data = !gone && (essay.isFetchedAfterMount || !online || essay.fetchStatus === 'paused') ? essay.data : undefined;
   if (data?.evaluation) return <ScoreView key={data.id} essay={data} evaluation={data.evaluation} close={close} />;
   if (data) return <WriteView key={data.id} essay={data} fresh={essay.isFetchedAfterMount} close={close} />;
   return <EssayState query={essay} close={close} />;
@@ -69,7 +71,7 @@ function EssayState({ query, close }: { query: UseQueryResult<Essay>; close: () 
   const offline = isOffline(online, query);
   return <FocusLayout training wide session><div className={mock.screen}>
     <Head title="" onClose={close} closeLabel={t.essay.close} />
-    {isApiError(query.error) && query.error.code === 'not_found' ? <StatusScreen title={t.essay.missing} />
+    {isEssayGone(query.error) ? <StatusScreen title={t.essay.missing} />
       : offline || query.isError ? <StatusScreen live title={offline ? t.home.offlineTitle : t.essay.loadFailed} text={offline ? t.essay.loadOffline : t.home.failedText}
         action={{ label: t.home.retry, onClick: () => void query.refetch() }} />
       : <p role="status" className={mock.lead}>{t.essay.loading}</p>}
@@ -91,8 +93,9 @@ function Head({ title, onClose, closeLabel, back = false, heading, children }: {
 /**
  * «Удалить эссе» в шапке эссе тренировки (#78, решение Даши 14.12.2026): окно подтверждения, у пустого черновика без
  * оценки — сразу. Удалено — на вкладку «Экзамен». Не удалось — причина в окне рядом с кнопками, повтор тем же «Удалить».
+ * onDeleting — перед запросом: письмо гасит свои таймеры сохранения.
  */
-function DeleteEssay({ essay, empty, onDeleted }: { essay: Essay; empty: boolean; onDeleted: () => void }) {
+function DeleteEssay({ essay, empty, onDeleting, onDeleted }: { essay: Essay; empty: boolean; onDeleting?: () => void; onDeleted: () => void }) {
   const { t } = useI18n();
   const { shell } = useShell();
   const client = useQueryClient();
@@ -105,6 +108,7 @@ function DeleteEssay({ essay, empty, onDeleted }: { essay: Essay; empty: boolean
     if (busy) return;
     setBusy(true);
     setError(undefined);
+    onDeleting?.();
     removeEssay(client, owner, essay.id).then(onDeleted, (failure: unknown) => {
       setBusy(false);
       onUnauthorized(client, failure, shell === 'telegram');
@@ -208,6 +212,10 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
   const previous = useRef(phase);
   // Ожидание кончилось без оценки — сначала спросить сервер: оценка могла поставиться, а вторая отправка её бы списала.
   const recheck = useRef(false);
+  // Эссе на сервере больше нет (#78: удалили отсюда или узнали 404 об удалении на другом устройстве): набор больше
+  // никуда не пишется — ни на устройство, ни на сервер. Иначе сброс при уходе с экрана (send в очистке) вернул бы текст
+  // в черновик и отправил его на сервер уже после удаления (как флаг deleted в приложении Apple).
+  const deleted = useRef(false);
   const now = useNow(essay.timed && !readOnly);
   useBackButton(shell === 'telegram' ? close : null);
   // Как в части пробника: случайный свайп вниз у верха поля не сворачивает мини-апп посреди эссе.
@@ -215,7 +223,24 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
   /** Последний набор — на устройство; не записался (место, запрет данных сайта) — экран скажет. */
   const keep = () => {
     clearTimeout(localTimer.current);
-    if (unsent.current) setKept(essayDrafts.save(owner, essay.id, { ...unsent.current, sent: false, base: revision.current }));
+    if (unsent.current && !deleted.current) setKept(essayDrafts.save(owner, essay.id, { ...unsent.current, sent: false, base: revision.current }));
+  };
+  /** Таймеры набора — стоп: удаление не должно встретить запись черновика или сохранение, ушедшие по таймеру. */
+  const stopTimers = () => {
+    clearTimeout(localTimer.current);
+    clearTimeout(sendTimer.current);
+  };
+  /** Эссе удалено: набор забыт, черновик стёрт (ещё раз — сохранение в пути могло отметить его после удаления). */
+  const forget = () => {
+    deleted.current = true;
+    stopTimers();
+    unsent.current = undefined;
+    essayDrafts.remove(owner, essay.id);
+  };
+  /** Ответ сервера — «эссе нет»: забыть набор и перечитать эссе — экран скажет «Эссе не найдено». */
+  const vanished = () => {
+    forget();
+    essayVanished(client, owner, essay.id);
   };
   const showConflict = (theirs: Essay | undefined) => {
     conflictRef.current = theirs;
@@ -252,16 +277,23 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
     keep();
     clearTimeout(sendTimer.current);
     const text = unsent.current;
-    // Пока человек выбирает версию, на сервер ничего не уходит: набранное ждёт на устройстве.
-    if (!text || conflictRef.current) return undefined;
+    // Пока человек выбирает версию, на сервер ничего не уходит: набранное ждёт на устройстве. Удалённое — тем более.
+    if (!text || conflictRef.current || deleted.current) return undefined;
     const result = await saveDraft(owner, essay.id, text, revision.current, keepalive);
+    // Пока шёл ответ, эссе удалили: ни отметок, ни повтора.
+    if (deleted.current) return undefined;
     if (result.saved) { settle(text, result.saved); return undefined; }
     const failure = result.failure;
     onUnauthorized(client, failure, shell === 'telegram');
+    // Эссе удалили на другом устройстве (#78): не «не удалось сохранить» навсегда, а «Эссе не найдено».
+    if (isEssayGone(failure)) { vanished(); return undefined; }
     if (isApiError(failure) && failure.code === 'essay_revision_conflict') {
       // Сверка с сервером не удалась — её ошибка (нет сети и т. п.), а не 412: про «другое устройство» без выбора
       // версии сказать нечего (обзор интерфейса).
       const again = await reconcile(text).catch((cause: unknown) => cause);
+      if (deleted.current) return undefined;
+      // 412, а сверка — 404: эссе удалили между ними.
+      if (isEssayGone(again)) { vanished(); return undefined; }
       if (again === true && !retried) return sendOnce(keepalive, true);
       if (again === true || again === false) { setFailed(false); return failure; }
       setFailed(!isNetworkError(again));
@@ -321,8 +353,9 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
     clearTimeout(sendTimer.current);
     sendTimer.current = setTimeout(() => void send(), SEND_DELAY_MS);
   };
-  const latest = useRef({ send, keep });
-  useLayoutEffect(() => { latest.current = { send, keep }; });
+  const gone = () => deleted.current || essayGoneInCache(client, owner, essay.id);
+  const latest = useRef({ send, keep, gone, forget });
+  useLayoutEffect(() => { latest.current = { send, keep, gone, forget }; });
   // Сеть вернулась или черновик устройства новее сервера — неотправленный текст уходит сам.
   useEffect(() => { if (online && unsent.current) void latest.current.send(); }, [online]);
   useEffect(() => {
@@ -333,7 +366,9 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
     return () => {
       document.removeEventListener('visibilitychange', hidden);
       window.removeEventListener('pagehide', leaving);
-      void latest.current.send();
+      // Экран закрылся, потому что эссе удалено (здесь или узнали 404): набор не возвращается ни в черновик, ни на сервер.
+      if (latest.current.gone()) latest.current.forget();
+      else void latest.current.send();
     };
   }, []);
   useEffect(() => { if (scoring) waiting.current?.focus({ preventScroll: true }); }, [scoring]);
@@ -372,6 +407,8 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
     }
     // Оценивается текст сервера — сначала он должен получить последний набор; не дошёл — оценка не уходила.
     const unsaved = await send();
+    // Эссе удалено (404 сохранения): экран уже перечитывает эссе и скажет «Эссе не найдено».
+    if (deleted.current) return;
     // Разошлось с другим устройством — плашка уже на экране, ошибкой её не дублируем.
     if (unsaved !== undefined || conflictRef.current) { setPhase('write'); if (!conflictRef.current) setError(describe(unsaved)); return; }
     // Минуты — только с таймером: без него «дольше 30» человеку ни о чём не говорит. До try: условного выражения
@@ -383,6 +420,8 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
       essayDrafts.remove(owner, essay.id);
       applyEssay(client, owner, { ...essay, body, evaluating: false, evaluation: result.evaluation, rewrites: [] }, result.quota);
     } catch (failure) {
+      // Эссе удалили на другом устройстве (#78) — «Эссе не найдено», а не «Не получилось».
+      if (isEssayGone(failure)) { vanished(); return; }
       // Ответ потерялся или оценка уже идёт: сервер мог списать оценку — ждём его, а не отправляем снова.
       if (uncertainFailure(failure)) { setPhase('waiting'); return; }
       setPhase('write');
@@ -414,7 +453,8 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
         {left !== undefined && (left > 0
           ? <span role="timer" className={mock.time} data-low={left <= 60} aria-label={t.essay.timeLeft(Math.ceil(left / 60))}>{clock(left)}</span>
           : <span className={styles.timeUp}>{t.essay.timeUp}</span>)}
-        {!readOnly && !scoring && <DeleteEssay essay={essay} empty={body.trim() === '' && essay.body.trim() === ''} onDeleted={close} />}
+        {!readOnly && !scoring && <DeleteEssay essay={essay} empty={body.trim() === '' && essay.body.trim() === ''} onDeleting={stopTimers}
+          onDeleted={() => { forget(); close(); }} />}
       </Head>
       {scoring ? <Reading heading={waiting} /> : <>
         {readOnly ? <p className={mock.notice}>{t.essay.readOnly}</p>
@@ -665,6 +705,8 @@ function EditView({ essay, evaluation, quota, paragraph, edits, setEdits, notice
       setEdits((edits) => withoutParagraph(edits, paragraph));
       onResult(result.rewrite);
     } catch (failure) {
+      // Эссе удалили на другом устройстве (#78) — «Эссе не найдено», а не «Не получилось».
+      if (isEssayGone(failure)) { essayVanished(client, owner, essay.id); return; }
       // Ответ потерялся или проверка уже идёт: ждём сервер, а не отправляем снова (вторая оценка из 20).
       if (uncertainFailure(failure)) { onWait(paragraph); return; }
       setBusy(false);
