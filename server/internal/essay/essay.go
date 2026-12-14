@@ -108,9 +108,13 @@ func BandOf(c Calibration, expected float64) Band {
 		Point:   p,
 		Low:     clamp(math.Floor((p-c.HalfWidth)*2+eps) / 2),
 		High:    clamp(math.Ceil((p+c.HalfWidth)*2-eps) / 2),
-		Nearest: clamp(math.Floor(p*2+0.5) / 2),
+		Nearest: Nearest(p),
 	}
 }
+
+// Nearest — «ближе к»: калиброванный балл, округлённый до шага 0,5 (половина шага — вверх). Сохранённая оценка хранит
+// точку и концы полосы, а «ближе к» считается по точке тем же правилом.
+func Nearest(point float64) float64 { return clamp(math.Floor(clamp(point)*2+0.5) / 2) }
 
 func clamp(v float64) float64 { return math.Min(6, math.Max(0, v)) }
 

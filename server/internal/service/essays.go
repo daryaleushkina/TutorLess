@@ -93,16 +93,21 @@ func (s *Service) ListEssayTopics(ctx context.Context) (*api.EssayTopics, error)
 	if err != nil {
 		return nil, err
 	}
-	pool, err := url.Parse(essay.PoolURL)
-	if err != nil {
-		return nil, fmt.Errorf("essay pool url: %w", err)
-	}
-	out := &api.EssayTopics{Topics: make([]api.EssayTopic, 0, len(rows)), PoolUrl: *pool, Quota: quota}
+	out := &api.EssayTopics{Topics: make([]api.EssayTopic, 0, len(rows)), PoolUrl: essayPoolURL, Quota: quota}
 	for _, r := range rows {
 		out.Topics = append(out.Topics, api.EssayTopic{ID: r.ID, Claim: r.Claim, Instructions: r.Instructions})
 	}
 	return out, nil
 }
+
+// essayPoolURL — адрес пула тем ETS, разобранный один раз: постоянная, а не ввод.
+var essayPoolURL = func() url.URL {
+	u, err := url.Parse(essay.PoolURL)
+	if err != nil {
+		panic(fmt.Sprintf("essay.PoolURL is not a URL: %v", err))
+	}
+	return *u
+}()
 
 // StartEssay — новое эссе тренировки: тема из списка, случайная или своя.
 func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params api.StartEssayParams) (*api.Essay, error) {
@@ -841,8 +846,7 @@ func storedBand(low, high, point *float64) (api.EssayBand, bool) {
 	if low == nil || high == nil || point == nil {
 		return api.EssayBand{}, false
 	}
-	b := essay.BandOf(essay.Calibration{Slope: 1, HalfWidth: 0.5}, *point)
-	return api.EssayBand{Low: *low, High: *high, Nearest: b.Nearest}, true
+	return api.EssayBand{Low: *low, High: *high, Nearest: essay.Nearest(*point)}, true
 }
 
 func apiEvaluation(r db.EssayEvaluation) (api.EssayScore, error) {

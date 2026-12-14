@@ -249,3 +249,16 @@ func TestModelText(t *testing.T) {
 		t.Fatalf("ModelText grew %d → %d runes", utf8.RuneCountInString(long), utf8.RuneCountInString(got))
 	}
 }
+
+// «Ближе к» сохранённой оценки считается по точке тем же правилом, что при оценке: шаг 0,5, половина — вверх, 0–6.
+func TestNearest(t *testing.T) {
+	t.Parallel()
+	for point, want := range map[float64]float64{3.75: 4, 3.74: 3.5, 3.25: 3.5, 0.2: 0, -1: 0, 5.9: 6, 7: 6} {
+		if got := Nearest(point); got != want {
+			t.Errorf("Nearest(%v) = %v, want %v", point, got, want)
+		}
+		if b := BandOf(Calibration{Slope: 1, HalfWidth: 0.5}, point); b.Nearest != Nearest(b.Point) {
+			t.Errorf("BandOf(%v).Nearest = %v, Nearest(point) = %v", point, b.Nearest, Nearest(b.Point))
+		}
+	}
+}
