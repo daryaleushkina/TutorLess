@@ -2,7 +2,7 @@ import { schemas, type WordAnswerBatch, type WordSession, type WordSessionSummar
 import { onlineManager } from '@tanstack/react-query';
 import { userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiError, claimTrainingStorage, fakeServer, json, renderApp, user, type Handler } from '../test/app';
+import { apiError, claimTrainingStorage, clickRecovering, fakeServer, json, renderApp, user, type Handler } from '../test/app';
 import { attemptResult, EPHEMERAL, LACONIC, OBDURATE, WORD_SESSION_ID, wordCard, wordSession, wordsToday } from '../test/learn';
 import { trainingRepository } from '../training/repository';
 import { TrainingStorageBlockedError } from '../training/store';
@@ -611,13 +611,12 @@ describe('состояния экрана занятия', () => {
   it('без сети и при сбое — повтор', async () => {
     let get: Handler = () => Promise.reject(new TypeError('Failed to fetch'));
     learnServer({ [`GET /api/words/sessions/${WORD_SESSION_ID}`]: (req) => get(req) });
-    const { screen } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
+    const { screen, queryClient } = await renderApp({ path: `/learn/session/${WORD_SESSION_ID}` });
     await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
     get = () => apiError(500, 'internal');
     await screen.getByRole('button', { name: 'Попробовать снова' }).click();
     await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить занятие' })).toBeVisible();
-    get = () => json(wordSession());
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { get = () => json(wordSession()); });
     await expect.element(screen.getByRole('heading', { level: 1, name: 'laconic' })).toBeVisible();
   });
   it('хранилище недоступно', async () => {

@@ -1,7 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup } from 'vitest-browser-react';
-import { fakeServer, json, renderApp, user } from '../../test/app';
+import { clickRecovering, fakeServer, json, renderApp, user } from '../../test/app';
 
 const id = 'd3f00000-0000-4000-8000-000000000001';
 const secondId = 'd3f00000-0000-4000-8000-000000000002';
@@ -52,7 +52,7 @@ it('R2: сетевой отказ догрузки сохраняет все с�
     if (fail) throw new TypeError('network failure');
     return json({ words: [{ id: thirdId, lemma: 'plindle' }] });
   } });
-  const { screen } = await renderApp({ path: '/words' });
+  const { screen, queryClient } = await renderApp({ path: '/words' });
   await screen.getByRole('button', { name: 'Показать ещё' }).click();
   await expect.element(screen.getByRole('link', { name: 'flimble', exact: true })).toBeVisible();
   await screen.getByRole('button', { name: 'Показать ещё' }).click();
@@ -60,8 +60,7 @@ it('R2: сетевой отказ догрузки сохраняет все с�
   await expect.element(screen.getByRole('link', { name: 'zorble', exact: true })).toBeVisible();
   await expect.element(screen.getByRole('link', { name: 'flimble', exact: true })).toBeVisible();
   await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).not.toBeInTheDocument();
-  fail = false;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
   await expect.element(screen.getByRole('link', { name: 'plindle', exact: true })).toBeVisible();
 });
 

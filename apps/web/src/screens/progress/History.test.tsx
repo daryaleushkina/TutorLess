@@ -395,10 +395,10 @@ describe('G8 «Тренировка из истории»', () => {
   test('тренировки нет на устройстве: без сети — «Нет сети» с повтором; нет и на сервере — «Тренировки нет»', async () => {
     let online = false;
     fakeServer(handlers({ [`GET /api/trainings/${id(1)}`]: () => online ? json(session()) : Promise.reject(new TypeError('Failed to fetch')) }));
-    const { screen, router } = await renderApp({ path: `/progress/history/${id(1)}` });
+    await claimTrainingStorage();
+    const { screen, router, queryClient } = await renderApp({ path: `/progress/history/${id(1)}` });
     await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
-    online = true;
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { online = true; });
     await expect.element(screen.getByRole('heading', { level: 1, name: 'Text Completion' })).toBeVisible();
     await router.navigate({ to: '/progress/history/$trainingId', params: { trainingId: id(3) } });
     await expect.element(screen.getByRole('heading', { name: 'Тренировки нет на устройстве' })).toBeVisible();

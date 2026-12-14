@@ -1,7 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { page } from 'vitest/browser';
 import { expect, test, vi } from 'vitest';
-import { apiError, EXAMS, fakeServer, json, renderApp, user } from '../../test/app';
+import { apiError, clickRecovering, EXAMS, fakeServer, json, renderApp, user } from '../../test/app';
 import { trainingOptions } from '../../test/training';
 
 const boot = { 'GET /api/me': () => json(user()), 'GET /api/trainings/options': () => json(trainingOptions()) };
@@ -41,10 +41,9 @@ test('T3: нет сети после загрузки каталога, сете
 test('T3: каталог не загрузился, повтор получает экзамены сервера', async () => {
   let fail = true;
   fakeServer({ ...fresh, 'GET /api/exams': () => fail ? apiError(500, 'internal') : json(EXAMS) });
-  const { screen } = await renderApp({ path: '/training' });
+  const { screen, queryClient } = await renderApp({ path: '/training' });
   await expect.element(screen.getByRole('alert')).toBeVisible();
-  fail = false;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
   await expect.element(screen.getByRole('button', { name: /^GRE/ })).toBeVisible();
 });
 

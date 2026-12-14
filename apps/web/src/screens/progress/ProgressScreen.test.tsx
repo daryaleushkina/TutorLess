@@ -275,13 +275,13 @@ test('история: тренировки нет на устройстве — 
   const remote = trainingSession({ id: id(1) });
   let online = false;
   fakeServer(handlers({ [`GET /api/trainings/${id(1)}`]: () => online ? json(remote) : Promise.reject(new TypeError('Failed to fetch')) }));
-  const { screen } = await renderApp({ path: '/progress' });
+  await claimTrainingStorage();
+  const { screen, queryClient } = await renderApp({ path: '/progress' });
   await screen.getByRole('link', { name: /^Text Completion/ }).click();
   await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
   await expect.element(screen.getByText('Тренировка загрузится, когда сеть вернётся.')).toBeVisible();
   await expect.element(screen.getByRole('status').filter({ hasText: 'Нет сети' })).toBeVisible();
-  online = true;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { online = true; });
   await expect.element(screen.getByText('1 из 3', { exact: true })).toBeVisible();
   await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).not.toBeInTheDocument();
 });
@@ -290,11 +290,11 @@ test('история: сбой сервера при загрузке трени
   let broken = true;
   fakeServer(handlers({ [`GET /api/history`]: () => json({ items: [{ ...HISTORY.items[1]! }], next: null }),
     [`GET /api/trainings/${id(2)}`]: () => broken ? apiError(500, 'internal') : json(trainingSession({ id: id(2), finishedAt: new Date(2026, 11, 3, 9, 15).toISOString() })) }));
-  const { screen } = await renderApp({ path: '/progress' });
+  await claimTrainingStorage();
+  const { screen, queryClient } = await renderApp({ path: '/progress' });
   await screen.getByRole('link', { name: /^Quantitative Comparison/ }).click();
   await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить тренировку' })).toBeVisible();
-  broken = false;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { broken = false; });
   await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить тренировку' })).not.toBeInTheDocument();
 });
 

@@ -1,7 +1,7 @@
 import type { Essay } from '@greprep/api-client';
 import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { describe, expect, test, vi } from 'vitest';
-import { apiError, fakeServer, json, QUOTA, renderApp, user, type Handler } from '../test/app';
+import { apiError, clickRecovering, fakeServer, json, QUOTA, renderApp, user, type Handler } from '../test/app';
 import { BODY, CLAIM, essay, ESSAY_ID, essayServer, INSTRUCTIONS, less, rewrite, scored } from '../test/essay';
 import { SESSION_KEY } from '../session/session';
 import { bindTrainingSession } from '../training/session';
@@ -189,14 +189,13 @@ describe('X8 — выбор темы', () => {
   });
   test('без сети — «Нет сети», сбой — «Не получилось», повтор загружает темы', async () => {
     let mode: 'offline' | 'failed' | 'ok' = 'offline';
-    const { screen } = await boot('/exam/essay', { 'GET /api/essays/topics': () => mode === 'offline' ? Promise.reject(new TypeError('offline')) : mode === 'failed' ? apiError(500, 'internal') : json(TOPICS) });
+    const { screen, queryClient } = await boot('/exam/essay', { 'GET /api/essays/topics': () => mode === 'offline' ? Promise.reject(new TypeError('offline')) : mode === 'failed' ? apiError(500, 'internal') : json(TOPICS) });
     await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
     await expect.element(screen.getByText('Темы загрузятся, когда сеть вернётся.')).toBeVisible();
     mode = 'failed';
     await screen.getByRole('button', { name: 'Попробовать снова' }).click();
     await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить темы' })).toBeVisible();
-    mode = 'ok';
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { mode = 'ok'; });
     await expect.element(screen.getByRole('button', { name: 'Случайная тема' })).toBeVisible();
   });
   test('пока темы грузятся — строка загрузки', async () => {
@@ -584,14 +583,13 @@ describe('X9 — письмо', () => {
   test('нет сети и сбой — повтор загружает эссе', async () => {
     let mode: 'offline' | 'failed' | 'ok' = 'offline';
     const server = essayServer();
-    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
+    const { screen, queryClient } = await boot(`/exam/essay/${ESSAY_ID}`, { ...server.handlers,
       [`GET /api/essays/${ESSAY_ID}`]: () => mode === 'offline' ? Promise.reject(new TypeError('offline')) : mode === 'failed' ? apiError(500, 'internal') : json(server.current()) });
     await expect.element(screen.getByText('Эссе загрузится, когда сеть вернётся.')).toBeVisible();
     mode = 'failed';
     await screen.getByRole('button', { name: 'Попробовать снова' }).click();
     await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить эссе' })).toBeVisible();
-    mode = 'ok';
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { mode = 'ok'; });
     await expect.element(screen.getByRole('textbox', { name: 'Текст эссе' })).toBeVisible();
   });
   test('пока эссе грузится — строка загрузки', async () => {

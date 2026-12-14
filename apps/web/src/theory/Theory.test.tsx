@@ -3,7 +3,7 @@ import { schemas, type Question, type TheoryArticle } from '@greprep/api-client'
 import { onlineManager } from '@tanstack/react-query';
 import { expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { apiError, fakeServer, json, OPTIONS, renderApp, user, type Handler } from '../test/app';
+import { apiError, clickRecovering, fakeServer, json, OPTIONS, renderApp, user, type Handler } from '../test/app';
 import { givenAnswer, questionFixture, trainingOptions, trainingSession } from '../test/training';
 import { storedTraining, type StoredTraining } from '../training/model';
 import { trainingRepository } from '../training/repository';
@@ -268,10 +268,9 @@ test('«..» вместо темы схлопнулся бы в соседний
 
 test('сбой сервера — «Не получилось» и повтор', async () => {
   let fail = true;
-  const { screen } = await open('/theory/geometry', () => fail ? apiError(500, 'internal') : json(article()));
+  const { screen, queryClient } = await open('/theory/geometry', () => fail ? apiError(500, 'internal') : json(article()));
   await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить теорию' })).toBeVisible();
-  fail = false;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
 });
 
@@ -326,8 +325,7 @@ test('схема во весь экран: статья пропала (403) —
   await queryClient.invalidateQueries({ queryKey: ['theory'] });
   await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить теорию' })).toBeVisible();
   expect(screen.getByRole('dialog').elements()).toHaveLength(0);
-  forbidden = false;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { forbidden = false; });
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
   expect(screen.getByRole('dialog').elements()).toHaveLength(0);
 });
@@ -367,8 +365,7 @@ test('без сети: открытая статья читается из па�
   const { screen, queryClient } = await open('/theory/geometry', () => offline ? Promise.reject(new TypeError('Failed to fetch')) : json(article()));
   await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
   await expect.element(screen.getByText('Теория загрузится, когда сеть вернётся.')).toBeVisible();
-  offline = false;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { offline = false; });
   await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
   expect(screen.getByText(/сохранённая копия/).elements()).toHaveLength(0);
   onlineManager.setOnline(false);

@@ -1,7 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup } from 'vitest-browser-react';
-import { apiError, fakeServer, json, renderApp, user } from '../../test/app';
+import { apiError, clickRecovering, fakeServer, json, renderApp, user } from '../../test/app';
 
 afterEach(async () => { await cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const id = 'd3f00000-0000-4000-8000-000000000001';
@@ -26,10 +26,9 @@ it('список, поиск, карточка без пустых частей 
 it('ошибка списка и повтор', async () => {
   let fail = true;
   fakeServer({ ...session, 'GET /api/words': () => fail ? apiError(500, 'internal') : json({ words: [{ id, lemma: 'zorble' }] }) });
-  const { screen } = await renderApp({ path: '/words' });
+  const { screen, queryClient } = await renderApp({ path: '/words' });
   await expect.element(screen.getByText('Не получилось загрузить слова')).toBeVisible();
-  fail = false;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
   await expect.element(screen.getByRole('link', { name: 'zorble', exact: true })).toBeVisible();
 });
 
@@ -61,10 +60,9 @@ it.each([
 it('карточка: ошибка, повтор и не найденное слово', async () => {
   let status = 500;
   fakeServer({ ...session, [`GET /api/words/${id}`]: () => status ? apiError(status, status === 404 ? 'not_found' : 'internal') : json(word) });
-  const { screen, router } = await renderApp({ path: `/words/${id}` });
+  const { screen, router, queryClient } = await renderApp({ path: `/words/${id}` });
   await expect.element(screen.getByText('Не получилось загрузить слово')).toBeVisible();
-  status = 0;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { status = 0; });
   await expect.element(screen.getByRole('heading', { name: 'zorble', exact: true })).toBeVisible();
   status = 404;
   await router.navigate({ to: '/words/$wordId', params: { wordId: id.replace(/1$/, '2') } });
@@ -125,12 +123,11 @@ it('догрузка: первая страница остаётся при ош
     if (fail) return apiError(500, 'internal');
     return held;
   } });
-  const { screen } = await renderApp({ path: '/words' });
+  const { screen, queryClient } = await renderApp({ path: '/words' });
   await screen.getByRole('button', { name: 'Показать ещё' }).click();
   await expect.element(screen.getByText('Не получилось загрузить следующие слова.')).toBeVisible();
   await expect.element(screen.getByRole('link', { name: 'zorble, noun', exact: true })).toBeVisible();
-  fail = false;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
   await expect.element(screen.getByRole('button', { name: 'Загружаем слова…' })).toBeDisabled();
   release(json({ words: [{ id: id.replace(/1$/, '2'), lemma: 'flimble' }] }));
   await expect.element(screen.getByRole('link', { name: 'flimble', exact: true })).toBeVisible();

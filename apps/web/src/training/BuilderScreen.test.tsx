@@ -1,6 +1,6 @@
 import { onlineManager } from '@tanstack/react-query';
 import { expect, test, vi } from 'vitest';
-import { apiError, fakeServer, json, renderApp, OPTIONS, HOME, user } from '../test/app';
+import { apiError, clickRecovering, fakeServer, HOME, json, OPTIONS, renderApp, user } from '../test/app';
 import { givenAnswer, trainingOptions, trainingSession } from '../test/training';
 import { trainingRepository } from './repository';
 
@@ -140,9 +140,9 @@ for (const offline of [true, false]) test(`опции недоступны: ${of
     if (failing && offline) throw new TypeError('network');
     return failing ? apiError(403, 'forbidden') : json(trainingOptions());
   } });
-  const { screen } = await renderApp({ path: '/training/new' });
+  const { screen, queryClient } = await renderApp({ path: '/training/new' });
   await expect.element(screen.getByText(offline ? 'Нет сети' : 'Не получилось загрузить темы', { exact: true })).toBeVisible();
-  failing = false; await screen.getByRole('button', { name: 'Повторить' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Повторить' }), () => { failing = false; });
   await expect.element(screen.getByRole('group', { name: 'Вопросов', exact: true })).toBeVisible();
 });
 test('загрузка тем объявлена, затем открывается форма', async () => {

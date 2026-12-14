@@ -1,6 +1,6 @@
 import { onlineManager } from '@tanstack/react-query';
 import { expect, test, vi } from 'vitest';
-import { apiError, claimTrainingStorage, fakeServer, json, renderApp, HOME, user } from '../../test/app';
+import { apiError, claimTrainingStorage, clickRecovering, fakeServer, HOME, json, renderApp, user } from '../../test/app';
 import { trainingRepository } from '../../training/repository';
 import { givenAnswer, trainingOptions, trainingSession } from '../../test/training';
 import { storedTraining } from '../../training/model';
@@ -160,10 +160,10 @@ test('старт тренировки — главная перезапраши�
 test('ошибка загрузки, повтор и устаревшие данные', async () => {
   let fail = true;
   fakeServer({ ...signedIn, 'GET /api/trainings/options': () => fail ? apiError(500, 'internal') : json(trainingOptions()) });
+  await claimTrainingStorage();
   const { screen, queryClient } = await renderApp({ path: '/training' });
   await expect.element(screen.getByText('Не получилось загрузить тренировку')).toBeVisible();
-  fail = false;
-  await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+  await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
   await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.', { exact: true })).toBeVisible();
   fail = true;
   await queryClient.refetchQueries({ queryKey: ['training-options'] });

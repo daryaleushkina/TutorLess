@@ -116,15 +116,14 @@ describe('X1 — вкладка «Экзамен»', () => {
   });
   test('без сети — «Нет сети» и «Продолжить» с устройства; сбой — «Не получилось» с повтором', async () => {
     let mode: 'offline' | 'failed' | 'ok' = 'offline';
-    const { screen } = await boot({ stored: local(mockAttempt({ parts: [finishedPart('essay'), activePart('verbal1'), pendingPart('verbal2')] })), path: '/exam',
+    const { screen, queryClient } = await boot({ stored: local(mockAttempt({ parts: [finishedPart('essay'), activePart('verbal1'), pendingPart('verbal2')] })), path: '/exam',
       handlers: { 'GET /api/mocks': () => mode === 'offline' ? Promise.reject(new TypeError('offline')) : mode === 'failed' ? apiError(500, 'internal') : json(mockCatalog()) } });
     await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
     await expect.element(screen.getByText('Вы остановились на части Verbal 1.')).toBeVisible();
     mode = 'failed';
     await screen.getByRole('button', { name: 'Попробовать снова' }).click();
     await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить пробники' })).toBeVisible();
-    mode = 'ok';
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { mode = 'ok'; });
     await expect.element(screen.getByRole('heading', { name: 'Пробный экзамен 1' })).toBeVisible();
   });
 });
@@ -756,15 +755,14 @@ describe('X7 — итог и разбор ошибок', () => {
   test('очередь ещё не дошла — «Отправляем»; без сети — итог позже; сбой — повтор; попытка идёт — к ней', async () => {
     const pending = local(finished(), { finishes: { verbal2: { finishedAt: new Date().toISOString(), timedOut: false, sent: false } } });
     let fail = true;
-    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: pending, handlers: {
+    const { screen, queryClient } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: pending, handlers: {
       [`POST /api/mocks/attempts/${ATTEMPT_ID}/parts/verbal2/finish`]: () => Promise.reject(new TypeError('offline')),
       [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => fail ? apiError(500, 'internal') : json(mockResult()) } });
     await expect.element(screen.getByRole('status')).toMatchTextContent('Отправляем ответы…');
     const owner = await mockRepository.store.currentOwner();
     await mockRepository.store.upsert(owner!, ATTEMPT_ID, (m) => m && { ...m, finishes: {} });
     await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить итог' })).toBeVisible();
-    fail = false;
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { fail = false; });
     await expect.element(screen.getByText('146–162')).toBeVisible();
   });
   test('итог незаконченной попытки — обратно к ней', async () => {
@@ -865,10 +863,9 @@ describe('остальные состояния', () => {
   });
   test('X2: каталог не загрузился — повтор', async () => {
     let fail = true;
-    const { screen } = await boot({ path: `/exam/start/${FORM_ID}`, handlers: { 'GET /api/mocks': () => fail ? apiError(500, 'internal') : json(mockCatalog()) } });
+    const { screen, queryClient } = await boot({ path: `/exam/start/${FORM_ID}`, handlers: { 'GET /api/mocks': () => fail ? apiError(500, 'internal') : json(mockCatalog()) } });
     await expect.element(screen.getByRole('heading', { name: 'Couldn’t open the practice test' })).toBeVisible();
-    fail = false;
-    await screen.getByRole('button', { name: 'Try again' }).click();
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Try again' }), () => { fail = false; });
     await expect.element(screen.getByRole('button', { name: 'Start' })).toBeVisible();
   });
   test('X1: подтверждение закрывается нажатием мимо окна', async () => {
@@ -888,11 +885,10 @@ describe('остальные состояния', () => {
     let offline = true;
     const attempt = mockAttempt({ formId: 'retired', title: 'Retired Test', finishedAt: new Date().toISOString(), scope: 'verbal', parts: [finishedPart('verbal1'), finishedPart('verbal2')] });
     const result = mockResult({ measures: [{ measure: 'verbal', correct: 20, total: 27, careless: false, repeat: false, score: { point: 156, low: 148, high: 164 } }] });
-    const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(attempt),
+    const { screen, queryClient } = await boot({ path: `/exam/mock/${ATTEMPT_ID}/result`, stored: local(attempt),
       handlers: { [`GET /api/mocks/attempts/${ATTEMPT_ID}/result`]: () => offline ? Promise.reject(new TypeError('offline')) : json(result) } });
     await expect.element(screen.getByRole('heading', { name: 'Нет сети' })).toBeVisible();
-    offline = false;
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { offline = false; });
     await expect.element(screen.getByRole('heading', { name: 'Retired Test' })).toBeVisible();
     await expect.element(screen.getByText('148–164')).toBeVisible();
     await expect.element(screen.getByText(/перцентиль/)).not.toBeInTheDocument();

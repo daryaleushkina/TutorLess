@@ -1,7 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { essayDrafts } from '../../essay/drafts';
-import { apiError, fakeServer, json, renderApp, OPTIONS, user, type Handler } from '../../test/app';
+import { apiError, clickRecovering, fakeServer, json, OPTIONS, renderApp, user, type Handler } from '../../test/app';
 import { essay, ESSAY_ID, essayServer } from '../../test/essay';
 import { givenAnswer, trainingSession } from '../../test/training';
 import { storedTraining } from '../../training/model';
@@ -288,10 +288,9 @@ describe('мини-апп: вход по initData', () => {
       'POST /api/auth/telegram-mini-app': () => (reject ? apiError(500, 'internal') : json({ token: 't', expiresAt: '2026-11-05T10:00:00Z', user: user() })),
       'GET /api/trainings/options': () => json(OPTIONS),
     });
-    const { screen } = await renderApp({ path: '/tg/', shell: 'telegram', launch });
+    const { screen, queryClient } = await renderApp({ path: '/tg/', shell: 'telegram', launch });
     await expect.element(screen.getByRole('heading', { name: 'Не получилось войти' })).toBeVisible();
-    reject = false;
-    await screen.getByRole('button', { name: 'Попробовать снова' }).click();
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { reject = false; });
     await expect.element(screen.getByText('После каждого ответа — разбор на вашем языке: почему верно и где ловушка в остальных вариантах.')).toBeVisible();
   });
 
