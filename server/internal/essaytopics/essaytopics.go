@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +17,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
+	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
 )
 
@@ -50,8 +50,7 @@ func Parse(data []byte) (File, error) {
 	return f, Validate(f)
 }
 
-// Validate — экзамен, непустой список, id, длины и повторы. Утверждение — одно-два предложения, инструкция — в
-// формате ETS («Write a response in which you…»): экран и модель ждут именно её.
+// Validate — экзамен, непустой список, id и повторы; текст темы — по правилам своей темы (essay.Topic.ValidateOwn).
 func Validate(f File) error {
 	if f.Exam != "gre" {
 		return fmt.Errorf("essay topics: exam %q, only gre has essays", f.Exam)
@@ -66,13 +65,11 @@ func Validate(f File) error {
 			return fmt.Errorf("essay topic %d: bad id %q", i, t.ID)
 		case ids[t.ID]:
 			return fmt.Errorf("essay topic %s: id twice", t.ID)
-		case strings.TrimSpace(t.Claim) != t.Claim || utf8.RuneCountInString(t.Claim) < 20 || utf8.RuneCountInString(t.Claim) > 600:
-			return fmt.Errorf("essay topic %s: claim must be 20–600 characters without spaces at the ends", t.ID)
 		case claims[strings.ToLower(t.Claim)]:
 			return fmt.Errorf("essay topic %s: the same claim twice", t.ID)
-		case strings.TrimSpace(t.Instructions) != t.Instructions || utf8.RuneCountInString(t.Instructions) > 1000 ||
-			!strings.HasPrefix(t.Instructions, "Write a response in which you "):
-			return fmt.Errorf("essay topic %s: instructions must start with \"Write a response in which you\" and fit 1000 characters", t.ID)
+		}
+		if err := (essay.Topic{Claim: t.Claim, Instructions: t.Instructions}).ValidateOwn(); err != nil {
+			return fmt.Errorf("essay topic %s: %w", t.ID, err)
 		}
 		ids[t.ID], claims[strings.ToLower(t.Claim)] = true, true
 	}

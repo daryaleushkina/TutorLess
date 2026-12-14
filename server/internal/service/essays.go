@@ -137,17 +137,14 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params ap
 		SavedAt: now.Add(-essaySaveSkew).Truncate(time.Second),
 	}
 	if hasClaim {
-		create.Claim = strings.TrimSpace(claim)
-		create.Instructions = strings.TrimSpace(instructions)
-		if create.Claim == "" {
-			return nil, apperr.Invalid("empty claim", nil)
+		topic := essay.UserTopic(claim, instructions)
+		if err := topic.Validate(); err != nil {
+			if meta, ok := errors.AsType[*essay.MetaTextError](err); ok {
+				return nil, essayMetaText(meta.Fragment)
+			}
+			return nil, apperr.Invalid(err.Error(), err)
 		}
-		if err := metaCheck(create.Claim, create.Instructions); err != nil {
-			return nil, err
-		}
-		if create.Instructions == "" {
-			create.Instructions = essay.DefaultInstructions
-		}
+		create.Claim, create.Instructions = topic.Claim, topic.Instructions
 	}
 	idem, err := newIdempotency(ctx, opStartEssay, params.IdempotencyKey)
 	if err != nil {

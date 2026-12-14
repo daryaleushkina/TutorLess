@@ -19,6 +19,7 @@ import (
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/mock"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
@@ -119,10 +120,8 @@ func Validate(f Form) error {
 	if l.Order < 0 {
 		errs = append(errs, errors.New("mock.position: not negative"))
 	}
-	for name, text := range map[string]string{"claim": l.Essay.Claim, "instructions": l.Essay.Instructions} {
-		if n := utf8.RuneCountInString(text); n < 1 || n > 2000 || strings.TrimSpace(text) == "" {
-			errs = append(errs, fmt.Errorf("mock.essay.%s: 1–2000 characters", name))
-		}
+	if err := (essay.Topic{Claim: l.Essay.Claim, Instructions: l.Essay.Instructions}).ValidateOwn(); err != nil {
+		errs = append(errs, fmt.Errorf("mock.essay: %w", err))
 	}
 	topics := map[string]training.Section{}
 	for _, t := range f.Set.Topics {
