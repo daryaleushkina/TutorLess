@@ -42,22 +42,6 @@
   gap: var(--space-10);
 }
 
-.mark {
-  width: var(--space-72);
-  height: var(--space-72);
-  margin-bottom: var(--space-12);
-  border-radius: var(--radius-l);
-  color: var(--color-verbal-ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.glyph {
-  width: var(--space-40);
-  height: var(--space-40);
-}
-
 .title {
   font: var(--font-h1);
   letter-spacing: var(--tracking-h1);

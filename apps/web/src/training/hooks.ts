@@ -61,14 +61,6 @@ export function useTrainingUpdates(): void {
   }, [client]);
 }
 
-export function useActiveTraining() {
-  const { session } = useSession();
-  const storage = useTrainingStorage();
-  const query = useQuery({ queryKey: ['training', session.status === 'signedIn' ? session.user.id : null, 'active'],
-    queryFn: async () => await trainingRepository.active() ?? null, enabled: session.status === 'signedIn' && storage === 'ready', networkMode: 'always' });
-  return { ...query, data: storage === 'ready' ? query.data : null };
-}
-
 /**
  * Нет на устройстве — берётся с сервера: продолжение и разбор открываются и из истории «Прогресса». finished —
  * экрану нужна законченная (разбор): незаконченную копию сверяем с сервером, её могли закончить на другом

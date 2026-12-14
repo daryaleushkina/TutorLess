@@ -1599,7 +1599,7 @@ sh ../../scripts/hooks/gate-apple     # полный режим; лёгкий �
 
 - **Токены дизайна** не копируются: проект берёт `design/tokens/generated/apple` как есть. Цвета — `Color(.text)`,
   размеры — `GPSpace`, `GPSize`, `GPLayout`, текст — `.gpText(\.body)` (Onest, растёт с Dynamic Type),
-  формулы — `.gpMath(\.opt)` (Source Serif 4), IPA — роль `.ipa` (IBM Plex Mono). Кнопка Google использует
+  формулы — `MathAwareText(…, serif: true)` (Source Serif 4, роль та же), IPA — роль `.ipa` (IBM Plex Mono). Кнопка Google использует
   вшитый Roboto Medium и `GPSignInGoogle`; подпись Apple рисует родной контрол, токен `GPSignInApple`
   к нему не применяется. Все четыре семейства вшиты,
   OFL рядом в `Resources/Fonts`; метрики межстрочного из файлов шрифтов описаны в `Typography.swift`.

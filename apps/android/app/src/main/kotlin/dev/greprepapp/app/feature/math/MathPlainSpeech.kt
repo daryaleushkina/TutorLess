@@ -515,4 +515,3 @@ fun treeSpeech(
     english: Boolean,
 ): String = join(Speaker(if (english) WORDS_EN else WORDS_RU).of(tree))
 
-fun treePlain(tree: MathNode): String = plainOf(tree)

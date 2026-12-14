@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { ShellProvider } from '../shellContext';
-import { TrainingSecondaryAction } from './SecondaryAction';
+import { TrainingSecondaryAction } from './Action';
 
 for (const shell of ['telegram', 'site'] as const) test(`${shell}: вторая кнопка остаётся на странице и блокируется на время запроса`, async () => {
   const onClick = vi.fn();

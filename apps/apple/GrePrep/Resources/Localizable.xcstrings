@@ -21,22 +21,6 @@
         }
       }
     },
-    "%@ · %lld вопросов · ~%lld мин": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · %lld вопросов · ~%lld мин"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · %lld questions · ~%lld min"
-          }
-        }
-      }
-    },
     "%@ · %lld%% верно": {
       "localizations": {
         "ru": {
@@ -1055,22 +1039,6 @@
         }
       }
     },
-    "Здесь будут пробные экзамены GRE и эссе с оценкой.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Здесь будут пробные экзамены GRE и эссе с оценкой."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GRE practice tests and essay scoring will appear here."
-          }
-        }
-      }
-    },
     "Здесь будут пробные экзамены TOEFL с оценкой Writing и Speaking.": {
       "localizations": {
         "ru": {
@@ -1083,16 +1051,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "TOEFL practice tests with Writing and Speaking scores will appear here."
-          }
-        }
-      }
-    },
-    "Здесь будут пробный экзамен как настоящий GRE и эссе с оценкой.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Practice tests just like the real GRE and scored essays will live here."
           }
         }
       }
@@ -1125,16 +1083,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Practice for all four TOEFL sections will appear here."
-          }
-        }
-      }
-    },
-    "Здесь появятся темы, где больше всего ошибок, — по порядку, с чего начать.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Topics with the most mistakes will appear here — in order, starting with the first to work on."
           }
         }
       }
@@ -1523,16 +1471,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "You’re offline. Sign in when your connection returns."
-          }
-        }
-      }
-    },
-    "Нет сети — войти получится, когда она появится.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No connection — you can sign in once it’s back."
           }
         }
       }
@@ -1939,16 +1877,6 @@
         }
       }
     },
-    "Подготовка к GRE® с разбором каждой ошибки — по-русски и по-английски.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "GRE® prep that explains every mistake — in Russian and in English."
-          }
-        }
-      }
-    },
     "Подписка": {
       "localizations": {
         "ru": {
@@ -2277,26 +2205,6 @@
         }
       }
     },
-    "Сейчас: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Now: %@"
-          }
-        }
-      }
-    },
-    "Скоро": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Coming soon"
-          }
-        }
-      }
-    },
     "Слабое место: %@": {
       "localizations": {
         "ru": {
@@ -2523,16 +2431,6 @@
         }
       }
     },
-    "Тренировок ещё не было": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No practice yet"
-          }
-        }
-      }
-    },
     "Трудная": {
       "localizations": {
         "en": {
@@ -2601,22 +2499,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Starting a practice needs a connection: the questions download in full, and after that you can go offline."
-          }
-        }
-      }
-    },
-    "Чтобы начать, нужна сеть.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Чтобы начать, нужна сеть."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connect to start."
           }
         }
       }

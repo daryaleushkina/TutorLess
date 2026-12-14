@@ -62,15 +62,6 @@
         "Formula": {}
       }
     },
-    "apps/web/src/math/math.ts": {
-      "exports": {
-        "hasMath": {}
-      },
-      "types": {
-        "MathBox": {},
-        "MathLeaf": {}
-      }
-    },
     "apps/web/src/mock/hooks.ts": {
       "exports": {
         "MOCK_KEY": {}
@@ -139,11 +130,6 @@
     "apps/web/src/training/calculator/engine.ts": {
       "types": {
         "CalculatorError": {}
-      }
-    },
-    "apps/web/src/training/hooks.ts": {
-      "exports": {
-        "useActiveTraining": {}
       }
     },
     "apps/web/src/training/model.ts": {

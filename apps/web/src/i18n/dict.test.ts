@@ -14,10 +14,7 @@ it('тексты тренировки с параметрами — функци
     const t = dictionaries[locale].training;
     expect(typeof t.builder_start).toBe('function');
     expect(t.questionsCount(10)).toBe(locale === 'ru' ? '10\u00a0вопросов' : '10\u00a0questions');
-    if (typeof t.builder_start === 'function' && typeof t.training_continue_subtitle === 'function') {
-      expect(t.builder_start(t.questionsCount(10), 15)).toContain('~15\u00a0');
-      expect(t.training_continue_subtitle('Verbal · Text Completion', 1, 10)).toContain(locale === 'ru' ? 'вопрос\u00a01\u00a0из\u00a010' : 'question\u00a01\u00a0of\u00a010');
-    }
+    if (typeof t.builder_start === 'function') expect(t.builder_start(t.questionsCount(10), 15)).toContain('~15\u00a0');
   }
 });
 
@@ -86,13 +83,9 @@ describe('все строки-функции отвечают текстом н�
     'training.summary_ran_out': t.training.summary_ran_out('2'),
     'training.summary_mistakes': t.training.summary_mistakes(2),
     'training.verdict_answer': t.training.verdict_answer('A'),
-    'training.verdict_answers': t.training.verdict_answers('A, B'),
     'training.why_not': t.training.why_not('A'),
-    'training.training_continue_subtitle': t.training.training_continue_subtitle('Verbal', 1, 10),
-    'training.builder_preset_timed_subtitle': t.training.builder_preset_timed_subtitle('Verbal', t.training.questionsCount(12), 18),
     'training.builder_topics_some': t.training.builder_topics_some(1, 3),
     'training.builder_start': t.training.builder_start(t.training.questionsCount(3), 5),
-    'training.topics_done': t.training.topics_done(t.training.questionsCount(3)),
     'training.questionsCount': t.training.questionsCount(3),
     'home.minutes': t.home.minutes(3), 'home.duration': t.home.duration(130),
     'home.mistakeCount': t.home.mistakeCount(3), 'home.days': t.home.days(3), 'home.answers': t.home.answers(3),

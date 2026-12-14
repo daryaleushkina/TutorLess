@@ -2,8 +2,8 @@
 // внутри \( … \) в строковых полях задания и разбора. Разбор, строка без вёрстки и озвучка общие для сервера, веба,
 // Android и Apple: их правила закреплены примерами api/conformance/math.json.
 
-export type MathLeaf = { k: 'num' | 'id' | 'op' | 'text'; t: string };
-export type MathBox = { k: 'row' | 'frac' | 'sqrt' | 'root' | 'sup' | 'sub' | 'subsup' | 'over' | 'abs'; c: MathNode[] };
+type MathLeaf = { k: 'num' | 'id' | 'op' | 'text'; t: string };
+type MathBox = { k: 'row' | 'frac' | 'sqrt' | 'root' | 'sup' | 'sub' | 'subsup' | 'over' | 'abs'; c: MathNode[] };
 export type MathNode = MathLeaf | MathBox;
 export type Segment = { text: string } | { math: string };
 export type SpeechLanguage = 'en' | 'ru';
@@ -211,8 +211,6 @@ export function segments(text: string): Segment[] {
     pos = close + 2;
   }
 }
-
-export function hasMath(text: string): boolean { return text.includes('\\('); }
 
 // ---------- строка без вёрстки: вердикт, подписи, запасной вид ----------
 

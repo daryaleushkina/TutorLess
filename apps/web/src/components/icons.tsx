@@ -30,31 +30,6 @@ export const ExamIcon = (p: IconProps) => <Icon {...p}><circle cx="12" cy="13" r
 export const ProgressIcon = (p: IconProps) => <Icon {...p}><path d="M3 17l5.5-5.5 4 4L21 7M15 7h6v6" /></Icon>;
 export const SlidersIcon = (p: IconProps) => <Icon {...p}><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></Icon>;
 
-/** Шестерёнка — как на холсте; контур — Feather Icons (MIT, © Cole Bemis). */
-export const SettingsIcon = (p: IconProps) => (
-  <Icon strokeWidth={1.9} {...p}>
-    <circle cx="12" cy="12" r="3" />
-    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-  </Icon>
-);
-
-/** Verbal — пузырь с текстом (узел ленты на холсте). */
-export const VerbalIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.5l-4.5 3.5v-3.5a2 2 0 0 1-2-2z" />
-    <path d="M8.5 9h7M8.5 12.5h4.5" />
-  </Icon>
-);
-
-/** Quant — знак деления: своей иконки у раздела на холсте нет, контур — в той же манере. */
-export const QuantIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M5 12h14" />
-    <circle cx="12" cy="6.5" r="1.4" fill="currentColor" stroke="none" />
-    <circle cx="12" cy="17.5" r="1.4" fill="currentColor" stroke="none" />
-  </Icon>
-);
-
 /** Эссе — карандаш над строкой. */
 export const EssayIcon = (p: IconProps) => (
   <Icon {...p}>

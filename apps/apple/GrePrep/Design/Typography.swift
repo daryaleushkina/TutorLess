@@ -73,11 +73,10 @@ extension Font {
 /// Роль разрешается в окружении: экраны не выбирают тему и не хранят светлый вес цифр.
 struct GPTextRoleModifier: ViewModifier {
     let role: KeyPath<GPType, GPTextStyle>
-    var math = false
     @Environment(\.gpType) private var type
 
     func body(content: Content) -> some View {
-        content.modifier(GPTextModifier(Self.style(type[keyPath: role], math: math)))
+        content.modifier(GPTextModifier(type[keyPath: role]))
     }
 
     static func style(_ role: GPTextStyle, math: Bool) -> GPTextStyle {
@@ -120,9 +119,5 @@ extension EnvironmentValues {
 extension View {
     func gpText(_ role: KeyPath<GPType, GPTextStyle>) -> some View {
         modifier(GPTextRoleModifier(role: role))
-    }
-
-    func gpMath(_ role: KeyPath<GPType, GPTextStyle>) -> some View {
-        modifier(GPTextRoleModifier(role: role, math: true))
     }
 }

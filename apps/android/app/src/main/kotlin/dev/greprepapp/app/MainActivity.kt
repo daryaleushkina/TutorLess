@@ -44,8 +44,6 @@ class MainActivity : AppCompatActivity() {
 
     @Inject lateinit var shell: dev.greprepapp.app.feature.shell.ShellRepository
 
-    @Inject lateinit var cleanup: dev.greprepapp.app.core.LegacyCacheCleanup
-
     @Inject lateinit var themes: ThemeManager
 
     @Inject lateinit var reporter: ClientErrorReporter
@@ -68,7 +66,6 @@ class MainActivity : AppCompatActivity() {
             shouldKeepSplash(themes.state.value, session.state.value, resources.configuration.uiMode, themeResourcesTimedOut)
         }
         super.onCreate(savedInstanceState)
-        lifecycleScope.launch { cleanup.run() }
         lifecycleScope.launch {
             // В фоне Android может задержать uiMode. Каждый START начинает новый срок,
             // а STOP отменяет ожидание, чтобы не принять задержку за ошибку ресурсов.
