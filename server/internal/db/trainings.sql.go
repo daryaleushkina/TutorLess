@@ -575,17 +575,6 @@ func (q *Queries) ListTrainingItems(ctx context.Context, trainingID uuid.UUID) (
 	return items, nil
 }
 
-const lockQuestionContent = `-- name: LockQuestionContent :exec
-SELECT pg_advisory_xact_lock($1::bigint)
-`
-
-// Рекомендательная блокировка содержимого заданий на время транзакции (ключ — questionset.contentLockKey):
-// исключительная — у импорта пакета и seed-dev, разделяемая — у старта тренировки (questionset.ShareContentLock).
-func (q *Queries) LockQuestionContent(ctx context.Context, key int64) error {
-	_, err := q.db.Exec(ctx, lockQuestionContent, key)
-	return err
-}
-
 const lockTraining = `-- name: LockTraining :one
 SELECT id, user_id, mode, section, question_types, request, time_limit_seconds, started_at, finished_at, timed_out, exam_id, first_answered_at, last_answered_at FROM trainings WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
@@ -875,15 +864,6 @@ type SaveTrainingAnswersParams struct {
 // answered_at: очередь без сети может прийти не по порядку.
 func (q *Queries) SaveTrainingAnswers(ctx context.Context, arg SaveTrainingAnswersParams) error {
 	_, err := q.db.Exec(ctx, saveTrainingAnswers, arg.TrainingID, arg.KeepFirst, arg.Answers)
-	return err
-}
-
-const shareQuestionContent = `-- name: ShareQuestionContent :exec
-SELECT pg_advisory_xact_lock_shared($1::bigint)
-`
-
-func (q *Queries) ShareQuestionContent(ctx context.Context, key int64) error {
-	_, err := q.db.Exec(ctx, shareQuestionContent, key)
 	return err
 }
 

@@ -75,18 +75,6 @@ func (q *Queries) ImportTheoryArticle(ctx context.Context, arg ImportTheoryArtic
 	return result.RowsAffected(), nil
 }
 
-const lockTheoryImport = `-- name: LockTheoryImport :exec
-
-SELECT pg_advisory_xact_lock(hashtext('theory_articles'))
-`
-
-// Теория по темам (internal/theory, greprep import-theory, GET /api/theory/{topicId}).
-// Импорты теории идут по очереди: проверка «изменилось ли» и запись не должны перемежаться с другим импортом.
-func (q *Queries) LockTheoryImport(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, lockTheoryImport)
-	return err
-}
-
 const questionsWithIDs = `-- name: QuestionsWithIDs :many
 SELECT id FROM questions WHERE id = ANY ($1::uuid[]) ORDER BY id
 `
@@ -171,7 +159,7 @@ type TheoryChecksWithIDsRow struct {
 }
 
 // Мини-проверки статей любого статуса с теми же id, что у заданий пакета (questionset.Apply): обратная сторона
-// QuestionsWithIDs. Импорт пакета берёт для неё и блокировку импорта теории (LockTheoryImport).
+// QuestionsWithIDs. Импорт пакета берёт для неё и блокировку импорта теории (dblock.TheoryImport).
 func (q *Queries) TheoryChecksWithIDs(ctx context.Context, ids []string) ([]TheoryChecksWithIDsRow, error) {
 	rows, err := q.db.Query(ctx, theoryChecksWithIDs, ids)
 	if err != nil {
@@ -217,6 +205,7 @@ func (q *Queries) TheoryImportState(ctx context.Context, arg TheoryImportStatePa
 }
 
 const theoryTopics = `-- name: TheoryTopics :many
+
 SELECT id, exam_id, section FROM topics WHERE id = ANY ($1::text[]) ORDER BY id
 `
 
@@ -226,6 +215,7 @@ type TheoryTopicsRow struct {
 	Section training.Section
 }
 
+// Теория по темам (internal/theory, greprep import-theory, GET /api/theory/{topicId}).
 // Темы статей файла: статья без темы в базе — отказ всего файла, раздел нужен проверке мини-проверок.
 func (q *Queries) TheoryTopics(ctx context.Context, ids []string) ([]TheoryTopicsRow, error) {
 	rows, err := q.db.Query(ctx, theoryTopics, ids)

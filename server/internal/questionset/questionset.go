@@ -18,6 +18,7 @@ import (
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
@@ -158,24 +159,6 @@ func Validate(s Set) error {
 	return nil
 }
 
-// contentLockKey — ключ транзакционной рекомендательной блокировки содержимого заданий: импорт пакета и
-// seed-dev берут её исключительно, старт тренировки — разделяемо (ShareContentLock). Старты не мешают друг
-// другу, импорт ждёт идущие старты и проверяет «уже в тренировках» после них, новые старты ждут импорт и
-// подбирают уже новое. Блокировки строк (FOR SHARE в подборе, FOR UPDATE в импорте) брались бы в разном
-// порядке — подбор идёт по random() — и давали бы взаимную блокировку, а FOR SHARE на каждом старте писал бы
-// в заголовки строк ради редкой ручной команды. Число — «tutor» в ASCII; любое, лишь бы не ключ миграций
-// goose (4097083626).
-const contentLockKey int64 = 0x7475746f72
-
-// ShareContentLock — первый оператор транзакции, которая подбирает задания и записывает тренировку
-// (StartTraining): до её конца импорт пакета не начнётся, а начатый импорт она дождётся.
-func ShareContentLock(ctx context.Context, q *db.Queries) error {
-	if err := q.ShareQuestionContent(ctx, contentLockKey); err != nil {
-		return fmt.Errorf("share question content lock: %w", err)
-	}
-	return nil
-}
-
 // Result — что сделал импорт; точный повтор — все счётчики 0.
 type Result struct {
 	// Changed — сколько заданий добавлено или изменено.
@@ -264,14 +247,14 @@ func ApplyTx(ctx context.Context, q *db.Queries, s Set, o Options) (Result, erro
 	}
 	im := &importer{q: q, opts: o, pack: map[uuid.UUID]bool{}}
 	// До проверок: иначе тренировка, начатая между проверкой и записью, получила бы изменённый ключ.
-	if err := q.LockQuestionContent(ctx, contentLockKey); err != nil {
-		return Result{}, fmt.Errorf("lock question content: %w", err)
+	if err := dblock.Lock(ctx, q, dblock.QuestionContent, ""); err != nil {
+		return Result{}, err
 	}
 	// И блокировка импорта теории: под ней импорт теории сверяет id мини-проверок с заданиями, а здесь — задания с
 	// мини-проверками; без неё одновременные статья с проверкой X и пакет с заданием X не увидели бы друг друга.
 	// Порядок всегда «содержимое заданий, затем теория»: импорт теории блокировку содержимого не берёт.
-	if err := q.LockTheoryImport(ctx); err != nil {
-		return Result{}, fmt.Errorf("lock theory import: %w", err)
+	if err := dblock.Lock(ctx, q, dblock.TheoryImport, ""); err != nil {
+		return Result{}, err
 	}
 	if err := theoryChecks(ctx, q, s); err != nil {
 		return Result{}, err

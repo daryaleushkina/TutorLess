@@ -197,9 +197,6 @@ LIMIT 1;
 -- name: ListEssayTopicsForImport :many
 SELECT id, exam_id, claim, instructions, position, status FROM essay_topics WHERE id = ANY(@ids::text[]);
 
--- name: LockEssayTopicsImport :exec
-SELECT pg_advisory_xact_lock(hashtext('essay_topics_import'));
-
 -- name: UpsertEssayTopic :execrows
 -- Статус решает импорт (essaytopics.Apply); точный повтор строку не трогает.
 INSERT INTO essay_topics (id, exam_id, claim, instructions, position, status)

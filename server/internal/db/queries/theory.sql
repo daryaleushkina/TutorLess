@@ -1,9 +1,5 @@
 -- Теория по темам (internal/theory, greprep import-theory, GET /api/theory/{topicId}).
 
--- Импорты теории идут по очереди: проверка «изменилось ли» и запись не должны перемежаться с другим импортом.
--- name: LockTheoryImport :exec
-SELECT pg_advisory_xact_lock(hashtext('theory_articles'));
-
 -- Темы статей файла: статья без темы в базе — отказ всего файла, раздел нужен проверке мини-проверок.
 -- name: TheoryTopics :many
 SELECT id, exam_id, section FROM topics WHERE id = ANY (sqlc.arg(ids)::text[]) ORDER BY id;
@@ -49,7 +45,7 @@ WHERE b.block ->> 'kind' = 'check'
 ORDER BY a.topic_id, check_id;
 
 -- Мини-проверки статей любого статуса с теми же id, что у заданий пакета (questionset.Apply): обратная сторона
--- QuestionsWithIDs. Импорт пакета берёт для неё и блокировку импорта теории (LockTheoryImport).
+-- QuestionsWithIDs. Импорт пакета берёт для неё и блокировку импорта теории (dblock.TheoryImport).
 -- name: TheoryChecksWithIDs :many
 SELECT a.topic_id, (b.block -> 'question' ->> 'id')::text AS check_id
 FROM theory_articles a

@@ -21,6 +21,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
 	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 )
 
@@ -331,8 +332,8 @@ func (s *Service) DeleteEssay(ctx context.Context, params api.DeleteEssayParams)
 		return err
 	}
 	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
-		if err := q.LockUserScope(tctx, db.LockUserScopeParams{Scope: "essays", UserID: p.user.ID}); err != nil {
-			return fmt.Errorf("lock user essays: %w", err)
+		if err := dblock.Lock(tctx, q, dblock.Essays, p.user.ID.String()); err != nil {
+			return err
 		}
 		e, err := q.GetEssay(tctx, db.GetEssayParams{ID: params.EssayId, UserID: p.user.ID})
 		if errors.Is(err, pgx.ErrNoRows) {

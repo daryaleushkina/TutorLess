@@ -19,6 +19,7 @@ import (
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
 )
 
 // Sample — пять своих тем для тестов сервера, стенда e2e и `greprep seed-dev`; тот же файл берут тесты приложений.
@@ -102,8 +103,8 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f File, status content.Statu
 	var res Result
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
-		if err := q.LockEssayTopicsImport(ctx); err != nil {
-			return fmt.Errorf("lock essay topics import: %w", err)
+		if err := dblock.Lock(ctx, q, dblock.EssayTopicsImport, ""); err != nil {
+			return err
 		}
 		ids := make([]string, 0, len(f.Topics))
 		for _, t := range f.Topics {

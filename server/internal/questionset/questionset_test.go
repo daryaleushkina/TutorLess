@@ -16,6 +16,7 @@ import (
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
@@ -529,7 +530,7 @@ func (it importerTest) waitForWaiters(ctx context.Context, locktype string, n in
 
 // pick — начало транзакции StartTraining: разделяемая блокировка содержимого и подбор заданий.
 func pick(ctx context.Context, q *db.Queries, user uuid.UUID) ([]uuid.UUID, error) {
-	if err := ShareContentLock(ctx, q); err != nil {
+	if err := dblock.Share(ctx, q, dblock.QuestionContent, ""); err != nil {
 		return nil, err
 	}
 	ids, err := q.PickQuestions(ctx, db.PickQuestionsParams{
@@ -733,7 +734,7 @@ func TestApplyWaitsForTheoryImport(t *testing.T) {
 		// После Commit откат — пустая операция; нужен, только если тест упал раньше.
 		_ = theory.Rollback(context.WithoutCancel(ctx))
 	}()
-	if err := db.New(theory).LockTheoryImport(ctx); err != nil {
+	if err := dblock.Lock(ctx, db.New(theory), dblock.TheoryImport, ""); err != nil {
 		t.Fatal(err)
 	}
 	query, args := theoryWithCheck(s.Topics[0].ID, check, "approved")

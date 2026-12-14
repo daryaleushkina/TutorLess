@@ -1,6 +1,3 @@
--- name: LockRecallImport :exec
--- Импорты одного экзамена идут по очереди: иначе каждый удалит «лишнее», не видя записей другого.
-SELECT pg_advisory_xact_lock(hashtext('exam_recalls:' || sqlc.arg(exam_id)::text));
 
 -- name: UpsertRecalls :execrows
 -- Весь набор — одним запросом: JSON-массив записей в форме Recall (internal/recalls). Пустая строка в

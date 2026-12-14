@@ -90,7 +90,7 @@ func TestExamQueriesAndCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Шестой — разделяемая блокировка содержимого заданий (questionset.ShareContentLock) первым оператором.
+	// Шестой — разделяемая блокировка содержимого заданий (dblock.Share, dblock.QuestionContent) первым оператором.
 	if got := counter.total(); got != 6 {
 		t.Errorf("start: %d queries, want 6", got)
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
 	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
 	"github.com/daryaleushkina/greprepapp/server/internal/truncate"
@@ -181,8 +182,8 @@ type essayReservation struct {
 func (s *Service) reserveEssay(ctx context.Context, r essayReservation) (run essayRun, existing *db.EssayEvaluation, err error) {
 	l := s.essays.limits
 	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
-		if err := q.LockUserScope(tctx, db.LockUserScopeParams{Scope: "essays", UserID: r.user.ID}); err != nil {
-			return fmt.Errorf("lock user essays: %w", err)
+		if err := dblock.Lock(tctx, q, dblock.Essays, r.user.ID.String()); err != nil {
+			return err
 		}
 		// Эссе прочитано до блокировки, и удаление (#78, под той же блокировкой) могло встать между: под ней эссе
 		// перечитывается — удалённое отвечает 404, как любое удалённое, а не 500 на внешнем ключе записи оценки.
@@ -261,8 +262,8 @@ func (s *Service) essayBudget(ctx context.Context, q *db.Queries, reserve int64,
 	if r.price == (essay.Price{}) {
 		return nil // подмена разработки ничего не стоит
 	}
-	if err := q.LockScope(ctx, "essay-budget"); err != nil {
-		return fmt.Errorf("lock essay budget: %w", err)
+	if err := dblock.Lock(ctx, q, dblock.EssayBudget, ""); err != nil {
+		return err
 	}
 	u := now.UTC()
 	day := time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)

@@ -937,15 +937,6 @@ func (q *Queries) LockEssay(ctx context.Context, arg LockEssayParams) (Essay, er
 	return i, err
 }
 
-const lockEssayTopicsImport = `-- name: LockEssayTopicsImport :exec
-SELECT pg_advisory_xact_lock(hashtext('essay_topics_import'))
-`
-
-func (q *Queries) LockEssayTopicsImport(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, lockEssayTopicsImport)
-	return err
-}
-
 const saveEssayBody = `-- name: SaveEssayBody :one
 UPDATE essays SET body = $1, words = $2, saved_at = $3,
                   revision = revision + (body IS DISTINCT FROM $1)::int

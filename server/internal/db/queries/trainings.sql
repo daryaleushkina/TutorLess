@@ -201,14 +201,6 @@ WHERE (questions.question_type, questions.topic_id, questions.difficulty, questi
     excluded.explanation, excluded.numeric_answer, excluded.passage_id, excluded.figure_id)
   OR (questions.status = 'draft' AND excluded.status = 'approved');
 
--- Рекомендательная блокировка содержимого заданий на время транзакции (ключ — questionset.contentLockKey):
--- исключительная — у импорта пакета и seed-dev, разделяемая — у старта тренировки (questionset.ShareContentLock).
--- name: LockQuestionContent :exec
-SELECT pg_advisory_xact_lock(sqlc.arg(key)::bigint);
-
--- name: ShareQuestionContent :exec
-SELECT pg_advisory_xact_lock_shared(sqlc.arg(key)::bigint);
-
 -- Задание пакета в базе: статус, изменилось ли содержимое и было ли оно в тренировках (тогда его ответы
 -- проверены по этому ключу, а прошлые тренировки показывают этот текст). Нет строки — задание новое.
 -- name: QuestionImportState :one

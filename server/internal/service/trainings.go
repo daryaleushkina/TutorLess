@@ -13,7 +13,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
-	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
+	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
@@ -86,7 +86,7 @@ func (s *Service) StartTraining(ctx context.Context, req *api.TrainingRequest, p
 	err = s.inTx(ctx, func(tctx context.Context, q *db.Queries) error {
 		// Подбор, строки тренировки и условия заданий — под разделяемой блокировкой содержимого: импорт пакета
 		// не поменяет ключ задания между подбором и выдачей, а начатый импорт тренировка дождётся.
-		if err := questionset.ShareContentLock(tctx, q); err != nil {
+		if err := dblock.Share(tctx, q, dblock.QuestionContent, ""); err != nil {
 			return err
 		}
 		// Повтор старта с тем же ключом — уже начатая тренировка, как её отдаёт чтение: новый подбор оставил бы

@@ -26,16 +26,6 @@ func (q *Queries) DeleteRecallsMissing(ctx context.Context, arg DeleteRecallsMis
 	return result.RowsAffected(), nil
 }
 
-const lockRecallImport = `-- name: LockRecallImport :exec
-SELECT pg_advisory_xact_lock(hashtext('exam_recalls:' || $1::text))
-`
-
-// Импорты одного экзамена идут по очереди: иначе каждый удалит «лишнее», не видя записей другого.
-func (q *Queries) LockRecallImport(ctx context.Context, examID string) error {
-	_, err := q.db.Exec(ctx, lockRecallImport, examID)
-	return err
-}
-
 const recallExamExists = `-- name: RecallExamExists :one
 SELECT EXISTS (SELECT 1 FROM exams WHERE id = $1)
 `

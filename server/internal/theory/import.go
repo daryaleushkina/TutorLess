@@ -12,6 +12,7 @@ import (
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
 )
 
 // Result — что сделал импорт; точный повтор — 0.
@@ -42,8 +43,8 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f File, status content.Statu
 	var res Result
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
-		if err := q.LockTheoryImport(ctx); err != nil {
-			return fmt.Errorf("lock theory import: %w", err)
+		if err := dblock.Lock(ctx, q, dblock.TheoryImport, ""); err != nil {
+			return err
 		}
 		if err := checkTopics(ctx, q, f); err != nil {
 			return err

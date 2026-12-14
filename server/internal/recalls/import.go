@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
 )
 
 // maxFileBytes ограничивает файл набора: весь TOEFL 2026 вместе с GRE занимает единицы мегабайт.
@@ -320,7 +321,7 @@ func Import(ctx context.Context, pool *pgxpool.Pool, exam string, recalls []Reca
 	var res Result
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
-		if err := q.LockRecallImport(ctx, exam); err != nil {
+		if err := dblock.Lock(ctx, q, dblock.RecallImport, exam); err != nil {
 			return fmt.Errorf("wait for another import of %s: %w", exam, err)
 		}
 		exists, err := q.RecallExamExists(ctx, exam)

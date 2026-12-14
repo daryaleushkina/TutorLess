@@ -13,9 +13,9 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
+	"github.com/daryaleushkina/greprepapp/server/internal/dblock"
 	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/mock"
-	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
@@ -214,8 +214,8 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 		if (needs.Passage && !caps.Passage) || (needs.Figure && !caps.Figure) {
 			return unsupportedTraining()
 		}
-		if err := q.LockUserScope(tctx, db.LockUserScopeParams{Scope: "mock-attempts", UserID: p.user.ID}); err != nil {
-			return fmt.Errorf("lock mock attempts: %w", err)
+		if err := dblock.Lock(tctx, q, dblock.MockAttempts, p.user.ID.String()); err != nil {
+			return err
 		}
 		now := s.now()
 		open, err := q.LockOpenMockAttempt(tctx, p.user.ID)
@@ -317,7 +317,7 @@ func (s *Service) StartMockPart(ctx context.Context, params api.StartMockPartPar
 		}
 		// Выдача вопросов — под разделяемой блокировкой содержимого, как старт тренировки: импорт не поменяет ключ
 		// или текст задания между записью вопросов секции и ответом клиенту.
-		if err := questionset.ShareContentLock(ctx, q); err != nil {
+		if err := dblock.Share(ctx, q, dblock.QuestionContent, ""); err != nil {
 			return a, err
 		}
 		deadline := now.Add(time.Duration(target.TimeLimitSeconds) * time.Second)
