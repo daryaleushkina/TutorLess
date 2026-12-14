@@ -31,7 +31,7 @@ import (
 // неудачей; даже процесс, остановленный посреди вызова, оставляет её уборщику (FailAbandonedEssayEvaluations), а
 // остановка выкладки ждёт идущие оценки (Drain).
 
-// EssayLimits — сроки и пределы оценки. Тесты ставят свои (WithEssayLimits).
+// EssayLimits — сроки и пределы оценки. Тесты ставят свои (Options.EssayLimits).
 type EssayLimits struct {
 	// CallTimeout — все вызовы модели одной оценки с повторами SDK.
 	CallTimeout time.Duration

@@ -19,9 +19,12 @@ import (
 
 // essayLimits — пределы боя с правкой теста.
 func essayLimits(change func(*service.EssayLimits)) service.Option {
-	l := service.DefaultEssayLimits()
-	change(&l)
-	return service.WithEssayLimits(l)
+	return func(o *service.Options) { change(&o.EssayLimits) }
+}
+
+// withScorer — свой оценщик эссе вместо выбранного настройками.
+func withScorer(sc essay.Scorer) service.Option {
+	return func(o *service.Options) { o.EssayScorer = sc }
 }
 
 // evaluationRow — что записано об оценке.
@@ -402,7 +405,7 @@ func TestEssayModelPanicIsAFailure(t *testing.T) {
 	for _, in := range []string{"score", "tips", "rewrite"} {
 		t.Run(in, func(t *testing.T) {
 			t.Parallel()
-			e, clock := newEssayEnv(t, fakeScorer, service.WithEssayScorer(panicScorer{ModelName: "claude-sonnet-5-5", in: in}))
+			e, clock := newEssayEnv(t, fakeScorer, withScorer(panicScorer{ModelName: "claude-sonnet-5-5", in: in}))
 			token, userID := e.devSignIn(t, "essay-panic-"+in, "")
 			id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
 			e.writeEssay(t, token, id, essayText(300), clock.Now())

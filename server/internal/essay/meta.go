@@ -208,12 +208,6 @@ func MetaFragment(s string) (string, bool) {
 	return fragment(s, ms[0]), true
 }
 
-// HasMetaText — в тексте есть служебные пометки об оценке.
-func HasMetaText(s string) bool {
-	_, ok := MetaFragment(s)
-	return ok
-}
-
 // CutMetaText — текст без служебных пометок и сами пометки (первые MaxIgnored), как их написал человек. Для эссе
 // пробника: его не исправить после конца части, поэтому пометка вырезается, а эссе оценивается (решение Даши
 // 10.12.2026).

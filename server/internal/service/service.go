@@ -87,42 +87,37 @@ var (
 	_ api.SecurityHandler = (*Service)(nil)
 )
 
-// Option — подмена зависимости сервиса в тестах: оценщика и пределов оценки эссе. Бой собирает сервис без них.
-type Option func(*options)
-
-type options struct {
-	scorer      essay.Scorer
-	scorerSet   bool
-	essayLimits EssayLimits
+// Options — подмены зависимостей сервиса в тестах: оценщика и пределов оценки эссе. Бой собирает сервис без них, а
+// тесты пишут свои Option рядом с собой: функция, нужная только тестам, в коде сервиса была бы мёртвой (deadcode в
+// гейте).
+type Options struct {
+	// EssayScorer — свой оценщик эссе вместо выбранного настройками; nil — по настройкам (выключенная оценка — пустой
+	// cfg.Essay.Scorer).
+	EssayScorer essay.Scorer
+	// EssayLimits — сроки и пределы оценки; до подмен — DefaultEssayLimits.
+	EssayLimits EssayLimits
 }
 
-// WithEssayScorer — свой оценщик эссе вместо выбранного настройками (nil — оценка выключена).
-func WithEssayScorer(sc essay.Scorer) Option {
-	return func(o *options) { o.scorer, o.scorerSet = sc, true }
-}
-
-// WithEssayLimits — свои сроки и пределы оценки эссе (короткие — в тестах).
-func WithEssayLimits(l EssayLimits) Option {
-	return func(o *options) { o.essayLimits = l }
-}
+// Option — подмена в Options.
+type Option func(*Options)
 
 // New — обработчики поверх пула соединений. now — часы (в тестах подменяются).
 func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logger, now func() time.Time, opts ...Option) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	o := options{essayLimits: DefaultEssayLimits()}
+	o := Options{EssayLimits: DefaultEssayLimits()}
 	for _, opt := range opts {
 		opt(&o)
 	}
-	if !o.scorerSet {
-		o.scorer = newEssayScorer(cfg.Essay)
+	if o.EssayScorer == nil {
+		o.EssayScorer = newEssayScorer(cfg.Essay)
 	}
 	return &Service{
 		cfg: cfg, pool: pool, q: db.New(pool), oidc: oidc, now: now,
 		// Обёртка идемпотентна: request_id из контекста в каждой записи сервиса, кто бы ни собрал журнал.
 		log:                   httpx.Logger(log),
-		essays:                newEssayRuntime(cfg.Essay, o.scorer, o.essayLimits),
+		essays:                newEssayRuntime(cfg.Essay, o.EssayScorer, o.EssayLimits),
 		clientErrors:          rate.NewLimiter(rate.Every(time.Hour/clientErrorsPerHour), clientErrorsBurst),
 		anonymousClientErrors: rate.NewLimiter(rate.Every(time.Hour/anonymousClientErrorsPerHour), anonymousClientErrorsBurst),
 		droppedClientErrors:   rate.Sometimes{Interval: time.Minute},

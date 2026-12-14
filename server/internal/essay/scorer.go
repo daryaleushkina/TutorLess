@@ -40,7 +40,8 @@ type Task struct {
 }
 
 // ScoreMessage — сообщение модели для балла. Формат — тот же, что у пробной оценки (score.py, user_message):
-// калибровка подогнана на нём, поэтому без тегов и пометок. От вставок в тексте защищает HasMetaText до модели.
+// калибровка подогнана на нём, поэтому без тегов и пометок. От вставок в тексте защищает допуск до модели:
+// MetaFragment (отказ с пометкой) и CutMetaText (эссе пробника, service/essays.go essayGate).
 func ScoreMessage(t Task, body string) string {
 	return strings.Join([]string{
 		`Task: GRE "Analyze an Issue" (current GRE task, 30 minutes)`, "",

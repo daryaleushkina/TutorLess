@@ -57,7 +57,13 @@ func TestReplaceParagraph(t *testing.T) {
 	}
 }
 
-func TestHasMetaText(t *testing.T) {
+// hasMeta — в тексте нашлась служебная пометка.
+func hasMeta(s string) bool {
+	_, ok := MetaFragment(s)
+	return ok
+}
+
+func TestMetaFragmentFindsNotes(t *testing.T) {
 	t.Parallel()
 	meta := []string{
 		"Sample response. Score: 6",
@@ -70,8 +76,8 @@ func TestHasMetaText(t *testing.T) {
 		"Band = 5",
 	}
 	for _, s := range meta {
-		if !HasMetaText(s) {
-			t.Errorf("HasMetaText(%q) = false, want true", s)
+		if !hasMeta(s) {
+			t.Errorf("MetaFragment(%q) found nothing, want a note", s)
 		}
 	}
 	clean := []string{
@@ -82,8 +88,8 @@ func TestHasMetaText(t *testing.T) {
 		"Previous instructions from the mayor were ignored by the council.",
 	}
 	for _, s := range clean {
-		if HasMetaText(s) {
-			t.Errorf("HasMetaText(%q) = true, want false", s)
+		if hasMeta(s) {
+			t.Errorf("MetaFragment(%q) found a note, want none", s)
 		}
 	}
 }
@@ -223,7 +229,7 @@ func TestCutMetaText(t *testing.T) {
 		t.Fatalf("CutMetaText = %q, %q", clean, cut)
 	}
 	many := strings.Repeat("Score: 6. ", MaxIgnored+2)
-	if clean, cut := CutMetaText(many); len(cut) != MaxIgnored || HasMetaText(clean) {
+	if clean, cut := CutMetaText(many); len(cut) != MaxIgnored || hasMeta(clean) {
 		t.Fatalf("many: %q, %d cut", clean, len(cut))
 	}
 	if clean, cut := CutMetaText("Nothing to cut."); clean != "Nothing to cut." || cut != nil {
