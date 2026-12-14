@@ -90,13 +90,26 @@ func (s *Service) SignInForDevelopment(ctx context.Context, req *api.DevSignIn) 
 	if !s.cfg.DevAuth || s.cfg.Env == config.EnvProduction {
 		return nil, apperr.New(apperr.NotFound, "not found", nil)
 	}
-	return s.signIn(ctx, signInRequest{
+	r := signInRequest{
 		identity:   auth.Identity{Provider: "dev", Subject: req.Name, Name: req.Name},
 		locale:     clientLocale(req.Locale),
-		role:       string(req.Role.Or(api.RoleUser)),
 		transport:  req.Transport,
 		clientKind: req.ClientKind.Or(defaultClientKind(req.Transport)),
-	})
+	}
+	tctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	defer cancel()
+	user, err := s.findOrCreateUser(tctx, r)
+	if err != nil {
+		return nil, err
+	}
+	// Роль подмены — только здесь, между аккаунтом и сессией: боевой вход о ролях ничего не знает.
+	if role := string(req.Role.Or(api.RoleUser)); role != user.Role {
+		if err := s.q.SetUserRole(tctx, db.SetUserRoleParams{ID: user.ID, Role: role}); err != nil {
+			return nil, fmt.Errorf("set dev role: %w", err)
+		}
+		user.Role = role
+	}
+	return s.openSession(tctx, user, r)
 }
 
 func defaultClientKind(t api.SessionTransport) api.ClientKind {
@@ -120,7 +133,6 @@ func oidcError(err error) error {
 type signInRequest struct {
 	identity   auth.Identity
 	locale     api.Locale
-	role       string // только для входа подменой; пусто — не трогать
 	transport  api.SessionTransport
 	clientKind api.ClientKind
 	// oneTimeIDToken — id_token, предъявленный устройством: принимается один раз (useIDToken в транзакции сессии).
@@ -138,18 +150,24 @@ func (s *Service) signIn(ctx context.Context, r signInRequest) (*api.SessionHead
 	if err != nil {
 		return nil, err
 	}
+	return s.openSession(tctx, user, r)
+}
+
+// openSession — новая сессия аккаунта: срок по виду клиента, токен — кукой сайта или в теле. ctx — с общим сроком
+// входа (dbTimeout).
+func (s *Service) openSession(ctx context.Context, user db.User, r signInRequest) (*api.SessionHeaders, error) {
 	now := s.now()
 	token, hash := auth.NewSessionToken()
 	idle := now.Add(s.sessionIdle(string(r.clientKind)))
 	absolute := now.Add(s.cfg.SessionAbsolute)
-	err = pgx.BeginFunc(tctx, s.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		if r.oneTimeIDToken {
-			if err := useIDToken(tctx, q, r.identity); err != nil {
+			if err := useIDToken(ctx, q, r.identity); err != nil {
 				return err
 			}
 		}
-		if err := q.CreateSession(tctx, db.CreateSessionParams{
+		if err := q.CreateSession(ctx, db.CreateSessionParams{
 			TokenHash:         hash,
 			UserID:            user.ID,
 			ClientKind:        string(r.clientKind),
@@ -166,7 +184,7 @@ func (s *Service) signIn(ctx context.Context, r signInRequest) (*api.SessionHead
 	}
 	httpx.FromContext(ctx).SetUser(user.ID.String())
 
-	apiUser, err := s.apiUser(tctx, user)
+	apiUser, err := s.apiUser(ctx, user)
 	if err != nil {
 		return nil, err
 	}
@@ -185,12 +203,6 @@ func (s *Service) findOrCreateUser(ctx context.Context, r signInRequest) (db.Use
 	for range 2 {
 		user, err := s.q.GetUserByIdentity(ctx, db.GetUserByIdentityParams{Provider: r.identity.Provider, Subject: r.identity.Subject})
 		if err == nil {
-			if r.role != "" && r.role != user.Role {
-				if err := s.q.SetUserRole(ctx, db.SetUserRoleParams{ID: user.ID, Role: r.role}); err != nil {
-					return db.User{}, fmt.Errorf("set dev role: %w", err)
-				}
-				user.Role = r.role
-			}
 			return user, nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -213,12 +225,8 @@ func (s *Service) createUser(ctx context.Context, r signInRequest) (db.User, err
 		if name == "" {
 			name = providerTitle(r.identity.Provider)
 		}
-		role := r.role
-		if role == "" {
-			role = string(api.RoleUser)
-		}
 		var err error
-		user, err = q.CreateUser(ctx, db.CreateUserParams{Name: name, Role: role, Locale: string(r.locale)})
+		user, err = q.CreateUser(ctx, db.CreateUserParams{Name: name, Role: string(api.RoleUser), Locale: string(r.locale)})
 		if err != nil {
 			return fmt.Errorf("create user: %w", err)
 		}
