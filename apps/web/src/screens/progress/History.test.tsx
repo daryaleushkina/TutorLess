@@ -253,6 +253,26 @@ describe('G7 «Вся история»', () => {
     await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
   });
 
+  // #110, внешнее ревью: повтор раздела после отказа — не строки прежнего фильтра (keepPreviousData), а отказ до ответа.
+  test('повтор раздела после отказа — отказ до ответа, а не строки прежнего фильтра', async () => {
+    let section: Handler = () => apiError(500, 'internal');
+    let release = (_response: Response) => {};
+    fakeServer(handlers({ 'GET /api/history': (req) => params(req).get('section') ? section(req) : pages(req) }));
+    await claimTrainingStorage();
+    const { screen, router, queryClient } = await renderApp({ path: '/progress/history' });
+    await expect.element(screen.getByRole('list', { name: 'Сегодня' })).toBeVisible();
+    await router.navigate({ to: '/progress/history', search: { section: 'quant' } });
+    await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить историю' })).toBeVisible();
+    await expect.poll(() => queryClient.isFetching()).toBe(0);
+    section = () => new Promise<Response>((resolve) => { release = resolve; });
+    (screen.getByRole('button', { name: 'Попробовать снова', exact: true }).element() as HTMLButtonElement).click();
+    await expect.element(screen.getByRole('button', { name: 'Загружаем…', exact: true })).toBeVisible();
+    expect(screen.getByRole('list', { name: 'Сегодня' }).elements()).toHaveLength(0);
+    release(json({ next: null, items: [PAGE_1.items[2]!] }));
+    await expect.element(screen.getByRole('list', { name: 'Вчера' })).toBeVisible();
+    expect(screen.getByRole('list', { name: 'Сегодня' }).elements()).toHaveLength(0);
+  });
+
   test('нет сети до первой загрузки — своё состояние; с сетью история загружается сама', async () => {
     fakeServer(handlers());
     const { screen, router } = await renderApp({ path: '/settings' });

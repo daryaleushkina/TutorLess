@@ -1,5 +1,5 @@
 import { ApiError } from '@greprep/api-client';
-import { onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { afterEach, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
@@ -8,8 +8,10 @@ import { isOffline } from './offline';
 
 // #110: отказ без данных — до ответа перезапроса. Экраны поверх этого проверяют свои тесты (история, главная); здесь —
 // правила самого хука на настоящем QueryClient.
-function Probe({ id, fn }: { id: string; fn: () => Promise<string> }) {
-  const query = useHeldError(useQuery({ queryKey: ['probe', id], queryFn: fn, retry: false }));
+function Probe({ id, fn, retry = false }: { id: string; fn: () => Promise<string>; retry?: boolean }) {
+  // Как у истории и слов: смена ключа показывает прежние данные, пока не пришли свои (keepPreviousData).
+  const query = useHeldError(useQuery({ queryKey: ['probe', id], queryFn: fn, placeholderData: keepPreviousData,
+    retry: retry ? 1 : false, retryDelay: 60_000 }));
   const error = query.error instanceof Error ? query.error.message : '-';
   return <p>{`${query.status} ${error} ${isRetrying(query) ? 'retrying' : 'idle'} ${isOffline(true, query) ? 'offline' : 'online'} ${query.fetchStatus}`}</p>;
 }
@@ -21,9 +23,9 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-async function mount(fn: () => Promise<string>, id = 'a') {
+async function mount(fn: () => Promise<string>, id = 'a', retry = false) {
   const client = new QueryClient();
-  const app = await render(<QueryClientProvider client={client}><Probe id={id} fn={fn} /></QueryClientProvider>);
+  const app = await render(<QueryClientProvider client={client}><Probe id={id} fn={fn} retry={retry} /></QueryClientProvider>);
   return { client, rerender: (next: string, nextFn: () => Promise<string>) =>
     app.rerender(<QueryClientProvider client={client}><Probe id={next} fn={nextFn} /></QueryClientProvider>) };
 }
@@ -74,4 +76,24 @@ test('другой ключ чужой отказ не наследует: ег�
   await expect.element(page.getByText('error boom idle online idle')).toBeVisible();
   await rerender('b', () => deferred().promise);
   await expect.element(page.getByText('pending - idle online fetching')).toBeVisible();
+});
+
+test('повтор после отказа нового ключа — отказ, а не данные прежнего ключа (placeholderData)', async () => {
+  const { client, rerender } = await mount(() => Promise.resolve('first'));
+  await expect.element(page.getByText('success - idle online idle')).toBeVisible();
+  await rerender('b', () => Promise.reject(new Error('boom')));
+  await expect.element(page.getByText('error boom idle online idle')).toBeVisible();
+  const next = deferred();
+  await rerender('b', () => next.promise);
+  void client.refetchQueries({ queryKey: ['probe', 'b'] });
+  await expect.element(page.getByText('error boom retrying online fetching')).toBeVisible();
+  next.resolve('second');
+  await expect.element(page.getByText('success - idle online idle')).toBeVisible();
+});
+
+test('автоматический повтор после сетевого сбоя — уже «идёт снова», хотя отказа ещё нет', async () => {
+  const { client } = await mount(() => Promise.reject(new ApiError('network', { message: 'GET /probe: network error' })), 'a', true);
+  // Первая попытка не дошла, вторая ждёт своей задержки: «Нет сети» уже видно, а запрос ещё в работе.
+  await expect.element(page.getByText('pending - retrying offline fetching')).toBeVisible();
+  client.clear();
 });

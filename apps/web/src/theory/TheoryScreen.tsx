@@ -26,7 +26,7 @@ import type { TheoryOrigin } from './TheoryLink';
 import styles from './Theory.module.css';
 import training from '../training/Training.module.css';
 import { isOffline } from '../offline';
-import { isRetrying, useHeldError } from '../heldError';
+import { useHeldError } from '../heldError';
 
 type TheorySearch = Partial<TheoryOrigin> & { language?: Locale };
 
@@ -80,7 +80,9 @@ export function TheoryScreen() {
   useEffect(() => { if (!article) setViewer(undefined); }, [article]);
   const language = search.language ?? locale;
   const setLanguage = (next: Locale) => void navigate({ to: '/theory/$topicId', params: { topicId }, search: { ...search, language: next }, replace: true });
-  const retry = { retrying: isRetrying(query), onRetry: () => void query.refetch() };
+  // Отказ статьи — и ошибка запроса, и 403, который лежит в кэше как ответ ({ gone: 'forbidden' }): на любом экране отказа
+  // идущий запрос — это повтор, и «Загружаем…» держит кнопку, пока он не ответит (внешнее ревью, #110).
+  const retry = { retrying: query.fetchStatus === 'fetching', onRetry: () => void query.refetch() };
   return <FocusLayout training session footer={article && <SessionFooter><TrainingActions primary={{ text: t.theory.practice, disabled: false,
     onClick: () => void navigate({ to: '/training/new', search: { section: article.section, topic: article.topicId } }) }} /></SessionFooter>}>
     <div className={styles.screen} data-shell={shell} data-section={article?.section}>

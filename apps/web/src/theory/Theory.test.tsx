@@ -266,6 +266,26 @@ test('«..» вместо темы схлопнулся бы в соседний
   expect(server.requests.some((r) => new URL(r.url).pathname.startsWith('/api/theory'))).toBe(false);
 });
 
+// #110: 403 лежит в кэше ответом ({ gone: 'forbidden' }), а не ошибкой — повтор с него всё равно «Загружаем…» до ответа,
+// и второе нажатие не шлёт ещё один запрос (внешнее ревью 14.12.2026).
+test('403 — повтор: «Загружаем…» до ответа, второе нажатие запрос не повторяет', async () => {
+  let reply: Handler = () => apiError(403, 'forbidden');
+  let release = (_response: Response) => {};
+  const { screen, server, queryClient } = await open('/theory/geometry', (req) => reply(req));
+  await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить теорию' })).toBeVisible();
+  await expect.poll(() => queryClient.isFetching()).toBe(0);
+  const reads = () => server.requests.filter((r) => new URL(r.url).pathname === '/api/theory/geometry').length;
+  reply = () => new Promise<Response>((resolve) => { release = resolve; });
+  const button = screen.getByRole('button', { name: 'Попробовать снова', exact: true }).element() as HTMLButtonElement;
+  button.click();
+  await expect.element(screen.getByRole('button', { name: 'Загружаем…', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  const sent = reads();
+  button.click();
+  expect(reads()).toBe(sent);
+  release(json(article()));
+  await expect.element(screen.getByRole('heading', { level: 1, name: 'Геометрия' })).toBeVisible();
+});
+
 test('сбой сервера — «Не получилось» и повтор', async () => {
   let fail = true;
   const { screen, queryClient } = await open('/theory/geometry', () => fail ? apiError(500, 'internal') : json(article()));

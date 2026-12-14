@@ -53,12 +53,26 @@ export async function dictionaryFlow(page: Page) {
 }
 
 export async function wordsRecovery(page: Page) {
-  let fail = true;
-  await page.route('**/api/words?**', (route) => fail ? route.fulfill({ status: 503, json: { code: 'internal', message: 'fixture', requestId: 'fixture' } }) : route.continue());
+  let mode: 'fail' | 'hold' | 'pass' = 'fail';
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/words?**', async (route) => {
+    if (mode === 'fail') return route.fulfill({ status: 503, json: { code: 'internal', message: 'fixture', requestId: 'fixture' } });
+    if (mode === 'hold') await held;
+    return route.continue();
+  });
   await navLink(page, 'Слова').click();
   await expect(page.getByRole('heading', { name: 'Не получилось загрузить слова' })).toBeVisible();
-  fail = false;
-  await page.getByRole('button', { name: 'Попробовать снова' }).click();
+  // #110: пока повтор идёт, отказ на месте, а та же кнопка — «Загружаем…»: фокус с клавиатуры остаётся на ней.
+  mode = 'hold';
+  await page.getByRole('button', { name: 'Попробовать снова', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  const loading = page.getByRole('button', { name: 'Загружаем…', exact: true });
+  await expect(loading).toHaveAttribute('aria-disabled', 'true');
+  await expect(loading).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Не получилось загрузить слова' })).toBeVisible();
+  mode = 'pass';
+  release();
   await expect(page.getByRole('link', { name: /^zorble\b/ })).toBeVisible();
   await page.context().setOffline(true);
   await page.getByRole('searchbox').fill('zor');
