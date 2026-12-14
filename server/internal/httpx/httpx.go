@@ -207,13 +207,14 @@ type Limiter struct {
 
 const maxLimiterClients = 10_000
 
-// NewLimiter — perMinute запросов в минуту с запасом burst.
-func NewLimiter(perMinute float64, burst int) *Limiter {
-	return &Limiter{rate: rate.Limit(perMinute / 60), burst: burst, clients: map[string]*rate.Limiter{}}
+// NewLimiter — один запрос раз в every на ключ, подряд — до burst. Интервалом, а не «в минуту»: «10 в час» пишется
+// time.Hour/10, а не 10.0/60, как у rate.Every (ревью s1 качество п. 13).
+func NewLimiter(every time.Duration, burst int) *Limiter {
+	return &Limiter{rate: rate.Every(every), burst: burst, clients: map[string]*rate.Limiter{}}
 }
 
-// allow — есть ли у ключа запрос в квоте; нет — через сколько появится (для Retry-After).
-func (l *Limiter) allow(key string) (bool, time.Duration) {
+// Allow — есть ли у ключа (человек, адрес) запрос в квоте; нет — через сколько появится (для Retry-After).
+func (l *Limiter) Allow(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	lim, ok := l.clients[key]
@@ -249,9 +250,6 @@ func (l *Limiter) evict() {
 	}
 }
 
-// Allow — квота ключа (человек, адрес) для ограничений внутри обработчиков; нет квоты — через сколько повторить.
-func (l *Limiter) Allow(key string) (bool, time.Duration) { return l.allow(key) }
-
 // RetryAfter — заголовок Retry-After в целых секундах, не меньше одной (RFC 9110 §10.2.3).
 func RetryAfter(w http.ResponseWriter, wait time.Duration) {
 	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(wait.Seconds())))))
@@ -261,7 +259,7 @@ func RetryAfter(w http.ResponseWriter, wait time.Duration) {
 func (l *Limiter) Limit(applies func(*http.Request) bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if applies(r) {
-			if ok, wait := l.allow(limitKey(ClientIP(r))); !ok {
+			if ok, wait := l.Allow(limitKey(ClientIP(r))); !ok {
 				RetryAfter(w, wait)
 				WriteError(w, r, apperr.TooManyRequests, "rate limit")
 				return

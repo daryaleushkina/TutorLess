@@ -26,10 +26,10 @@ const (
 	anonymousClientErrorsBurst   = 30
 	maxStoredStack               = 4000
 	// Человек — 60 в час (вебу хватает: он шлёт не больше 20 со страницы), адрес без входа — 10 в час.
-	userClientErrorsPerMinute    = 1
-	userClientErrorsBurst        = 20
-	addressClientErrorsPerMinute = 10.0 / 60
-	addressClientErrorsBurst     = 5
+	userClientErrorsEvery    = time.Minute
+	userClientErrorsBurst    = 20
+	addressClientErrorsEvery = time.Hour / 10
+	addressClientErrorsBurst = 5
 )
 
 // clientErrorGate — политика записи отчётов об ошибках клиентов (выше): общий потолок, меньшая доля анонимных и доли
@@ -46,8 +46,8 @@ func newClientErrorGate() *clientErrorGate {
 	return &clientErrorGate{
 		all:       rate.NewLimiter(rate.Every(time.Hour/clientErrorsPerHour), clientErrorsBurst),
 		anonymous: rate.NewLimiter(rate.Every(time.Hour/anonymousClientErrorsPerHour), anonymousClientErrorsBurst),
-		user:      httpx.NewLimiter(userClientErrorsPerMinute, userClientErrorsBurst),
-		address:   httpx.NewLimiter(addressClientErrorsPerMinute, addressClientErrorsBurst),
+		user:      httpx.NewLimiter(userClientErrorsEvery, userClientErrorsBurst),
+		address:   httpx.NewLimiter(addressClientErrorsEvery, addressClientErrorsBurst),
 		dropped:   rate.Sometimes{Interval: time.Minute},
 	}
 }

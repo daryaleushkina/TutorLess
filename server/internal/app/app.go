@@ -68,8 +68,8 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 	// Вход и ошибки клиентов открыты без входа — их ограничиваем по частоте с одного адреса. Квоты раздельные:
 	// падающий экран, который шлёт отчёты, не запирает вход себе и соседям по адресу (NAT оператора, Wi-Fi вуза).
 	// Выход (signOut, signOutOtherSessions) — уже с сессией, под квотой аккаунта, квоту входа он не тратит.
-	signIn := httpx.NewLimiter(30, 10)
-	reports := httpx.NewLimiter(20, 20)
+	signIn := httpx.NewLimiter(signInEvery, signInBurst)
+	reports := httpx.NewLimiter(clientErrorsEvery, clientErrorsBurst)
 	var h http.Handler = srv
 	h = httpx.CrossOrigin(h)
 	h = signIn.Limit(operations(srv, signInOperations), h)
@@ -109,6 +109,14 @@ func NewHTTPServer(addr string, h http.Handler) *http.Server {
 // отправку. Он дольше общего срока записи сервера (WriteTimeout), иначе соединение закрылось бы
 // посреди оценки; выводится из бюджета сервиса, а не задаётся отдельно (ревью s2b п. 1).
 var EssayWriteTimeout = service.EssayRequestBudget() + 5*time.Second
+
+// Квоты открытых путей с одного адреса: вход — 30 в минуту, подряд 10; отчёты об ошибках — 20 в минуту, подряд 20.
+const (
+	signInEvery       = time.Minute / 30
+	signInBurst       = 10
+	clientErrorsEvery = time.Minute / 20
+	clientErrorsBurst = 20
+)
 
 // Наборы операций для обёрток — по имени операции договора, а не по строке пути: переименованный путь или новый вход
 // обёртку не потеряет, а опечатку в имени поймает компилятор.

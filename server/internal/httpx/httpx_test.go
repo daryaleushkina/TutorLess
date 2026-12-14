@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/time/rate"
 )
@@ -126,17 +127,17 @@ func TestClientIP(t *testing.T) {
 
 func TestLimiterIsBounded(t *testing.T) {
 	t.Parallel()
-	l := NewLimiter(60, 1)
+	l := NewLimiter(time.Second, 1)
 	for i := range maxLimiterClients + 5 {
-		l.allow(string(rune(i)))
+		l.Allow(string(rune(i)))
 	}
 	if n := len(l.clients); n > maxLimiterClients {
 		t.Fatalf("limiter grew to %d entries", n)
 	}
-	if ok, _ := l.allow("fresh"); !ok {
+	if ok, _ := l.Allow("fresh"); !ok {
 		t.Fatal("fresh client denied")
 	}
-	if ok, wait := l.allow("fresh"); ok || wait <= 0 {
+	if ok, wait := l.Allow("fresh"); ok || wait <= 0 {
 		t.Fatal("burst 1: first request allowed, second limited")
 	}
 }
@@ -168,14 +169,14 @@ func TestLimitKey(t *testing.T) {
 // Переполнение таблицы не снимает ограничение с тех, кто его исчерпал: вытесняются клиенты с полной квотой.
 func TestLimiterOverflowKeepsSpentQuota(t *testing.T) {
 	t.Parallel()
-	l := NewLimiter(1, 2)
-	l.allow("spender")
-	l.allow("spender")
+	l := NewLimiter(time.Minute, 2)
+	l.Allow("spender")
+	l.Allow("spender")
 	for i := range maxLimiterClients {
 		l.clients[fmt.Sprint("idle-", i)] = rate.NewLimiter(l.rate, l.burst)
 	}
-	l.allow("newcomer")
-	if ok, _ := l.allow("spender"); ok {
+	l.Allow("newcomer")
+	if ok, _ := l.Allow("spender"); ok {
 		t.Fatal("overflow reset the quota of a client that had spent it")
 	}
 	if len(l.clients) > maxLimiterClients {
@@ -187,7 +188,7 @@ func TestLimiterOverflowKeepsSpentQuota(t *testing.T) {
 // обходили бы. Другая /64 — своя квота; IPv4 — по адресу.
 func TestLimitSharesQuotaWithinIPv6Prefix(t *testing.T) {
 	t.Parallel()
-	l := NewLimiter(1, 2)
+	l := NewLimiter(time.Minute, 2)
 	h := l.Limit(func(*http.Request) bool { return true }, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	from := func(addr string) int {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/auth/dev", nil)

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"time"
+
 	"github.com/ogen-go/ogen/middleware"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
@@ -16,8 +18,9 @@ import (
 // (tutorless@prod), перезапуск обнуляет квоты, и это безопасно — они защищают от потока, а не считают деньги
 // (деньги — суточный предел оценок эссе, он в базе).
 type rateGroup struct {
-	name       string
-	perMinute  float64
+	name string
+	// every — один запрос раз в every, подряд — до burst.
+	every      time.Duration
 	burst      int
 	operations []string
 }
@@ -25,11 +28,11 @@ type rateGroup struct {
 // rateGroups — группы операций со своей квотой. Операция без группы ограничена только общим потолком «any».
 var rateGroups = []rateGroup{
 	// Создание: новая тренировка, занятие, попытка, эссе — строки в базе и подбор заданий.
-	{"start", 30, 15, []string{
+	{"start", time.Minute / 30, 15, []string{
 		"startTraining", "startWordSession", "startMockAttempt", "startMockPart", "startEssay", "learnWord",
 	}},
 	// Запись ответов и черновиков.
-	{"write", 240, 120, []string{
+	{"write", time.Minute / 240, 120, []string{
 		"submitTrainingAnswers", "finishTraining", "submitWordAnswers", "finishWordSession", "submitMockAnswers",
 		"saveMockEssay", "finishMockPart", "abandonMockAttempt", "saveEssay", "setLocale", "setActiveExam",
 		"signOutOtherSessions",
@@ -38,16 +41,16 @@ var rateGroups = []rateGroup{
 		"evaluateEssay", "rewriteEssayParagraph", "evaluateMockEssay",
 	}},
 	// Жалобы на задания: 30 в час, подряд — 20 (очередь без сети повторяет жалобу с тем же reportId разом).
-	{"report", 30.0 / 60, 20, []string{"reportQuestion"}},
+	{"report", time.Hour / 30, 20, []string{"reportQuestion"}},
 	// Чтения с подсчётами по всей истории человека.
-	{"heavy", 120, 60, []string{
+	{"heavy", time.Minute / 120, 60, []string{
 		"getHome", "getProgress", "getProgressCalendar", "getTrainingHistory", "getTrainingOptions",
 		"getWordsToday", "listEssays", "getMockResult",
 	}},
 }
 
 // anyGroup — общий потолок на все операции вошедшего человека.
-var anyGroup = rateGroup{name: "any", perMinute: 600, burst: 300}
+var anyGroup = rateGroup{name: "any", every: time.Minute / 600, burst: 300}
 
 // userLimits — квоты групп по id человека.
 type userLimits struct {
@@ -59,12 +62,12 @@ type userLimits struct {
 
 func newUserLimits() *userLimits {
 	l := &userLimits{
-		all:     httpx.NewLimiter(anyGroup.perMinute, anyGroup.burst),
+		all:     httpx.NewLimiter(anyGroup.every, anyGroup.burst),
 		byGroup: make(map[string]*httpx.Limiter, len(rateGroups)),
 		groupOf: map[string]string{},
 	}
 	for _, g := range rateGroups {
-		l.byGroup[g.name] = httpx.NewLimiter(g.perMinute, g.burst)
+		l.byGroup[g.name] = httpx.NewLimiter(g.every, g.burst)
 		for _, op := range g.operations {
 			l.groupOf[op] = g.name
 		}
