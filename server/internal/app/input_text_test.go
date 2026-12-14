@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 // NUL в тексте (JSON «\u0000») Postgres не хранит: раньше это был 500 с записью Error, теперь — 400 bad_request для
@@ -29,6 +30,21 @@ func TestUnstorableTextIsBadRequest(t *testing.T) {
 		wantError(t, e.do(t, call{method: "POST", path: "/api/trainings", bearer: token, body: request}), http.StatusBadRequest, "bad_request")
 	}
 	wantError(t, e.do(t, call{method: "GET", path: "/api/theory/Geometry", bearer: token}), http.StatusBadRequest, "bad_request")
+}
+
+// NUL в тексте эссе — тренировки и пробника — 400, а не 500 (ревью s2b, «NUL в эссе пробника»): текст пишет база, и
+// её отказ — неверный ввод.
+func TestEssayTextWithNULIsBadRequest(t *testing.T) {
+	t.Parallel()
+	e, clock := newEssayEnv(t, fakeScorer)
+	token, _ := e.devSignIn(t, "nul-essay", "")
+	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": false})["id"].(string)
+	wantError(t, e.essayCall(t, token, "PUT", "/api/essays/"+id+"/body", map[string]any{"body": "text\x00more", "savedAt": clock.Now().Format(time.RFC3339Nano)}),
+		http.StatusBadRequest, "bad_request")
+	attempt := e.startMock(t, token, "essay")["id"].(string)
+	e.mockPart(t, token, attempt, "essay", "start", nil)
+	wantError(t, e.mockCall(t, token, "PUT", "/api/mocks/attempts/"+attempt+"/essay", map[string]any{"body": "text\x00more", "savedAt": clock.Now().Format(time.RFC3339Nano)}),
+		http.StatusBadRequest, "bad_request")
 }
 
 // Отчёт о сбое клиента с NUL не теряется: символ заменяется знаком замены.
