@@ -46,14 +46,14 @@ func newEnv(t *testing.T, mutate func(*config.Config)) *env {
 func newEnvWithClock(t *testing.T, mutate func(*config.Config), now func() time.Time, opts ...service.Option) *env {
 	t.Helper()
 	pool := testdb.New(t)
-	cfg := config.Config{
-		Env:             config.EnvTest,
-		Version:         "test-sha",
-		BotToken:        botToken,
-		InitDataMaxAge:  time.Hour,
-		DevAuth:         true,
-		SessionIdle:     30 * 24 * time.Hour,
-		SessionAbsolute: 180 * 24 * time.Hour,
+	// Умолчания и проверки — как у сервера (config.Parse); базу тест даёт пулом, адрес в настройках не читается.
+	vars := map[string]string{
+		"APP_ENV": string(config.EnvTest), "APP_VERSION": "test-sha", "BOT_TOKEN": botToken, "INIT_DATA_MAX_AGE": "1h",
+		"DEV_AUTH": "true", "DATABASE_URL": "postgres://unused-in-app-tests",
+	}
+	cfg, err := config.Parse(func(key string) string { return vars[key] })
+	if err != nil {
+		t.Fatal(err)
 	}
 	if mutate != nil {
 		mutate(&cfg)

@@ -301,7 +301,8 @@ func TestEssayRefusalsDoNotSpendTheLimit(t *testing.T) {
 
 func TestEssayScoringOff(t *testing.T) {
 	t.Parallel()
-	e, clock := newEssayEnv(t, nil)
+	// Оценка выключена явно: тестам по умолчанию (APP_ENV=test) config.Parse даёт подменную.
+	e, clock := newEssayEnv(t, func(c *config.Config) { c.Essay.Scorer = config.ScorerOff })
 	token, _ := e.devSignIn(t, "essay-off", "")
 	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
 	e.writeEssay(t, token, id, essayText(300), clock.Now())

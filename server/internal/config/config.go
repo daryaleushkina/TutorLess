@@ -120,12 +120,18 @@ const (
 	DefaultEssayMonthlyBudgetMicros int64 = 50_000_000
 )
 
+// DefaultEssayModel — модель оценки эссе по умолчанию: под неё подогнаны калибровка и цена (essay.Prices).
+const DefaultEssayModel = "claude-sonnet-5-5"
+
 // Load читает окружение. Ошибка — с перечнем всего неверного сразу, чтобы чинить за один заход.
 func Load() (Config, error) {
-	return parse(os.Getenv)
+	return Parse(os.Getenv)
 }
 
-func parse(get func(string) string) (Config, error) {
+// Parse — настройки из переменных, которые отдаёт get, с теми же умолчаниями и проверками, что у сервера в бою. Стенд
+// e2e задаёт ими свои переменные, а не собирает Config руками: новое умолчание или новая проверка доходит и до него
+// (ревью s1 качество п. 9).
+func Parse(get func(string) string) (Config, error) {
 	var errs []error
 	env := Env(strings.TrimSpace(get("APP_ENV")))
 	if env == "" {
@@ -224,7 +230,7 @@ func parse(get func(string) string) (Config, error) {
 			Scorer:  str("ESSAY_SCORER", ""),
 			APIKey:  str("ANTHROPIC_API_KEY", ""),
 			BaseURL: str("ANTHROPIC_BASE_URL", AnthropicURL),
-			Model:   str("ESSAY_MODEL", "claude-sonnet-5-5"),
+			Model:   str("ESSAY_MODEL", DefaultEssayModel),
 
 			DailyBudgetMicros:   dollars("ESSAY_BUDGET_DAILY_USD", DefaultEssayDailyBudgetMicros),
 			MonthlyBudgetMicros: dollars("ESSAY_BUDGET_MONTHLY_USD", DefaultEssayMonthlyBudgetMicros),

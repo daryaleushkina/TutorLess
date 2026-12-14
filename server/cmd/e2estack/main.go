@@ -31,6 +31,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -89,30 +90,9 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	provider := func(clientID string) config.Provider {
-		return config.Provider{
-			Issuer: issuer, Audiences: []string{clientID}, ClientID: clientID,
-			ClientSecret: fakeClientSecret, RedirectURIs: redirect,
-		}
-	}
-	cfg := config.Config{
-		Env:             config.EnvTest,
-		HTTPAddr:        apiAddr,
-		DatabaseURL:     dbURL,
-		Version:         "e2e",
-		BotToken:        botToken,
-		InitDataMaxAge:  time.Hour,
-		DevAuth:         true,
-		Telegram:        provider("e2e-telegram"),
-		Apple:           provider("e2e-apple"),
-		Google:          provider("e2e-google"),
-		SessionIdle:     30 * 24 * time.Hour,
-		SessionAbsolute: 180 * 24 * time.Hour,
-		// Оценка эссе — подменой по длине текста: снимки и сценарии не зависят от сети и не тратят деньги.
-		Essay: config.EssayScoring{
-			Scorer: config.ScorerFake, Model: "claude-sonnet-5-5",
-			DailyBudgetMicros: config.DefaultEssayDailyBudgetMicros, MonthlyBudgetMicros: config.DefaultEssayMonthlyBudgetMicros,
-		},
+	cfg, err := stackConfig(apiAddr, dbURL, botToken, issuer, redirect)
+	if err != nil {
+		return err
 	}
 
 	// Предел запроса и брошенной транзакции — как у боя. Размер пула — по умолчанию pgx (по числу ядер): стенд
@@ -217,4 +197,32 @@ func freshDatabase(ctx context.Context, admin, name string) (string, error) {
 		return "", fmt.Errorf("migrate %s: %w", name, err)
 	}
 	return u.String(), nil
+}
+
+// stackConfig — настройки стенда теми же переменными, что у сервера в бою (config.Parse): умолчания и проверки —
+// общие, здесь — только то, чем стенд отличается.
+func stackConfig(apiAddr, dbURL, botToken, issuer string, redirect []string) (config.Config, error) {
+	vars := map[string]string{
+		"APP_ENV": string(config.EnvTest), "HTTP_ADDR": apiAddr, "DATABASE_URL": dbURL, "APP_VERSION": "e2e",
+		"BOT_TOKEN": botToken, "INIT_DATA_MAX_AGE": "1h", "DEV_AUTH": "true",
+		// Оценка эссе — подменой по длине текста: снимки и сценарии не зависят от сети и не тратят деньги.
+		"ESSAY_SCORER": config.ScorerFake,
+	}
+	for prefix, clientID := range map[string]string{"TELEGRAM_OIDC": "e2e-telegram", "APPLE_OIDC": "e2e-apple", "GOOGLE_OIDC": "e2e-google"} {
+		vars[prefix+"_ISSUER"] = issuer
+		vars[prefix+"_AUDIENCES"] = clientID
+		vars[prefix+"_CLIENT_ID"] = clientID
+		vars[prefix+"_REDIRECT_URIS"] = strings.Join(redirect, ",")
+		// Секрет Apple в бою — JWT из ключа .p8 (APPLE_OIDC_*), его переменную Parse не принимает; подменный провайдер
+		// берёт общий секрет — его стенд ставит сам ниже.
+		if prefix != "APPLE_OIDC" {
+			vars[prefix+"_CLIENT_SECRET"] = fakeClientSecret
+		}
+	}
+	cfg, err := config.Parse(func(key string) string { return vars[key] })
+	if err != nil {
+		return config.Config{}, fmt.Errorf("e2e stack config: %w", err)
+	}
+	cfg.Apple.ClientSecret = fakeClientSecret
+	return cfg, nil
 }

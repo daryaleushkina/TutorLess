@@ -18,7 +18,7 @@ func env(m map[string]string) func(string) string {
 
 func TestDefaults(t *testing.T) {
 	t.Parallel()
-	c, err := parse(env(map[string]string{"DATABASE_URL": "postgres://x"}))
+	c, err := Parse(env(map[string]string{"DATABASE_URL": "postgres://x"}))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -35,7 +35,7 @@ func TestDefaults(t *testing.T) {
 
 func TestProviders(t *testing.T) {
 	t.Parallel()
-	c, err := parse(env(map[string]string{
+	c, err := Parse(env(map[string]string{
 		"DATABASE_URL":          "postgres://x",
 		"APPLE_OIDC_ISSUER":     "https://appleid.apple.com",
 		"APPLE_OIDC_AUDIENCES":  "app.bundle, web.services ,",
@@ -78,7 +78,7 @@ func TestParseRules(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := parse(env(c.vars))
+			got, err := Parse(env(c.vars))
 			if len(c.errs) == 0 {
 				if err != nil || !c.ok(got) {
 					t.Fatalf("%+v, %v", got, err)
@@ -118,7 +118,7 @@ func TestEssayScoring(t *testing.T) {
 		{base(map[string]string{"APP_ENV": "staging"}), ScorerOff},
 	}
 	for _, c := range ok {
-		got, err := parse(env(c.vars))
+		got, err := Parse(env(c.vars))
 		if err != nil || got.Essay.Scorer != c.scorer || got.Essay.Model != "claude-sonnet-5-5" {
 			t.Errorf("%v: %+v, %v; want scorer %s", c.vars, got.Essay, err, c.scorer)
 		}
@@ -138,7 +138,7 @@ func TestEssayScoring(t *testing.T) {
 		{base(map[string]string{"ANTHROPIC_API_KEY": "k", "ESSAY_MODEL": "claude-unknown-9"}), "ESSAY_MODEL: no price"},
 	}
 	for _, c := range bad {
-		if _, err := parse(env(c.vars)); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := Parse(env(c.vars)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: err %v, want %s", c.vars, err, c.want)
 		}
 	}
@@ -148,21 +148,21 @@ func TestEssayScoring(t *testing.T) {
 // миллионных долях доллара; не число, меньше нуля, больше миллиона и дневной больше месячного — сервер не стартует.
 func TestEssayBudget(t *testing.T) {
 	t.Parallel()
-	c, err := parse(env(map[string]string{"DATABASE_URL": "postgres://x"}))
+	c, err := Parse(env(map[string]string{"DATABASE_URL": "postgres://x"}))
 	if err != nil || c.Essay.DailyBudgetMicros != 5_000_000 || c.Essay.MonthlyBudgetMicros != 50_000_000 {
 		t.Fatalf("defaults: %+v, %v", c.Essay, err)
 	}
-	c, err = parse(env(map[string]string{"DATABASE_URL": "postgres://x", "ESSAY_BUDGET_DAILY_USD": " 12.50 ", "ESSAY_BUDGET_MONTHLY_USD": "1e2"}))
+	c, err = Parse(env(map[string]string{"DATABASE_URL": "postgres://x", "ESSAY_BUDGET_DAILY_USD": " 12.50 ", "ESSAY_BUDGET_MONTHLY_USD": "1e2"}))
 	if err != nil || c.Essay.DailyBudgetMicros != 12_500_000 || c.Essay.MonthlyBudgetMicros != 100_000_000 {
 		t.Fatalf("dollars: %+v, %v", c.Essay, err)
 	}
 	for _, v := range []string{"five", "-1", "NaN", "1000000.01", "Inf"} {
-		_, err := parse(env(map[string]string{"DATABASE_URL": "postgres://x", "ESSAY_BUDGET_MONTHLY_USD": v}))
+		_, err := Parse(env(map[string]string{"DATABASE_URL": "postgres://x", "ESSAY_BUDGET_MONTHLY_USD": v}))
 		if err == nil || !strings.Contains(err.Error(), "ESSAY_BUDGET_MONTHLY_USD: want dollars") {
 			t.Errorf("%q: err %v", v, err)
 		}
 	}
-	_, err = parse(env(map[string]string{"DATABASE_URL": "postgres://x", "ESSAY_BUDGET_DAILY_USD": "60"}))
+	_, err = Parse(env(map[string]string{"DATABASE_URL": "postgres://x", "ESSAY_BUDGET_DAILY_USD": "60"}))
 	if err == nil || !strings.Contains(err.Error(), "ESSAY_BUDGET_DAILY_USD: more than ESSAY_BUDGET_MONTHLY_USD") {
 		t.Fatalf("daily over monthly: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestAppleClientSecretKey(t *testing.T) {
 		maps.Copy(m, extra)
 		return m
 	}
-	c, err := parse(env(with(map[string]string{"APPLE_OIDC_TEAM_ID": "TEAM123456", "APPLE_OIDC_KEY_ID": "KEY1234567", "APPLE_OIDC_PRIVATE_KEY": appleKeyPEM(t)})))
+	c, err := Parse(env(with(map[string]string{"APPLE_OIDC_TEAM_ID": "TEAM123456", "APPLE_OIDC_KEY_ID": "KEY1234567", "APPLE_OIDC_PRIVATE_KEY": appleKeyPEM(t)})))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestAppleClientSecretKey(t *testing.T) {
 		"partial key":   {"APPLE_OIDC_TEAM_ID": "TEAM123456"},
 		"not a key":     {"APPLE_OIDC_TEAM_ID": "T", "APPLE_OIDC_KEY_ID": "K", "APPLE_OIDC_PRIVATE_KEY": "garbage"},
 	} {
-		if _, err := parse(env(with(extra))); err == nil {
+		if _, err := Parse(env(with(extra))); err == nil {
 			t.Errorf("%s: parse accepted it", name)
 		}
 	}
