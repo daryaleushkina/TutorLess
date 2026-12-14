@@ -8,18 +8,10 @@ import { draftStamp, type LeavingDraft } from './leavingDraftStore';
 import { SUPPORTED_TYPES, TRAINING_HEADERS } from './capabilities';
 import { startIntents, type StartIntents } from '../startIntents';
 import { NOTHING_UNSENT, type SignOutOptions, type Unsent } from '../unsent';
+import { LATER, QueueRetry, type Later, type Round } from './retry';
 
 export { SUPPORTED_TYPES } from './capabilities';
 const PERMANENT = new Set([400, 404, 409, 410, 422]);
-// Повтор очереди после сбоя сервера (5xx, ответ не по договору): 2 с, 4 с, 8 с… не реже раза в минуту, как у пробника.
-// Без сети таймера нет — круг запускают событие online и возврат на вкладку.
-const RETRY_FIRST_MS = 2_000;
-const RETRY_MAX_MS = 60_000;
-/** Запланировать run через ms; возвращает отмену. */
-export type TrainingLater = (run: () => void, ms: number) => () => void;
-const LATER: TrainingLater = (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); };
-/** Итог круга отправки: всё дошло; что-то отложено сбоем сервера; круг прерван (нет сети, 401, смена владельца). */
-type Round = 'done' | 'later' | 'stop';
 /** Замок «тренировка открыта на экране» — общий у вкладок, уборка его видит (hold, openIds). */
 const OPEN_LOCK_PREFIX = 'greprep-training-open:';
 export const SYNC_LOCK = 'greprep-training-sync';
@@ -123,8 +115,8 @@ export class TrainingRepository {
   private generation = 0;
   private running: Promise<void> | undefined;
   private again = false;
-  private retry: (() => void) | undefined;
-  private failures = 0;
+  /** Повтор очереди после отказа сервера (retry.ts, #67). */
+  private readonly retry: QueueRetry;
   private refreshing = false;
   private refreshAgain = false;
   /** Обработчик сессии: false — 401 оказался поздним ответом старого входа или повтором, паузы не нужно. */
@@ -134,7 +126,8 @@ export class TrainingRepository {
   // Позднее чтение часов сохраняет единое время репозитория и экрана при подмене часов в проверках.
   constructor(readonly store = new TrainingStore(), private api: TrainingApi = TRAINING_API, private report = reportError,
     private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks,
-    private intents: StartIntents = startIntents, private later: TrainingLater = LATER) {
+    private intents: StartIntents = startIntents, later: Later = LATER) {
+    this.retry = new QueueRetry(() => this.requestSync(), later);
     store.subscribe((change) => {
       if (change.kind === 'owner' || change.kind === 'training' && change.activeChanged) this.activeKnown = false;
       if (change.remote) this.refreshOwner();
@@ -265,7 +258,7 @@ export class TrainingRepository {
   }
 
   /** 401 оставляет владельца и его очередь на диске до следующего входа. */
-  pause(): void { this.generation++; this.authenticated = false; this.setStatus('loading'); this.planRetry('stop'); }
+  pause(): void { this.generation++; this.authenticated = false; this.setStatus('loading'); this.retry.stop(); }
 
   /** Выход стирает устройство; «Выйти и сохранить» оставляет неотправленное до следующего входа того же человека. */
   async signOut({ keepUnsent = false }: SignOutOptions = {}): Promise<void> {
@@ -590,21 +583,9 @@ export class TrainingRepository {
     await this.locks.request(SYNC_LOCK, async () => {
       do { this.again = false; round = await this.syncOnce(); } while (this.again);
     });
-    this.planRetry(round);
-  }
-
-  /**
-   * Сбой сервера откладывает очередь — следующий круг сам, с нарастающей задержкой: иначе ответы ждали бы события
-   * online или возврата на вкладку, а итог показывал бы «Отправляем…». Новый круг отменяет прежний повтор; всё
-   * дошло, нет сети, 401 или выход — повтора нет, а задержка снова с начала.
-   */
-  private planRetry(round: Round) {
-    this.retry?.();
-    this.retry = undefined;
-    if (round !== 'later') { this.failures = 0; return; }
-    const delay = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** this.failures);
-    this.failures++;
-    this.retry = this.later(() => { this.retry = undefined; this.requestSync(); }, delay);
+    // Отказ сервера отложил очередь — следующий круг сам (сбой — с нарастающей задержкой, 429 и 503 — по Retry-After,
+    // 403 — нет): иначе ответы ждали бы события online или возврата на вкладку, а итог показывал бы «Отправляем…».
+    this.retry.plan(round);
   }
 
   private async syncOnce(): Promise<Round> {
@@ -687,6 +668,7 @@ export class TrainingRepository {
         return 'done';
       }
     }
+    this.retry.defer(failure);
     return 'later';
   }
 

@@ -36,6 +36,8 @@ const seed = async (m: M, over: Partial<StoredWordSession> = {}, session: WordSe
   return { owner, stored };
 };
 const fail = (status: number, kind: 'server' | 'network' | 'contract' = 'server', code = 'fixture') => new ApiError(kind, { status, code, message: code });
+/** Отказ с Retry-After (429, 503). */
+const waitFor = (status: number, retryAfterMs: number) => new ApiError('server', { status, code: 'fixture', message: 'fixture', retryAfterMs });
 const entry = (position: number, attempt = 1) => ({ position, attempt });
 
 afterEach(async () => {
@@ -212,6 +214,21 @@ describe('начало и чтение', () => {
     const before = cancelled.length;
     await m.training.signOut();
     expect(cancelled).toHaveLength(before + 1);
+  });
+  test('403 (права кончились) — очередь слов без повтора по таймеру; 429 и 503 — через Retry-After, не дольше минуты (#67)', async () => {
+    const planned: number[] = [];
+    const m = make(undefined, undefined, (_run, ms) => { planned.push(ms); return () => {}; });
+    const { owner } = await seed(m, { finish: { finishedAt: '2026-12-07T09:04:00Z' } });
+    m.api.finish.mockRejectedValue(fail(403));
+    await m.repo.sync();
+    await m.repo.sync();
+    expect(planned).toEqual([]);
+    expect(await m.repo.store.get(owner, WORD_SESSION_ID)).toMatchObject({ finishSent: false });
+    m.api.finish.mockRejectedValueOnce(waitFor(429, 17_000));
+    await m.repo.sync();
+    m.api.finish.mockRejectedValueOnce(waitFor(503, 3_600_000));
+    await m.repo.sync();
+    expect(planned).toEqual([17_000, 60_000]);
   });
   test('несданный конец занятия другого экзамена старт не держит', async () => {
     const m = make();

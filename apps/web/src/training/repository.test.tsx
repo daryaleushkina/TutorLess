@@ -27,6 +27,8 @@ const seed = async (m: ReturnType<typeof make>, id = trainingSession().id, finis
   await m.store.put(owner, t); return { owner, t };
 };
 const fail = (status: number, kind: 'server' | 'network' | 'contract' = 'server') => new ApiError(kind, { status, code: 'fixture', message: 'fixture' });
+/** Отказ с Retry-After (429, 503). */
+const waitFor = (status: number, retryAfterMs: number) => new ApiError('server', { status, code: 'fixture', message: 'fixture', retryAfterMs });
 const deferred = () => { let resolve = () => {}; const promise = new Promise<void>((r) => { resolve = r; }); return { promise, resolve }; };
 
 const complaint = { kind: 'explanation', text: 'synthetic private complaint', trainingId: trainingSession().id } as const;
@@ -312,6 +314,21 @@ test('сбой сервера — повтор с нарастающей зад�
   const before = cancelled.length;
   await m.repo.signOut();
   expect(cancelled).toHaveLength(before + 1);
+});
+test('403 (права кончились) — повтора по таймеру нет, ответы ждут; 429 и 503 — через Retry-After, не дольше минуты (#67)', async () => {
+  const planned: number[] = [];
+  const m = make(undefined, undefined, (_run, ms) => { planned.push(ms); return () => {}; });
+  const { owner } = await seed(m);
+  m.api.answers.mockRejectedValue(fail(403));
+  await m.repo.sync();
+  await m.repo.sync();
+  expect(planned).toEqual([]);
+  expect((await m.store.get(owner, trainingSession().id))!.unsent).not.toEqual([]);
+  m.api.answers.mockRejectedValueOnce(waitFor(429, 17_000));
+  await m.repo.sync();
+  m.api.answers.mockRejectedValueOnce(waitFor(503, 3_600_000));
+  await m.repo.sync();
+  expect(planned).toEqual([17_000, 60_000]);
 });
 test('ответы отправляются перед концом, подтверждённое не повторяется', async () => {
   const m = make(); const { owner, t } = await seed(m, undefined, true);

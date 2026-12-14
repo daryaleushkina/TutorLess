@@ -1,6 +1,7 @@
 import { ApiError, finishWordSession, getWordAudio, getWordSession, startWordSession, submitWordAnswers, type Exam, type WordAnswer, type WordKnownMark, type WordSession, type WordSessionSummary } from '@greprep/api-client';
 import { reportError } from '../errors/report';
-import { trainingRepository, type TrainingLater, type TrainingRepository } from '../training/repository';
+import { trainingRepository, type TrainingRepository } from '../training/repository';
+import { LATER, QueueRetry, type Later, type Round } from '../training/retry';
 import type { TrainingOwner } from '../training/store';
 import { checkWordAnswer } from './answer';
 import { audioKeys, WordAudioStore } from './audio';
@@ -65,12 +66,6 @@ const WORD_API: WordApi = {
 };
 
 type Outcome = 'done' | 'later' | 'stop' | 'split' | 'gone';
-/** Итог круга отправки: всё дошло; что-то отложено сбоем сервера; круг прерван (нет сети, 401, смена владельца). */
-type Round = 'done' | 'later' | 'stop';
-// Повтор очереди после сбоя сервера — как у тренировок и пробника: 2 с, 4 с, 8 с… не реже раза в минуту.
-const RETRY_FIRST_MS = 2_000;
-const RETRY_MAX_MS = 60_000;
-const LATER: TrainingLater = (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); };
 
 /**
  * Занятия «Учить слова» на устройстве и их очередь — по образцу тренировок: занятие с ключами целиком в IndexedDB,
@@ -99,17 +94,18 @@ export class WordRepository {
     return data;
   }
   private again = false;
-  private retry: (() => void) | undefined;
-  private failures = 0;
+  /** Повтор очереди после отказа сервера — как у тренировок и пробника (training/retry.ts, #67). */
+  private readonly retry: QueueRetry;
 
   constructor(private training: TrainingRepository = trainingRepository, private api: WordApi = WORD_API, private report = reportError,
     private now: () => number = () => Date.now(), private locks: LockManager | null | undefined = globalThis.navigator?.locks,
-    private intents: StartIntents = startIntents, private later: TrainingLater = LATER) {
+    private intents: StartIntents = startIntents, later: Later = LATER) {
+    this.retry = new QueueRetry(() => this.requestSync(), later);
     this.store = new WordSessionStore(training.store, report);
     this.audioStore = new WordAudioStore(training.store);
     // Вход подтверждён (в том числе тем же человеком после 401) — очередь слов уходит, как очередь тренировок; выход и
     // 401 отменяют запланированный повтор.
-    training.subscribe(() => { if (training.storageStatus() === 'ready') this.requestSync(); else this.planRetry('stop'); });
+    training.subscribe(() => { if (training.storageStatus() === 'ready') this.requestSync(); else this.retry.stop(); });
   }
 
   storageStatus = () => this.training.storageStatus();
@@ -478,21 +474,9 @@ export class WordRepository {
     await this.locks.request(WORDS_SYNC_LOCK, async () => {
       do { this.again = false; round = await this.syncOnce(); } while (this.again);
     });
-    this.planRetry(round);
-  }
-
-  /**
-   * Сбой сервера откладывает очередь — следующий круг сам, с нарастающей задержкой: иначе попытки и конец занятия
-   * ждали бы события online или возврата на вкладку. Новый круг отменяет прежний повтор; всё дошло, нет сети, 401
-   * или выход — повтора нет, а задержка снова с начала.
-   */
-  private planRetry(round: Round) {
-    this.retry?.();
-    this.retry = undefined;
-    if (round !== 'later') { this.failures = 0; return; }
-    const delay = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** this.failures);
-    this.failures++;
-    this.retry = this.later(() => { this.retry = undefined; this.requestSync(); }, delay);
+    // Отказ сервера отложил очередь — следующий круг сам: иначе попытки и конец занятия ждали бы события online или
+    // возврата на вкладку (задержки — training/retry.ts).
+    this.retry.plan(round);
   }
 
   /** Под замком данные перечитываются из IndexedDB, поэтому вторая вкладка не повторяет то, что уже подтверждено. */
@@ -616,6 +600,7 @@ export class WordRepository {
         return 'done';
       }
     }
+    this.retry.defer(failure);
     return 'later';
   }
 }

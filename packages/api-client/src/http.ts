@@ -30,10 +30,15 @@ export class ApiError extends Error {
   readonly authTag: number | undefined;
   /** Только у essay_meta_text: найденная служебная пометка, как её написал человек (Error.fragment). */
   readonly fragment: string | undefined;
+  /**
+   * Через сколько повторить, по заголовку Retry-After (у 429 и 503 по договору): очередь ответов ждёт столько, а не свою
+   * задержку (#67). Нет заголовка или его не разобрать — undefined.
+   */
+  readonly retryAfterMs: number | undefined;
 
   constructor(
     kind: ApiErrorKind,
-    opts: { status?: number; code?: string; requestId?: string; message: string; cause?: unknown; authTag?: number; fragment?: string },
+    opts: { status?: number; code?: string; requestId?: string; message: string; cause?: unknown; authTag?: number; fragment?: string; retryAfterMs?: number },
   ) {
     super(opts.message, { cause: opts.cause });
     this.name = 'ApiError';
@@ -43,7 +48,22 @@ export class ApiError extends Error {
     this.requestId = opts.requestId;
     this.authTag = opts.authTag;
     this.fragment = opts.fragment;
+    this.retryAfterMs = opts.retryAfterMs;
   }
+}
+
+/**
+ * Retry-After по RFC 9110 §10.2.3: целые секунды или дата HTTP. Дата в прошлом — 0 (повторить сразу); иное — undefined.
+ * Сервер шлёт секунды; дата — от прокси.
+ */
+function retryAfterMs(header: string | null, nowMillis = Date.now()): number | undefined {
+  if (header === null) return undefined;
+  const value = header.trim();
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  // Дата HTTP начинается с дня недели (IMF-fixdate и устаревшие формы): «-5», «1.5» и пустое — не даты.
+  if (!/^[A-Za-z]/.test(value)) return undefined;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - nowMillis);
 }
 
 export function isApiError(e: unknown): e is ApiError {
@@ -174,7 +194,7 @@ async function send<T>(url: string, init: RequestInit, opts: { schema: ResponseS
   }
 
   const text = await orNetwork(res.text(), `${url}: body interrupted`, res.status, requestId);
-  if (!res.ok) throw serverError(res.status, text, requestId, url, authTag);
+  if (!res.ok) throw serverError(res.status, text, requestId, url, authTag, retryAfterMs(res.headers.get('Retry-After')));
 
   // 204 — успех без тела (выход, отчёт об ошибке). Тело у ответа, который договор описал без тела, не читаем.
   if (res.status === 204 || !schema) return undefined as T;
@@ -194,7 +214,7 @@ async function send<T>(url: string, init: RequestInit, opts: { schema: ResponseS
   return parsed.data as T;
 }
 
-function serverError(status: number, text: string, requestId: string | undefined, url: string, authTag: number): ApiError {
+function serverError(status: number, text: string, requestId: string | undefined, url: string, authTag: number, retryAfter: number | undefined): ApiError {
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -210,6 +230,7 @@ function serverError(status: number, text: string, requestId: string | undefined
       code: status >= 500 ? 'internal' : 'bad_response',
       message: `${url}: ${status} without a contract error body`,
       authTag,
+      ...(retryAfter !== undefined && { retryAfterMs: retryAfter }),
     });
   }
   return new ApiError('server', {
@@ -219,6 +240,7 @@ function serverError(status: number, text: string, requestId: string | undefined
     message: `${url}: ${status} ${parsed.data.code}: ${parsed.data.message}`,
     authTag,
     ...(parsed.data.fragment !== undefined && { fragment: parsed.data.fragment }),
+    ...(retryAfter !== undefined && { retryAfterMs: retryAfter }),
   });
 }
 

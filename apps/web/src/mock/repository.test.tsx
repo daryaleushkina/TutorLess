@@ -10,6 +10,8 @@ import { MockStore } from './store';
 const opened: { name: string; store: MockStore }[] = [];
 afterEach(async () => { for (const { store } of opened) await store.close(); for (const name of new Set(opened.map((s) => s.name))) await deleteDB(name); opened.length = 0; });
 const fail = (status: number, kind: 'server' | 'network' | 'contract' = 'server', code = 'fixture') => new ApiError(kind, { status, code, message: 'fixture' });
+/** Отказ с Retry-After (429, 503). */
+const waitFor = (status: number, retryAfterMs: number) => new ApiError('server', { status, code: 'fixture', message: 'fixture', retryAfterMs });
 
 /** Таймер повтора очереди для тестов: что и с какой задержкой запланировано, что отменено. */
 type Later = (run: () => void, ms: number) => () => void;
@@ -402,6 +404,21 @@ describe('очередь', () => {
     // Выход отменяет запланированный повтор.
     await m.repo.signOut();
     expect(cancelled).toHaveLength(7);
+  });
+  test('403 (права кончились) — повтора по таймеру нет, ответы ждут; 429 и 503 — через Retry-After, не дольше минуты (#67)', async () => {
+    const planned: number[] = [];
+    const m = await seeded(undefined, (_run, ms) => { planned.push(ms); return () => {}; });
+    await m.repo.answer(ATTEMPT_ID, 'verbal1', answer(0));
+    m.api.answers.mockRejectedValue(fail(403));
+    await m.repo.sync();
+    await m.repo.sync();
+    expect(planned).toEqual([]);
+    expect((await m.repo.get(ATTEMPT_ID))!.unsent).not.toEqual([]);
+    m.api.answers.mockRejectedValueOnce(waitFor(429, 17_000));
+    await m.repo.sync();
+    m.api.answers.mockRejectedValueOnce(waitFor(503, 3_600_000));
+    await m.repo.sync();
+    expect(planned).toEqual([17_000, 60_000]);
   });
   test('без сети и при 401 круг прерывается; сбой сервера откладывает только эту попытку', async () => {
     const m = await seeded();

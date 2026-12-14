@@ -113,6 +113,26 @@ describe('http', () => {
     expect(await failure(http('/api/today', { schema: Thing }))).toMatchObject({ kind: 'contract', status: 404, code: 'bad_response' });
   });
 
+  it('Retry-After у отказа — retryAfterMs: секунды или дата HTTP; нет или не разобрать — undefined (очереди, #67)', async () => {
+    const body = '{"code":"too_many_requests","message":"slow down","requestId":"r1"}';
+    vi.stubGlobal('fetch', respond(429, body, { 'Retry-After': '17' }));
+    expect(await failure(http('/api/thing', { schema: Thing }))).toMatchObject({ status: 429, retryAfterMs: 17_000 });
+    vi.useFakeTimers({ now: Date.parse('2026-12-14T10:00:00Z'), toFake: ['Date'] });
+    try {
+      vi.stubGlobal('fetch', respond(503, '{"code":"unavailable","message":"down","requestId":"r2"}', { 'Retry-After': 'Mon, 14 Dec 2026 10:00:30 GMT' }));
+      expect(await failure(http('/api/thing', { schema: Thing }))).toMatchObject({ status: 503, retryAfterMs: 30_000 });
+      // Дата в прошлом — повторить сразу, а не «через минус минуту».
+      vi.stubGlobal('fetch', respond(503, '<html>down</html>', { 'Retry-After': 'Mon, 14 Dec 2026 09:59:00 GMT' }));
+      expect(await failure(http('/api/thing', { schema: Thing }))).toMatchObject({ status: 503, code: 'internal', retryAfterMs: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+    for (const header of [undefined, 'soon', '-5', '1.5', '']) {
+      vi.stubGlobal('fetch', respond(503, body, header === undefined ? {} : { 'Retry-After': header }));
+      expect((await failure(http('/api/thing', { schema: Thing }))).retryAfterMs).toBeUndefined();
+    }
+  });
+
   it('нет сети и оборванное тело — network', async () => {
     vi.stubGlobal(
       'fetch',
