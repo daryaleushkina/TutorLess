@@ -90,6 +90,10 @@ internal val CALCULATOR_KEYS =
 private val OPERATOR_KEYS = setOf("÷", "×", "−", "+", "√", "±", "(", ")")
 private const val COLUMNS = 5
 
+/** Клавиши без символа, которые сессия читает как сочетания (TrainingKeyboard): у открытого калькулятора они его. */
+private val SESSION_KEYS =
+    setOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.Enter, Key.NumPadEnter, Key.Spacebar)
+
 private enum class KeyKind { Digit, Operator, Function, Equals }
 
 private fun kind(key: String): KeyKind =
@@ -210,11 +214,11 @@ internal fun CalculatorPanel(
                     if (event.type == KeyEventType.KeyDown) onClose()
                     return@onKeyEvent true
                 }
-                // Tab водит фокус по клавишам; остальное — калькулятору, а не сессии (у веба — stopPropagation).
-                if (event.key == Key.Tab) return@onKeyEvent false
                 val key = calculatorKey(event)
                 if (key != null && event.type == KeyEventType.KeyDown) onKey(key)
-                true
+                // Буквы, стрелки и Enter не доходят до сочетаний сессии (у веба — stopPropagation); Tab водит фокус по
+                // клавишам, а «Назад» и прочие системные клавиши уходят системе — иначе «Назад» не закрыл бы калькулятор.
+                key != null || event.utf16CodePoint != 0 || event.key in SESSION_KEYS
             }.focusable()
             .then(if (window) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars))
             .padding(

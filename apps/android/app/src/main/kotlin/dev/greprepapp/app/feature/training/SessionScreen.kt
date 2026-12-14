@@ -78,11 +78,11 @@ import dev.greprepapp.app.feature.theory.TheoryLinks
 import dev.greprepapp.app.feature.theory.theoryReview
 import dev.greprepapp.app.feature.training.SessionViewModel.Screen
 import dev.greprepapp.app.feature.training.SessionViewModel.UiState
+import dev.greprepapp.app.feature.training.calculator.CalculatorFields
 import dev.greprepapp.app.feature.training.calculator.CalculatorPanel
 import dev.greprepapp.app.feature.training.calculator.CalculatorTransfer
 import dev.greprepapp.app.feature.training.calculator.CalculatorUi
 import dev.greprepapp.app.feature.training.calculator.CalculatorWindowHost
-import dev.greprepapp.app.feature.training.calculator.CalculatorFields
 import dev.greprepapp.app.feature.training.calculator.LocalCalculatorFields
 import dev.greprepapp.app.feature.training.calculator.LocalCalculatorFolded
 import dev.greprepapp.app.ui.EmptyState

@@ -493,7 +493,7 @@ class NewQuestionTypesFlowTest {
         start(Q.number, Q.fraction)
         click("session.calculator")
         "18×1.25=".forEach { click("calculator.key.$it") }
-        compose.onNodeWithTag("calculator.result").assertTextEquals("22,5")
+        compose.onNodeWithTag("calculator.result", useUnmergedTree = true).assertTextEquals("22,5")
         click("calculator.transfer")
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("calculator")).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("numeric.number").assertTextContains("22,5")
@@ -504,7 +504,7 @@ class NewQuestionTypesFlowTest {
         waitFor("numeric.numerator")
         click("session.calculator")
         // Память и число живут до итога: на следующем вопросе — то же число.
-        compose.onNodeWithTag("calculator.result").assertTextEquals("22,5")
+        compose.onNodeWithTag("calculator.result", useUnmergedTree = true).assertTextEquals("22,5")
         compose.onNodeWithTag("calculator.transfer").assertDoesNotExist()
         compose.onNodeWithTag("calculator").performKeyInput {
             pressKey(Key.C)
@@ -514,15 +514,23 @@ class NewQuestionTypesFlowTest {
             pressKey(Key.Two)
             pressKey(Key.Enter)
         }
-        compose.onNodeWithTag("calculator.result").assertTextEquals("3")
+        compose.onNodeWithTag("calculator.result", useUnmergedTree = true).assertTextEquals("3")
         compose.onNodeWithTag("calculator").performKeyInput { pressKey(Key.Escape) }
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("calculator")).fetchSemanticsNodes().isEmpty() }
         click("session.calculator")
+        waitFor("calculator")
         Espresso.pressBack()
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("calculator")).fetchSemanticsNodes().isEmpty() }
         waitFor("numeric.numerator")
         compose.waitUntil(10_000) { server.answers.flatMap { it.answers }.any { it.position == 0 } }
-        assertEquals("22.5", server.answers.flatMap { it.answers }.first { it.position == 0 }.numericAnswer?.number)
+        assertEquals(
+            "22.5",
+            server.answers
+                .flatMap { it.answers }
+                .first { it.position == 0 }
+                .numericAnswer
+                ?.number,
+        )
     }
 
     // Калькулятор — только в Quant (у веба — по разделу сессии).

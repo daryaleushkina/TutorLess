@@ -17,7 +17,13 @@ internal class CalculatorFields {
     }
 
     /** Общая рамка всех полей; полей нет — null. */
-    val union: Rect? get() = fields.values.reduceOrNull { a, b -> Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom)) }
+    val union: Rect? get() =
+        fields.values.reduceOrNull {
+            a,
+            b,
+            ->
+            Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+        }
 }
 
 internal val LocalCalculatorFields = staticCompositionLocalOf<CalculatorFields?> { null }
