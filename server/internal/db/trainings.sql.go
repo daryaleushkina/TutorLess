@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/google/uuid"
 )
 
@@ -308,7 +309,7 @@ type ImportQuestionParams struct {
 	QuestionType  string
 	TopicID       string
 	Difficulty    string
-	Status        string
+	Status        content.Status
 	Body          []byte
 	Answer        []string
 	Explanation   []byte
@@ -628,7 +629,7 @@ type MaterialQuestionsParams struct {
 
 type MaterialQuestionsRow struct {
 	ID     uuid.UUID
-	Status string
+	Status content.Status
 	Used   bool
 }
 
@@ -777,7 +778,7 @@ type QuestionImportStateParams struct {
 }
 
 type QuestionImportStateRow struct {
-	Status  string
+	Status  content.Status
 	Changed bool
 	Used    bool
 	Usage   string
@@ -1016,7 +1017,7 @@ type UpsertQuestionParams struct {
 	QuestionType  string
 	TopicID       string
 	Difficulty    string
-	Status        string
+	Status        content.Status
 	Body          []byte
 	Answer        []string
 	Explanation   []byte

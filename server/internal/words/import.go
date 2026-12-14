@@ -12,6 +12,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -103,9 +105,9 @@ func ReadCSV(reader io.Reader, limit int) ([]Entry, error) {
 }
 
 // Import сохраняет поля карточки и не понижает approved/retired. Нулевой changed означает точный повтор.
-func Import(ctx context.Context, pool *pgxpool.Pool, exam string, entries []Entry, status string) (int64, error) {
-	if status != "draft" && status != "approved" {
-		return 0, errors.New("status must be draft or approved")
+func Import(ctx context.Context, pool *pgxpool.Pool, exam string, entries []Entry, status content.Status) (int64, error) {
+	if err := status.CheckImport(); err != nil {
+		return 0, err
 	}
 	if len(entries) == 0 {
 		return 0, errors.New("no words to import")

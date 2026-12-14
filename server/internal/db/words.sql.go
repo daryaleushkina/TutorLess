@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/google/uuid"
 )
 
@@ -86,7 +87,7 @@ type ImportWordParams struct {
 	ExamID string
 	Lemma  string
 	Rank   int
-	Status string
+	Status content.Status
 }
 
 func (q *Queries) ImportWord(ctx context.Context, arg ImportWordParams) (int64, error) {

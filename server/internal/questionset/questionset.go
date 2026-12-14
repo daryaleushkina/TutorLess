@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -209,7 +211,7 @@ type Result struct {
 // Импорт держит исключительную блокировку содержимого всю транзакцию, и старт тренировки ждёт его не дольше
 // своего срока (service.dbTimeout, 5 с). Замер 07.12.2026 на локальном Postgres: пакет из 500 заданий целиком,
 // с разбором файла, — 0,4 с, из 2000 — 1,3 с; пакеты у нас — 100–500 заданий.
-func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status string) (Result, error) {
+func Apply(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status) (Result, error) {
 	return ApplyWith(ctx, pool, s, status, UsageTraining, nil)
 }
 
@@ -223,9 +225,9 @@ const (
 
 // ApplyWith — Apply с местом заданий и шагом after в той же транзакции после заданий (раскладка формы
 // пробника): ошибка шага отменяет и задания.
-func ApplyWith(ctx context.Context, pool *pgxpool.Pool, s Set, status, usage string, after func(context.Context, *db.Queries) error) (Result, error) {
-	if status != "draft" && status != "approved" {
-		return Result{}, errors.New("status must be draft or approved")
+func ApplyWith(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status, usage string, after func(context.Context, *db.Queries) error) (Result, error) {
+	if err := status.CheckImport(); err != nil {
+		return Result{}, err
 	}
 	if usage != UsageTraining && usage != UsageMock {
 		return Result{}, errors.New("usage must be training or mock")
@@ -315,7 +317,7 @@ func theoryChecks(ctx context.Context, q *db.Queries, s Set) error {
 // импорт оставил как были.
 type importer struct {
 	q      *db.Queries
-	status string
+	status content.Status
 	usage  string
 	pack   map[uuid.UUID]bool
 	kept   []string
@@ -338,7 +340,7 @@ func (im *importer) topic(ctx context.Context, t Topic) (int64, error) {
 	// В одобренном импорте тема переименовывается, даже если у неё есть одобренные задания не из пакета: темы
 	// общие для всех пакетов, их названия Даша видит и проверяет на стенде вместе с пакетом, а запрет требовал
 	// бы класть в каждый пакет все задания темы.
-	case im.status == "draft":
+	case im.status == content.Draft:
 		shown, err := im.q.TopicHasShownQuestions(ctx, t.ID)
 		if err != nil {
 			return 0, fmt.Errorf("read questions of topic %s: %w", t.ID, err)
@@ -419,11 +421,11 @@ func (im *importer) edited(ctx context.Context, kind, id string, on db.MaterialQ
 		switch {
 		case r.Used:
 			return fmt.Errorf("%s %s changed, but question %s on it is already shown to people (trainings or mock attempts): give the corrected %s a new id and retire the questions on the old one", kind, id, r.ID, kind)
-		case r.Status == "draft":
+		case r.Status == content.Draft:
 		// Снятое и ни разу не выданное задание не видит никто, и импорт его не вернёт: статус retired остаётся.
 		// Так исправленный текст ложится вместе с новой версией задания, а старая, снятая до выдачи, не мешает.
-		case r.Status == "retired":
-		case im.status == "draft":
+		case r.Status == content.Retired:
+		case im.status == content.Draft:
 			return fmt.Errorf("%s %s changed, but %s question %s uses it: %s", kind, id, r.Status, r.ID, againOnStage)
 		case !im.pack[r.ID]:
 			return fmt.Errorf("%s %s changed, but %s question %s on it is not in this pack: nobody reviewed it with the new %s", kind, id, r.Status, r.ID, kind)
@@ -450,7 +452,7 @@ func (im *importer) question(ctx context.Context, item Question) (int64, error) 
 	case !state.Changed:
 	case state.Used:
 		return 0, fmt.Errorf("question %s is already shown to people (trainings or mock attempts): give the corrected version a new id and retire the old one", item.ID)
-	case state.Status != "draft" && im.status == "draft":
+	case state.Status != content.Draft && im.status == content.Draft:
 		return 0, fmt.Errorf("question %s is %s and its content changed: %s", item.ID, state.Status, againOnStage)
 	}
 	n, err := im.q.ImportQuestion(ctx, db.ImportQuestionParams{
@@ -467,9 +469,9 @@ func (im *importer) question(ctx context.Context, item Question) (int64, error) 
 // Overwrite записывает набор разработки: каждое задание получает ровно status, в том числе снятое, а темы,
 // тексты и рисунки — содержимое из файла. Так seed-dev возвращает задания, снятые retire-dev-seed. Для
 // пакетов из репозитория контента — только Apply.
-func Overwrite(ctx context.Context, pool *pgxpool.Pool, s Set, status string) error {
-	if status != "draft" && status != "approved" {
-		return errors.New("status must be draft or approved")
+func Overwrite(ctx context.Context, pool *pgxpool.Pool, s Set, status content.Status) error {
+	if err := status.CheckImport(); err != nil {
+		return err
 	}
 	if err := Validate(s); err != nil {
 		return err
@@ -627,7 +629,7 @@ func keys(s Set) []string {
 	return out
 }
 
-func questionRow(item Question, status string) (db.UpsertQuestionParams, error) {
+func questionRow(item Question, status content.Status) (db.UpsertQuestionParams, error) {
 	body, err := json.Marshal(item.Body)
 	if err != nil {
 		return db.UpsertQuestionParams{}, fmt.Errorf("encode body %s: %w", item.ID, err)

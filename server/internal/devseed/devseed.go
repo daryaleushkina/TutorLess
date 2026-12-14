@@ -9,6 +9,8 @@ import (
 	"context"
 	_ "embed"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/mockform"
@@ -31,7 +33,7 @@ func Load() (questionset.Set, error) { return questionset.Parse(raw) }
 // Apply записывает набор одной транзакцией; повторный запуск обновляет те же задания и делает каждое
 // approved — в том числе снятые командой retire-dev-seed (questionset.Retire).
 func Apply(ctx context.Context, pool *pgxpool.Pool, s questionset.Set) error {
-	return questionset.Overwrite(ctx, pool, s, "approved")
+	return questionset.Overwrite(ctx, pool, s, content.Approved)
 }
 
 // LoadMockForm читает встроенную форму пробника и проверяет её теми же правилами, что и import-mock-form.
@@ -39,9 +41,9 @@ func LoadMockForm() (mockform.Form, error) { return mockform.Parse(mockRaw) }
 
 // ApplyMockForm записывает форму разработки одобренной; снятую retire-dev-seed возвращает.
 func ApplyMockForm(ctx context.Context, pool *pgxpool.Pool, f mockform.Form) error {
-	if _, err := mockform.Apply(ctx, pool, f, "approved"); err != nil {
+	if _, err := mockform.Apply(ctx, pool, f, content.Approved); err != nil {
 		return err
 	}
-	_, err := mockform.SetStatus(ctx, pool, f.Layout.Form, "approved")
+	_, err := mockform.SetStatus(ctx, pool, f.Layout.Form, content.Approved)
 	return err
 }

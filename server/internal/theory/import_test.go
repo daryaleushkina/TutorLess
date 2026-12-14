@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
@@ -49,7 +51,7 @@ const rows = `SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY topic_id)::text, ''
 // minutes — столбец минут, который читают тренировки: «тема:минуты,…».
 const minutes = `SELECT coalesce(string_agg(topic_id || ':' || minutes, ',' ORDER BY topic_id), '') FROM theory_articles`
 
-func apply(t *testing.T, pool *pgxpool.Pool, f File, status string, want int64) {
+func apply(t *testing.T, pool *pgxpool.Pool, f File, status content.Status, want int64) {
 	t.Helper()
 	res, err := Apply(t.Context(), pool, f, status)
 	if err != nil {

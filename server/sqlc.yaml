@@ -44,3 +44,14 @@ sql:
             go_type:
               type: int
               pointer: true
+          # Статус контента — свой тип (internal/content): опечатка в статусе не собирается.
+          - column: questions.status
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/content.Status
+          - column: words.status
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/content.Status
+          - column: theory_articles.status
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/content.Status
+          - column: essay_topics.status
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/content.Status
+          - column: mock_forms.status
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/content.Status

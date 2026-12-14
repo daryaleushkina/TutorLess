@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/google/uuid"
 )
 
@@ -1031,7 +1032,7 @@ UPDATE mock_forms SET status = $1, updated_at = now() WHERE id = $2 AND status <
 `
 
 type SetMockFormStatusParams struct {
-	Status string
+	Status content.Status
 	ID     string
 }
 
@@ -1101,7 +1102,7 @@ type UpsertMockFormParams struct {
 	ExamID            string
 	Title             string
 	Position          int
-	Status            string
+	Status            content.Status
 	EssayClaim        string
 	EssayInstructions string
 }

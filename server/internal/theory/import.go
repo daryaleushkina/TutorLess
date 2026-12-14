@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,9 +32,9 @@ type Result struct {
 //
 // Тема каждой статьи должна быть в базе, мини-проверки — подходить к её экзамену и разделу, а их id — не совпадать с
 // заданиями и с проверками статей других тем (checkIDs); иначе отказ всего файла.
-func Apply(ctx context.Context, pool *pgxpool.Pool, f File, status string) (Result, error) {
-	if status != "draft" && status != "approved" {
-		return Result{}, errors.New("status must be draft or approved")
+func Apply(ctx context.Context, pool *pgxpool.Pool, f File, status content.Status) (Result, error) {
+	if err := status.CheckImport(); err != nil {
+		return Result{}, err
 	}
 	// Проверка и здесь, а не только в Parse: файл, собранный в коде (стенд e2e), тоже не пройдёт непроверенным.
 	if err := Validate(f); err != nil {
@@ -136,21 +138,21 @@ func checkIDs(ctx context.Context, q *db.Queries, f File) error {
 // againOnStage — что делать с правкой, которую нельзя загрузить черновиком.
 const againOnStage = "review the theory on stage and import it with --status approved"
 
-func write(ctx context.Context, q *db.Queries, a Article, status string) (int64, error) {
-	content, err := json.Marshal(a)
+func write(ctx context.Context, q *db.Queries, a Article, status content.Status) (int64, error) {
+	doc, err := json.Marshal(a)
 	if err != nil {
 		return 0, fmt.Errorf("encode article %s: %w", a.Topic, err)
 	}
 	// Минуты — ещё и столбцом theory_articles.minutes: их читают тренировки, не распаковывая документ.
-	state, err := q.TheoryImportState(ctx, db.TheoryImportStateParams{TopicID: a.Topic, Content: content, Minutes: a.Minutes})
+	state, err := q.TheoryImportState(ctx, db.TheoryImportStateParams{TopicID: a.Topic, Content: doc, Minutes: a.Minutes})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return 0, fmt.Errorf("read article %s: %w", a.Topic, err)
-	case state.Changed && state.Status != "draft" && status == "draft":
+	case state.Changed && state.Status != content.Draft && status == content.Draft:
 		return 0, fmt.Errorf("article %s is %s and its content changed: %s", a.Topic, state.Status, againOnStage)
 	}
-	n, err := q.ImportTheoryArticle(ctx, db.ImportTheoryArticleParams{TopicID: a.Topic, Content: content, Minutes: a.Minutes, Status: status})
+	n, err := q.ImportTheoryArticle(ctx, db.ImportTheoryArticleParams{TopicID: a.Topic, Content: doc, Minutes: a.Minutes, Status: status})
 	if err != nil {
 		return 0, fmt.Errorf("write article %s: %w", a.Topic, err)
 	}

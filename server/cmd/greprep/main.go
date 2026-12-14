@@ -36,6 +36,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -122,11 +124,12 @@ func importWords(ctx context.Context, log *slog.Logger, cfg config.Config, args 
 	exam := flags.String("exam", "", "exam id")
 	file := flags.String("file", "", "CSV path")
 	limit := flags.Int("limit", 1000, "top words by rank")
-	status := flags.String("status", "draft", "draft or approved")
+	status := flags.String("status", string(content.Draft), "draft or approved")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("import-words arguments: %w", err)
 	}
-	if flags.NArg() != 0 || *exam == "" || *file == "" || *limit < 1 || (*status != "draft" && *status != "approved") {
+	st, statusErr := content.ParseImport(*status)
+	if flags.NArg() != 0 || *exam == "" || *file == "" || *limit < 1 || statusErr != nil {
 		return errors.New("usage: import-words --exam <exam> --file <csv> --limit <positive integer> [--status draft|approved]")
 	}
 	input, err := os.Open(*file)
@@ -145,7 +148,7 @@ func importWords(ctx context.Context, log *slog.Logger, cfg config.Config, args 
 		return err
 	}
 	defer pool.Close()
-	changed, err := words.Import(ictx, pool, *exam, entries, *status)
+	changed, err := words.Import(ictx, pool, *exam, entries, st)
 	if err != nil {
 		return err
 	}
@@ -231,7 +234,7 @@ func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 	}
 	log.Info("question import", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)),
 		slog.Int64("changed", res.Changed), slog.Int64("topics_changed", res.Topics), slog.Int64("materials_changed", res.Materials),
-		slog.String("status", in.status))
+		slog.String("status", string(in.status)))
 	return nil
 }
 
@@ -283,7 +286,7 @@ func importMockForm(ctx context.Context, log *slog.Logger, cfg config.Config, ar
 	}
 	log.Info("mock form import", slog.String("form", form.Layout.Form), slog.Int("questions", len(form.Set.Questions)),
 		slog.Int64("changed", res.Changed), slog.Int64("topics_changed", res.Topics), slog.Int64("materials_changed", res.Materials),
-		slog.String("status", in.status))
+		slog.String("status", string(in.status)))
 	return nil
 }
 
@@ -379,7 +382,7 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("dev theory: %w", err)
 	}
-	if _, err := theory.Apply(sctx, pool, sample, "approved"); err != nil {
+	if _, err := theory.Apply(sctx, pool, sample, content.Approved); err != nil {
 		return err
 	}
 	// Свои темы эссе (пять образцов): экран тем X8 и сценарии приложений ждут одобренные темы.
@@ -387,7 +390,7 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("dev essay topics: %w", err)
 	}
-	if _, err := essaytopics.Apply(sctx, pool, topics, "approved"); err != nil {
+	if _, err := essaytopics.Apply(sctx, pool, topics, content.Approved); err != nil {
 		return err
 	}
 	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int("words", len(cards)), slog.String("mock_form", form.Layout.Form), slog.Int("theory", len(sample.Articles)), slog.Int("essay_topics", len(topics.Topics)))
@@ -418,7 +421,7 @@ func retireDevSeed(ctx context.Context, log *slog.Logger, cfg config.Config) err
 		return err
 	}
 	// Форма уходит из списка пробников; её задания и так не видны в тренировках, а начатые попытки доживают.
-	formRetired, err := mockform.SetStatus(rctx, pool, form.Layout.Form, "retired")
+	formRetired, err := mockform.SetStatus(rctx, pool, form.Layout.Form, content.Retired)
 	if err != nil {
 		return err
 	}

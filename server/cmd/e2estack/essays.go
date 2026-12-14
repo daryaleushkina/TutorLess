@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/essaytopics"
@@ -19,7 +21,7 @@ func seedEssayTopics(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return fmt.Errorf("e2e essay topics: %w", err)
 	}
-	if _, err := essaytopics.Apply(sctx, pool, f, "approved"); err != nil {
+	if _, err := essaytopics.Apply(sctx, pool, f, content.Approved); err != nil {
 		return fmt.Errorf("e2e essay topics: %w", err)
 	}
 	return nil

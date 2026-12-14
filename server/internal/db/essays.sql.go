@@ -9,6 +9,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/google/uuid"
 )
 
@@ -772,7 +773,7 @@ type ListEssayTopicsForImportRow struct {
 	Claim        string
 	Instructions string
 	Position     int
-	Status       string
+	Status       content.Status
 }
 
 func (q *Queries) ListEssayTopicsForImport(ctx context.Context, ids []string) ([]ListEssayTopicsForImportRow, error) {
@@ -1123,7 +1124,7 @@ type UpsertEssayTopicParams struct {
 	Claim        string
 	Instructions string
 	Position     int
-	Status       string
+	Status       content.Status
 }
 
 // Статус решает импорт (essaytopics.Apply); точный повтор строку не трогает.

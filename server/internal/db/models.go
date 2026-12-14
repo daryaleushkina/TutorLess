@@ -7,6 +7,7 @@ package db
 import (
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -101,7 +102,7 @@ type EssayTopic struct {
 	Claim        string
 	Instructions string
 	Position     int
-	Status       string
+	Status       content.Status
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -207,7 +208,7 @@ type MockForm struct {
 	ExamID            string
 	Title             string
 	Position          int
-	Status            string
+	Status            content.Status
 	EssayClaim        string
 	EssayInstructions string
 	CreatedAt         time.Time
@@ -239,7 +240,7 @@ type Question struct {
 	QuestionType  string
 	TopicID       string
 	Difficulty    string
-	Status        string
+	Status        content.Status
 	Body          []byte
 	Answer        []string
 	Explanation   []byte
@@ -322,7 +323,7 @@ type TheoryArticle struct {
 	TopicID   string
 	Content   []byte
 	Minutes   int
-	Status    string
+	Status    content.Status
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -422,7 +423,7 @@ type Word struct {
 	ExamID       string
 	Lemma        string
 	Rank         int
-	Status       string
+	Status       content.Status
 	PartOfSpeech *string
 	Ipa          *string
 	AudioKey     *string

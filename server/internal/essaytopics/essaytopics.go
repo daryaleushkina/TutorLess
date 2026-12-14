@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -91,9 +93,9 @@ type Result struct {
 // Apply записывает темы одной транзакцией. Правила — как у теории (theory.Apply): draft не меняет видимого людям —
 // новая тема черновиком, изменённая одобренная или снятая — отказ всего файла; approved одобряет черновики и
 // обновляет текст. Статус только повышается из draft в approved.
-func Apply(ctx context.Context, pool *pgxpool.Pool, f File, status string) (Result, error) {
-	if status != "draft" && status != "approved" {
-		return Result{}, errors.New("status must be draft or approved")
+func Apply(ctx context.Context, pool *pgxpool.Pool, f File, status content.Status) (Result, error) {
+	if err := status.CheckImport(); err != nil {
+		return Result{}, err
 	}
 	if err := Validate(f); err != nil {
 		return Result{}, err
@@ -118,9 +120,9 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f File, status string) (Resu
 		}
 		for i, t := range f.Topics {
 			next := status
-			if old, ok := existing[t.ID]; ok && old.Status != "draft" {
+			if old, ok := existing[t.ID]; ok && old.Status != content.Draft {
 				changed := old.Claim != t.Claim || old.Instructions != t.Instructions || old.ExamID != f.Exam
-				if status == "draft" && changed {
+				if status == content.Draft && changed {
 					return fmt.Errorf("essay topic %s is %s: change it with --status approved after a review on stage", t.ID, old.Status)
 				}
 				next = old.Status

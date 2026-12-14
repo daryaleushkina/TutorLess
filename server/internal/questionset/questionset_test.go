@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -177,7 +179,7 @@ func newImport(t *testing.T) importerTest {
 	return importerTest{t: t, pool: testdb.New(t)}
 }
 
-func (it importerTest) apply(set Set, status string, want int64) Result {
+func (it importerTest) apply(set Set, status content.Status, want int64) Result {
 	it.t.Helper()
 	res, err := Apply(context.Background(), it.pool, set, status)
 	if err != nil {
@@ -189,7 +191,7 @@ func (it importerTest) apply(set Set, status string, want int64) Result {
 	return res
 }
 
-func (it importerTest) refused(set Set, status, want string) {
+func (it importerTest) refused(set Set, status content.Status, want string) {
 	it.t.Helper()
 	before := snapshot(it.t, it.pool)
 	_, err := Apply(context.Background(), it.pool, set, status)
@@ -443,14 +445,14 @@ func TestApplyUsedInTrainings(t *testing.T) {
 
 	edited := parsed(t)
 	edited.Questions[1].Explanation.Solution.En += " Edited."
-	for _, status := range []string{"draft", "approved"} {
+	for _, status := range []content.Status{content.Draft, content.Approved} {
 		it.refused(edited, status, "question "+used.String()+" is already shown to people (trainings or mock attempts): give the corrected version a new id")
 	}
 	passage := parsed(t)
 	passage.Passages[0].Paragraphs[0].Sentences[0].Text += " Edited."
 	figure := parsed(t)
 	figure.Figures[0].Series[0].Values[0]++
-	for _, status := range []string{"draft", "approved"} {
+	for _, status := range []content.Status{content.Draft, content.Approved} {
 		it.refused(passage, status, "passage fixture-library-hours changed, but question "+used.String()+" on it is already shown to people (trainings or mock attempts)")
 		it.refused(figure, status, "figure fixture-daily-orders changed, but question "+onFigure.String()+" on it is already shown to people (trainings or mock attempts)")
 	}
@@ -705,7 +707,7 @@ func TestApplyRejectsTheoryCheckIDs(t *testing.T) {
 	added := withCheck.Questions[3]
 	added.ID = uuid.MustParse(check)
 	withCheck.Questions = append(withCheck.Questions, added)
-	for _, status := range []string{"draft", "approved"} {
+	for _, status := range []content.Status{content.Draft, content.Approved} {
 		it.refused(withCheck, status, "question "+check+" has the id of a check in the theory of "+s.Topics[0].ID)
 	}
 	// Без совпадений пакет проходит как обычно.
@@ -902,7 +904,7 @@ func TestWriteRejects(t *testing.T) {
 	const counts = `SELECT concat_ws('/', (SELECT count(*) FROM topics), (SELECT count(*) FROM question_passages),
 		(SELECT count(*) FROM question_figures), (SELECT count(*) FROM questions))`
 	empty := read(t, pool, counts)
-	for _, status := range []string{"retired", "", "Approved"} {
+	for _, status := range []content.Status{content.Retired, "", "Approved"} {
 		if _, err := Apply(ctx, pool, s, status); err == nil {
 			t.Errorf("apply status %q accepted", status)
 		}

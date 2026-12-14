@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
@@ -25,7 +27,7 @@ func TestImport(t *testing.T) {
 		t.Fatalf("top: %v", entries)
 	}
 	ctx := t.Context()
-	for i, status := range []string{"draft", "approved", "draft", "approved"} {
+	for i, status := range []content.Status{content.Draft, content.Approved, content.Draft, content.Approved} {
 		changed, err := Import(ctx, pool, "gre", entries, status)
 		if err != nil {
 			t.Fatal(err)
@@ -61,15 +63,15 @@ func TestImport(t *testing.T) {
 		t.Fatalf("repeat changed card/status/timestamps")
 	}
 	// Проверяем сохранность заполненной карточки даже при реальном обновлении рейтинга.
-	const content = `SELECT (to_jsonb(words) - 'rank' - 'updated_at')::text FROM words WHERE lemma='zorble'`
-	populated := read(content)
+	const zorble = `SELECT (to_jsonb(words) - 'rank' - 'updated_at')::text FROM words WHERE lemma='zorble'`
+	populated := read(zorble)
 	reranked := slices.Clone(entries)
 	reranked[0].Rank = 4
 	changed, err = Import(ctx, pool, "gre", reranked, "approved")
 	if err != nil || changed != 1 {
 		t.Fatalf("rerank: %d %v", changed, err)
 	}
-	if read(content) != populated {
+	if read(zorble) != populated {
 		t.Fatal("rerank replaced populated card or retired status")
 	}
 	if _, err := Import(ctx, pool, "gre", entries, "approved"); err != nil {
@@ -97,7 +99,10 @@ func TestImport(t *testing.T) {
 	if before != after {
 		t.Fatal("transaction did not roll back")
 	}
-	for _, args := range []struct{ exam, status string }{{"missing", "draft"}, {"gre", "retired"}} {
+	for _, args := range []struct {
+		exam   string
+		status content.Status
+	}{{"missing", content.Draft}, {"gre", content.Retired}} {
 		if _, err := Import(ctx, pool, args.exam, entries, args.status); err == nil {
 			t.Fatal("invalid args accepted")
 		}

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -184,13 +186,13 @@ func Validate(f Form) error {
 // Apply записывает задания формы (место — пробник) и раскладку одной транзакцией. Статус — как у пакета: draft в
 // бою до проверки, approved после неё; статус формы только повышается. Уже созданные попытки новую раскладку не
 // видят: у каждой своя копия (mock_attempt_items).
-func Apply(ctx context.Context, pool *pgxpool.Pool, f Form, status string) (questionset.Result, error) {
+func Apply(ctx context.Context, pool *pgxpool.Pool, f Form, status content.Status) (questionset.Result, error) {
 	if err := Validate(f); err != nil {
 		return questionset.Result{}, err
 	}
 	l := f.Layout
 	return questionset.ApplyWith(ctx, pool, f.Set, status, questionset.UsageMock, func(ctx context.Context, q *db.Queries) error {
-		if status == "draft" {
+		if status == content.Draft {
 			if err := keepsPublished(ctx, q, l); err != nil {
 				return err
 			}
@@ -224,7 +226,7 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f Form, status string) (ques
 
 // SetStatus ставит форме статус как есть, в обход правила «только вверх из draft». Это для набора разработки:
 // seed-dev возвращает снятую форму, retire-dev-seed снимает её со стенда. Возвращает, изменилась ли форма.
-func SetStatus(ctx context.Context, pool *pgxpool.Pool, id, status string) (bool, error) {
+func SetStatus(ctx context.Context, pool *pgxpool.Pool, id string, status content.Status) (bool, error) {
 	n, err := db.New(pool).SetMockFormStatus(ctx, db.SetMockFormStatusParams{ID: id, Status: status})
 	if err != nil {
 		return false, fmt.Errorf("set mock form %s status: %w", id, err)
@@ -237,7 +239,7 @@ func SetStatus(ctx context.Context, pool *pgxpool.Pool, id, status string) (bool
 // Иначе новые черновые задания попали бы в раскладку опубликованной формы мимо проверки.
 func keepsPublished(ctx context.Context, q *db.Queries, l Layout) error {
 	cur, err := q.GetMockForm(ctx, l.Form)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && cur.Status == "draft") {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && cur.Status == content.Draft) {
 		return nil
 	}
 	if err != nil {

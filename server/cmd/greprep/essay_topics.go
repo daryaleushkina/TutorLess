@@ -34,6 +34,6 @@ func importEssayTopics(ctx context.Context, log *slog.Logger, cfg config.Config,
 	if err != nil {
 		return err
 	}
-	log.Info("essay topics import", slog.Int("topics", len(f.Topics)), slog.Int64("changed", res.Changed), slog.String("status", in.status))
+	log.Info("essay topics import", slog.Int("topics", len(f.Topics)), slog.Int64("changed", res.Changed), slog.String("status", string(in.status)))
 	return nil
 }

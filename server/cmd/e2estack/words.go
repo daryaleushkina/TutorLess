@@ -8,6 +8,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/wordaudio"
@@ -32,7 +34,7 @@ func seedWords(ctx context.Context, pool *pgxpool.Pool) error {
 	if err := errors.Join(readErr, input.Close()); err != nil {
 		return fmt.Errorf("read e2e words: %w", err)
 	}
-	if _, err := words.Import(sctx, pool, "gre", entries, "approved"); err != nil {
+	if _, err := words.Import(sctx, pool, "gre", entries, content.Approved); err != nil {
 		return err
 	}
 	// Карточки у всех шести слов — для занятий «Учить слова» (e2e/learn.ts): в занятии до пяти новых, шестое

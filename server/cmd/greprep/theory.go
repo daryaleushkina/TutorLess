@@ -37,6 +37,6 @@ func importTheory(ctx context.Context, log *slog.Logger, cfg config.Config, args
 	if err != nil {
 		return err
 	}
-	log.Info("theory import", slog.Int("articles", len(f.Articles)), slog.Int64("changed", res.Changed), slog.String("status", in.status))
+	log.Info("theory import", slog.Int("articles", len(f.Articles)), slog.Int64("changed", res.Changed), slog.String("status", string(in.status)))
 	return nil
 }

@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/google/uuid"
 )
 
@@ -55,7 +56,7 @@ type ImportTheoryArticleParams struct {
 	TopicID string
 	Content []byte
 	Minutes int
-	Status  string
+	Status  content.Status
 }
 
 // Статус только повышается из draft в approved: одобренная и снятая остаются. Минуты пишутся вместе с документом
@@ -202,7 +203,7 @@ type TheoryImportStateParams struct {
 }
 
 type TheoryImportStateRow struct {
-	Status  string
+	Status  content.Status
 	Changed bool
 }
 

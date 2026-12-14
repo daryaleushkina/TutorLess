@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
+
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 )
 
@@ -27,7 +29,7 @@ var (
 type contentFile struct {
 	data   []byte
 	source string // путь или «stdin» — в сообщениях об ошибке, а не «-»
-	status string // draft | approved
+	status content.Status
 }
 
 // parseContentImport — общие флаги команд импорта контента (--file, --status, --confirm-reviewed) и правило выкладки:
@@ -38,18 +40,19 @@ func parseContentImport(kind contentKind, env config.Env, args []string, stdin i
 	flags := flag.NewFlagSet(kind.command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	file := flags.String("file", "", "JSON path or - for stdin")
-	status := flags.String("status", "draft", "draft or approved")
+	status := flags.String("status", string(content.Draft), "draft or approved")
 	reviewed := flags.Bool("confirm-reviewed", false, "the content was reviewed on stage")
 	if err := flags.Parse(args); err != nil {
 		return contentFile{}, fmt.Errorf("%s arguments: %w", kind.command, err)
 	}
-	if flags.NArg() != 0 || *file == "" || (*status != "draft" && *status != "approved") || (*reviewed && *status != "approved") {
+	st, statusErr := content.ParseImport(*status)
+	if flags.NArg() != 0 || *file == "" || statusErr != nil || (*reviewed && st != content.Approved) {
 		return contentFile{}, fmt.Errorf("usage: %s --file <json|-> [--status draft|approved [--confirm-reviewed]]", kind.command)
 	}
-	if env == config.EnvProduction && *status == "approved" && !*reviewed {
+	if env == config.EnvProduction && st == content.Approved && !*reviewed {
 		return contentFile{}, fmt.Errorf("%s: --status approved in production needs --confirm-reviewed: %s", kind.command, kind.reviewed)
 	}
-	out := contentFile{source: *file, status: *status}
+	out := contentFile{source: *file, status: st}
 	var err error
 	if *file == "-" {
 		out.source = "stdin"
