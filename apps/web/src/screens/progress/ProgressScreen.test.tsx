@@ -132,10 +132,16 @@ test('пробник (#65): последняя попытка с оценкой 
   await expect.element(card.getByRole('link', { name: /Пробный экзамен 1.*2 декабря.*V.152–160 · Q.155–162.*наша оценка/ }))
     .toHaveAttribute('href', `/exam/mock/${FINISHED_ATTEMPTS[0]!.id}/result`);
 });
-test('пробник без оценки — карточки нет', async () => {
-  fakeServer(handlers({ 'GET /api/mocks': () => json(mockCatalog({ attempts: [FINISHED_ATTEMPTS[1]!] })) }));
-  const { screen } = await renderApp({ path: '/progress' });
+test.each([
+  ['без оценки', [FINISHED_ATTEMPTS[1]!]],
+  ['без попыток', []],
+] as const)('пробник %s — карточки нет', async (_name, attempts) => {
+  const server = fakeServer(handlers({ 'GET /api/mocks': () => json(mockCatalog({ attempts: [...attempts] })) }));
+  const { screen, queryClient } = await renderApp({ path: '/progress' });
   await expect.element(screen.getByRole('heading', { name: 'Декабрь' })).toBeVisible();
+  // Каталог пришёл: карточки нет не потому, что он ещё грузится.
+  await expect.poll(() => server.requests.some((r) => new URL(r.url).pathname === '/api/mocks')).toBe(true);
+  await expect.poll(() => queryClient.isFetching()).toBe(0);
   await expect.element(screen.getByRole('region', { name: 'Пробный экзамен' })).not.toBeInTheDocument();
 });
 test('нет слабой темы — нет и блока', async () => {
