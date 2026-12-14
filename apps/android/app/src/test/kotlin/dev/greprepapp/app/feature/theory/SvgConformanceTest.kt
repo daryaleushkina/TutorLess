@@ -32,7 +32,7 @@ class SvgConformanceTest {
             .bufferedReader()
             .use { Json.parseToJsonElement(it.readText()).jsonObject }
 
-    /** Вид значения → «рисуется ли»: та же грамматика, что у сервера (svgvalues.go). */
+    /** Вид значения → «рисуется ли»: та же грамматика, что у сервера (theory/svgcheck/values.go). */
     private val grammar: Map<String, (String) -> Boolean> =
         mapOf(
             "number" to { value -> SvgValues.number(value) != null },
