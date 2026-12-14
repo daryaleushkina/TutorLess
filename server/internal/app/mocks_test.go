@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -154,6 +155,15 @@ func (e *env) runSection(t *testing.T, token, attempt string, form mockform.Form
 }
 
 // sameTime — момент из JSON равен want; пояс записи не важен (база отдаёт время в поясе сервера).
+func mustParse(t *testing.T, s string) time.Time {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
 func sameTime(t *testing.T, got any, want time.Time) bool {
 	t.Helper()
 	s, _ := got.(string)
@@ -330,6 +340,48 @@ func TestMockTimerRunsOnTheServer(t *testing.T) {
 	a = e.mockPart(t, token, id, "verbal2", "finish", map[string]any{"finishedAt": clock.Now().Format(time.RFC3339Nano), "timedOut": false})
 	if v2 := partOf(t, a, "verbal2"); v2["timedOut"] != true || a["finishedAt"] == nil {
 		t.Fatalf("late finish = %v", v2)
+	}
+}
+
+// Пачка пишется одним запросом, но как по очереди: на позицию остаётся самый поздний ответ, при равном времени —
+// последний в пачке; более ранний из следующей пачки поверх не ложится.
+func TestMockBatchKeepsTheLatestAnswerPerPosition(t *testing.T) {
+	t.Parallel()
+	e, clock, form := newMockEnv(t)
+	token, _ := e.devSignIn(t, "batch", "")
+	id := e.startMock(t, token, "verbal")["id"].(string)
+	start := clock.Now()
+	its := partItems(t, partOf(t, e.mockPart(t, token, id, "verbal1", "start", nil), "verbal1"))
+	qid := its[0]["question"].(map[string]any)["id"].(string)
+	clock.advance(5 * time.Minute) // ответы дошли позже, чем даны: сервер не обрезает их своими часами
+	right := func(at time.Duration) map[string]any { return keyAnswer(t, form, qid, 0, true, start.Add(at)) }
+	wrong := func(at time.Duration) map[string]any { return keyAnswer(t, form, qid, 0, false, start.Add(at)) }
+	send := func(answers ...any) {
+		t.Helper()
+		if r := e.mockCall(t, token, "POST", "/api/mocks/attempts/"+id+"/parts/verbal1/answers", map[string]any{"answers": answers}); r.status != http.StatusNoContent {
+			t.Fatalf("answers: %d %s", r.status, r.raw)
+		}
+	}
+	stored := func() map[string]any {
+		t.Helper()
+		a, _ := partItems(t, partOf(t, e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id, nil).body, "verbal1"))[0]["answer"].(map[string]any)
+		return a
+	}
+	same := func(got, want map[string]any) bool {
+		return fmt.Sprint(got["optionIds"], got["numericAnswer"], got["sentenceId"]) == fmt.Sprint(want["optionIds"], want["numericAnswer"], want["sentenceId"]) &&
+			sameTime(t, got["answeredAt"], mustParse(t, want["answeredAt"].(string)))
+	}
+	send(right(2*time.Minute), wrong(time.Minute))
+	if got := stored(); !same(got, right(2*time.Minute)) {
+		t.Fatalf("the later answer of a batch must win: %v", got)
+	}
+	send(wrong(90 * time.Second))
+	if got := stored(); !same(got, right(2*time.Minute)) {
+		t.Fatalf("an older answer overwrote a newer one: %v", got)
+	}
+	send(right(3*time.Minute), wrong(3*time.Minute))
+	if got := stored(); !same(got, wrong(3*time.Minute)) {
+		t.Fatalf("at the same time the last of the batch must win: %v", got)
 	}
 }
 

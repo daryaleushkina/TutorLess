@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -356,12 +357,15 @@ func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatc
 			return a, err
 		}
 		rows := a.answersOf(part)
+		saved := make([]savedMockAnswer, 0, len(req.Answers))
+		slot := make(map[int]int, len(req.Answers))
 		for _, ans := range req.Answers {
 			if ans.Position >= len(rows) {
 				return a, apperr.Invalid(fmt.Sprintf("position %d is outside the section", ans.Position), nil)
 			}
-			// Часы — по поправке клиента к серверу, но не раньше старта и не позже, чем ответ дошёл.
-			answeredAt := clampTime(ans.AnsweredAt, *target.StartedAt, now)
+			// Часы — по поправке клиента к серверу, но не раньше старта и не позже, чем ответ дошёл. Точность —
+			// микросекунды базы: ответы пачки сравниваются так же, как их сравнит UPDATE.
+			answeredAt := clampTime(ans.AnsweredAt, *target.StartedAt, now).Truncate(time.Microsecond)
 			if answeredAt.After(target.Deadline.Add(mockAnswerSlack)) {
 				continue // после конца времени ответ не засчитывается, а очередь устройства не застревает
 			}
@@ -388,13 +392,30 @@ func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatc
 			if ids == nil {
 				ids = []string{}
 			}
-			if _, err := q.SaveMockAnswer(ctx, db.SaveMockAnswerParams{
-				OptionIds: ids, NumericAnswer: numeric, SentenceID: optPtr(ans.SentenceId), Flagged: ans.Flagged,
-				AnsweredAt: &answeredAt, ElapsedMs: &ans.ElapsedMs, Correct: &correct,
-				AttemptID: a.row.ID, Part: target.Part, Position: ans.Position,
-			}); err != nil {
-				return a, fmt.Errorf("save mock answer: %w", err)
+			answer := savedMockAnswer{
+				Position: ans.Position, OptionIDs: ids, NumericAnswer: numeric, SentenceID: optPtr(ans.SentenceId),
+				Flagged: ans.Flagged, AnsweredAt: answeredAt, ElapsedMs: ans.ElapsedMs, Correct: correct,
 			}
+			// На позицию — один ответ, тот, что остался бы при записи по очереди: последний из самых поздних (более
+			// ранний не записался бы поверх, равный — записался бы).
+			if i, ok := slot[ans.Position]; ok {
+				if !answer.AnsweredAt.Before(saved[i].AnsweredAt) {
+					saved[i] = answer
+				}
+				continue
+			}
+			slot[ans.Position] = len(saved)
+			saved = append(saved, answer)
+		}
+		if len(saved) == 0 {
+			return a, nil
+		}
+		answers, err := json.Marshal(saved)
+		if err != nil {
+			return a, fmt.Errorf("encode mock answers: %w", err)
+		}
+		if err := q.SaveMockAnswers(ctx, db.SaveMockAnswersParams{AttemptID: a.row.ID, Part: target.Part, Answers: answers}); err != nil {
+			return a, fmt.Errorf("save mock answers: %w", err)
 		}
 		return a, nil
 	})
@@ -402,6 +423,18 @@ func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatc
 		return fmt.Errorf("submit mock answers: %w", err)
 	}
 	return nil
+}
+
+// savedMockAnswer — ответ пачки для SaveMockAnswers (jsonb_to_recordset: имена полей — столбцы).
+type savedMockAnswer struct {
+	Position      int             `json:"position"`
+	OptionIDs     []string        `json:"option_ids"`
+	NumericAnswer json.RawMessage `json:"numeric_answer"`
+	SentenceID    *string         `json:"sentence_id"`
+	Flagged       bool            `json:"flagged"`
+	AnsweredAt    time.Time       `json:"answered_at"`
+	ElapsedMs     int             `json:"elapsed_ms"`
+	Correct       bool            `json:"correct"`
 }
 
 // SaveMockEssay — автосохранение текста эссе; остаётся самый поздний по savedAt.

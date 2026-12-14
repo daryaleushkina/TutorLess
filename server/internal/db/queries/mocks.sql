@@ -118,18 +118,18 @@ LEFT JOIN question_figures f ON f.id = q.figure_id
 WHERE a.attempt_id = $1
 ORDER BY mp.position, a.position;
 
--- Ответ на позицию: остаётся самый поздний по answered_at — очередь без сети может прийти не по порядку.
--- name: SaveMockAnswer :execrows
-UPDATE mock_answers
-SET option_ids = sqlc.arg(option_ids),
-    numeric_answer = sqlc.narg(numeric_answer),
-    sentence_id = sqlc.narg(sentence_id),
-    flagged = sqlc.arg(flagged),
-    answered_at = sqlc.arg(answered_at),
-    elapsed_ms = sqlc.arg(elapsed_ms),
-    correct = sqlc.arg(correct)
-WHERE attempt_id = sqlc.arg(attempt_id) AND part = sqlc.arg(part) AND position = sqlc.arg(position)
-  AND (answered_at IS NULL OR answered_at <= sqlc.arg(answered_at));
+-- Пачка ответов секции одним запросом (ревью s2 качество п. 15): на позицию остаётся самый поздний по answered_at —
+-- очередь без сети может прийти не по порядку. Один ответ на позицию в пачке оставляет сервис (как при записи по
+-- очереди): UPDATE … FROM с двумя строками на одну позицию записал бы любую из них.
+-- name: SaveMockAnswers :exec
+UPDATE mock_answers m
+SET option_ids = a.option_ids, numeric_answer = a.numeric_answer, sentence_id = a.sentence_id, flagged = a.flagged,
+    answered_at = a.answered_at, elapsed_ms = a.elapsed_ms, correct = a.correct
+FROM jsonb_to_recordset(sqlc.arg(answers)::jsonb) AS a (
+  position smallint, option_ids text[], numeric_answer jsonb, sentence_id text, flagged boolean,
+  answered_at timestamptz, elapsed_ms integer, correct boolean)
+WHERE m.attempt_id = sqlc.arg(attempt_id) AND m.part = sqlc.arg(part) AND m.position = a.position
+  AND (m.answered_at IS NULL OR m.answered_at <= a.answered_at);
 
 -- name: GetMockEssay :one
 SELECT * FROM mock_essays WHERE attempt_id = $1;

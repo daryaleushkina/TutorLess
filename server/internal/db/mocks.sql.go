@@ -891,50 +891,29 @@ func (q *Queries) MockRepeatedMeasures(ctx context.Context, arg MockRepeatedMeas
 	return items, nil
 }
 
-const saveMockAnswer = `-- name: SaveMockAnswer :execrows
-UPDATE mock_answers
-SET option_ids = $1,
-    numeric_answer = $2,
-    sentence_id = $3,
-    flagged = $4,
-    answered_at = $5,
-    elapsed_ms = $6,
-    correct = $7
-WHERE attempt_id = $8 AND part = $9 AND position = $10
-  AND (answered_at IS NULL OR answered_at <= $5)
+const saveMockAnswers = `-- name: SaveMockAnswers :exec
+UPDATE mock_answers m
+SET option_ids = a.option_ids, numeric_answer = a.numeric_answer, sentence_id = a.sentence_id, flagged = a.flagged,
+    answered_at = a.answered_at, elapsed_ms = a.elapsed_ms, correct = a.correct
+FROM jsonb_to_recordset($3::jsonb) AS a (
+  position smallint, option_ids text[], numeric_answer jsonb, sentence_id text, flagged boolean,
+  answered_at timestamptz, elapsed_ms integer, correct boolean)
+WHERE m.attempt_id = $1 AND m.part = $2 AND m.position = a.position
+  AND (m.answered_at IS NULL OR m.answered_at <= a.answered_at)
 `
 
-type SaveMockAnswerParams struct {
-	OptionIds     []string
-	NumericAnswer []byte
-	SentenceID    *string
-	Flagged       bool
-	AnsweredAt    *time.Time
-	ElapsedMs     *int
-	Correct       *bool
-	AttemptID     uuid.UUID
-	Part          string
-	Position      int
+type SaveMockAnswersParams struct {
+	AttemptID uuid.UUID
+	Part      string
+	Answers   []byte
 }
 
-// Ответ на позицию: остаётся самый поздний по answered_at — очередь без сети может прийти не по порядку.
-func (q *Queries) SaveMockAnswer(ctx context.Context, arg SaveMockAnswerParams) (int64, error) {
-	result, err := q.db.Exec(ctx, saveMockAnswer,
-		arg.OptionIds,
-		arg.NumericAnswer,
-		arg.SentenceID,
-		arg.Flagged,
-		arg.AnsweredAt,
-		arg.ElapsedMs,
-		arg.Correct,
-		arg.AttemptID,
-		arg.Part,
-		arg.Position,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// Пачка ответов секции одним запросом (ревью s2 качество п. 15): на позицию остаётся самый поздний по answered_at —
+// очередь без сети может прийти не по порядку. Один ответ на позицию в пачке оставляет сервис (как при записи по
+// очереди): UPDATE … FROM с двумя строками на одну позицию записал бы любую из них.
+func (q *Queries) SaveMockAnswers(ctx context.Context, arg SaveMockAnswersParams) error {
+	_, err := q.db.Exec(ctx, saveMockAnswers, arg.AttemptID, arg.Part, arg.Answers)
+	return err
 }
 
 const saveMockEssay = `-- name: SaveMockEssay :one
