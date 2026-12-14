@@ -122,6 +122,31 @@ describe('черновики эссе на устройстве', () => {
     expect(second.get('u1', 'e1')).toMatchObject({ body: 'Typed in both tabs. More.', sent: false });
     expect(second.acceptedRevision('u1', 'e1')).toBeUndefined();
   });
+  it('поверх отметки «принято» не ложится текст старше принятого; другой текст той же секунды — ложится', () => {
+    const shared = memory();
+    const drafts = new EssayDrafts(() => shared);
+    drafts.save('u1', 'e1', draft('Newest.', 10));
+    drafts.sent('u1', 'e1', draft('Newest.', 10), 7);
+    expect(drafts.save('u1', 'e1', draft('Older, from a closed tab.', 5))).toBe(true);
+    expect(drafts.get('u1', 'e1')).toBeUndefined();
+    expect(drafts.acceptedRevision('u1', 'e1')).toBe(7);
+    drafts.save('u1', 'e1', draft('Another text, same second.', 10));
+    expect(drafts.get('u1', 'e1')).toMatchObject({ body: 'Another text, same second.', sent: false });
+  });
+  it('стереть отметку «принято» — только той версии и только отметку, не черновик под тем же ключом', () => {
+    const shared = memory();
+    const drafts = new EssayDrafts(() => shared);
+    drafts.save('u1', 'e1', draft('Accepted.', 1));
+    drafts.sent('u1', 'e1', draft('Accepted.', 1), 5);
+    drafts.forgetAccepted('u1', 'e1', 4);
+    expect(drafts.acceptedRevision('u1', 'e1')).toBe(5);
+    drafts.save('u1', 'e1', draft('Typed in another tab.', 2));
+    drafts.forgetAccepted('u1', 'e1', 5);
+    expect(drafts.get('u1', 'e1')).toMatchObject({ body: 'Typed in another tab.' });
+    drafts.sent('u1', 'e1', draft('Typed in another tab.', 2), 6);
+    drafts.forgetAccepted('u1', 'e1', 6);
+    expect(drafts.acceptedRevision('u1', 'e1')).toBeUndefined();
+  });
   it('отметку «принято» стирают удаление эссе и выход; при переполнении она уходит первой', async () => {
     const shared = memory();
     const drafts = new EssayDrafts(() => shared);

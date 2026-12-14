@@ -6,7 +6,7 @@ import { BODY, CLAIM, essay, ESSAY_ID, essayServer, INSTRUCTIONS, less, rewrite,
 import { SESSION_KEY } from '../session/session';
 import { bindTrainingSession } from '../training/session';
 import { draftKey, EssayDrafts } from './drafts';
-import { WAIT_LIMIT_MS } from './hooks';
+import { ESSAY_KEY, WAIT_LIMIT_MS } from './hooks';
 import { deliverDrafts, ESSAY_EDITOR_LOCK_PREFIX } from './save';
 import { SCORING_DEADLINE_MS } from './rules';
 
@@ -856,26 +856,53 @@ describe('X9 — два устройства: условная запись и �
     await expect.poll(() => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? 'null')).toEqual({ owner: user().id, accepted: { savedAt: expect.any(String), digest: expect.any(String), revision: 6 } });
   });
 
-  // Внешнее ревью #107: ответ на открытие шёл, пока соседняя вкладка сохраняла, и пришёл старее принятой версии.
-  // Пустым он дал бы удалить эссе без вопроса — экран перечитывает эссе один раз; снова старее — верит серверу.
-  test.each([
-    ['ответ старее принятой версии — эссе перечитано, в поле принятый текст', 'Accepted on the other tab.', 5],
-    ['сервер и после перечитывания старее (откатили) — в поле его текст, отметка стёрта', '', 4],
-  ] as const)('%s', async (_name, expected, finalRevision) => {
+  // Внешнее ревью #107: соседняя вкладка сохранила версию 5, а сюда пришёл текст старее — ответ, шедший во время её
+  // сохранения, или копия кэша без сети. Пустым он дал бы удалить эссе без вопроса.
+  /** Отметка «принято» версии 5; сервер (версия 4) отвечает на открытие по очереди ответами answers, дальше — последним. */
+  function acceptedFive(answers: (server: ReturnType<typeof essayServer>) => Handler[]) {
     const server = essayServer(essay({ body: '', revision: 4 }));
     localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id,
       accepted: { savedAt: new Date().toISOString(), digest: 'stub', revision: 5 } }));
+    const list = answers(server);
     let reads = 0;
-    const get = server.handlers[`GET /api/essays/${ESSAY_ID}`]!;
-    const handlers: Record<string, Handler> = { ...server.handlers, [`GET /api/essays/${ESSAY_ID}`]: async (req) => {
-      reads += 1;
-      if (reads > 1 && finalRevision === 5) return json({ ...server.current(), body: expected, revision: 5 });
-      return get(req);
-    } };
+    const handlers: Record<string, Handler> = { ...server.handlers, [`GET /api/essays/${ESSAY_ID}`]: (req) => list[Math.min(reads++, list.length - 1)]!(req) };
+    return { handlers, reads: () => reads, stub: () => localStorage.getItem(draftKey(ESSAY_ID)) };
+  }
+  const older = (server: ReturnType<typeof essayServer>): Handler => server.handlers[`GET /api/essays/${ESSAY_ID}`]!;
+  const acceptedText = (server: ReturnType<typeof essayServer>): Handler => () => json({ ...server.current(), body: 'Accepted on the other tab.', revision: 5 });
+  test('ответ старее принятой версии — эссе перечитано, в поле принятый текст', async () => {
+    const { handlers, reads } = acceptedFive((server) => [older(server), acceptedText(server)]);
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, handlers);
-    await expect.element(field(screen)).toHaveValue(expected);
-    expect(reads).toBe(2);
-    if (finalRevision === 4) expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    await expect.element(field(screen)).toHaveValue('Accepted on the other tab.');
+    expect(reads()).toBe(2);
+  });
+  test('сервер и после перечитывания старее (откатили) — в поле его текст, отметка стёрта', async () => {
+    const { handlers, reads, stub } = acceptedFive((server) => [older(server)]);
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, handlers);
+    await expect.element(field(screen)).toHaveValue('');
+    expect(reads()).toBe(2);
+    expect(stub()).toBeNull();
+  });
+  test('перечитать не вышло — не откат: отказ с повтором, отметка на месте; повтор — принятый текст', async () => {
+    let down = true;
+    const { handlers, stub } = acceptedFive((server) => [older(server), (req) => down ? apiError(500, 'internal') : acceptedText(server)(req)]);
+    const { screen, queryClient } = await boot(`/exam/essay/${ESSAY_ID}`, handlers);
+    await expect.element(screen.getByRole('heading', { name: 'Не получилось загрузить эссе' })).toBeVisible();
+    expect(field(screen).elements()).toHaveLength(0);
+    expect(stub()).not.toBeNull();
+    await clickRecovering(queryClient, screen.getByRole('button', { name: 'Попробовать снова' }), () => { down = false; });
+    await expect.element(field(screen)).toHaveValue('Accepted on the other tab.');
+  });
+  test('без сети копия кэша старее принятой версии — не она, а ожидание сети', async () => {
+    const { handlers, reads } = acceptedFive((server) => [older(server)]);
+    const { screen, router, queryClient } = await boot('/exam', handlers);
+    queryClient.setQueryData([ESSAY_KEY, user().id, ESSAY_ID], essay({ body: '', revision: 4 }));
+    // Сети нет: запрос стоит на паузе, экран взял бы копию кэша (EssayScreen, «без сети — копия кэша»).
+    onlineManager.setOnline(false);
+    await router.navigate({ to: '/exam/essay/$essayId', params: { essayId: ESSAY_ID } });
+    await expect.element(screen.getByText('Эссе загрузится, когда сеть вернётся.')).toBeVisible();
+    expect(field(screen).elements()).toHaveLength(0);
+    expect(reads()).toBe(0);
   });
   test('сервер откатили на выпуск без версий: сохранения уходят без If-Match, ответ 204 без тела экран не ломает', async () => {
     const server = essayServer(essay({ body: 'Start.' }));

@@ -59,22 +59,23 @@ export function EssayScreen() {
   // оценка), и следующий набор затёр бы на сервере всё эссе. Без сети — копия кэша, текст новее — в черновике устройства.
   // Удалённое (перечитали после 404 сохранения, оценки или правки) — «Эссе не найдено», хотя прошлый ответ ещё в кэше:
   // неудачный перечёт данные не убирает (#78).
-  // Ответ сервера старее версии, которую сервер уже принял с этого устройства: он шёл, пока соседняя вкладка сохраняла
-  // (внешнее ревью #107). Такой текст устарел, а пустым дал бы удалить эссе без вопроса. Перечитать один раз; снова
-  // старее — сервер откатили: верить ему, отметку стереть. Только при открытии: идущее письмо отметка не сбивает — его
-  // же версия приходит в кэш сразу за ней (settle).
+  // Текст старее версии, которую сервер уже принял с этого устройства: ответ шёл, пока соседняя вкладка сохраняла, или
+  // это копия кэша без сети (внешнее ревью #107). Такой текст устарел, а пустым дал бы удалить эссе без вопроса: вместо
+  // него — ожидание. Свежий ответ старее — перечитать один раз; новый успешный ответ снова старее — сервер откатили:
+  // верить ему и стереть ровно ту отметку. Перечитать не вышло (сеть, 5xx) — отказ с повтором, отметка остаётся. Только
+  // при открытии: идущее письмо отметка не сбивает — его же версия приходит в кэш сразу за ней (settle).
   const accepted = essayDrafts.acceptedRevision(owner, essayId);
   const [checked, setChecked] = useState(false);
-  const [rechecked, setRechecked] = useState<number>();
+  const [recheck, setRecheck] = useState<{ accepted: number; since: number }>();
   const fresh = essay.isFetchedAfterMount && essay.data !== undefined;
   const revisionNow = essay.data?.revision;
-  const behind = !checked && fresh && accepted !== undefined && revisionNow !== undefined && accepted > revisionNow;
+  const behind = !checked && accepted !== undefined && revisionNow !== undefined && accepted > revisionNow;
   useEffect(() => {
     if (checked || !fresh || essay.fetchStatus !== 'idle') return;
     if (!behind) setChecked(true);
-    else if (rechecked !== accepted) { setRechecked(accepted); void essay.refetch(); }
-    else { essayDrafts.remove(owner, essayId); setChecked(true); }
-  }, [checked, fresh, behind, rechecked, accepted, essay, owner, essayId]);
+    else if (recheck?.accepted !== accepted) { setRecheck({ accepted: accepted!, since: essay.dataUpdatedAt }); void essay.refetch(); }
+    else if (essay.dataUpdatedAt > recheck.since) { essayDrafts.forgetAccepted(owner, essayId, recheck.accepted); setChecked(true); }
+  }, [checked, fresh, behind, recheck, accepted, essay, owner, essayId]);
   const data = !gone && !behind && (essay.isFetchedAfterMount || !online || essay.fetchStatus === 'paused') ? essay.data : undefined;
   if (data?.evaluation) return <ScoreView key={data.id} essay={data} evaluation={data.evaluation} close={close} />;
   if (data) return <WriteView key={data.id} essay={data} fresh={essay.isFetchedAfterMount} close={close} />;

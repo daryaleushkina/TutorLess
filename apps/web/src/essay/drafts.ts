@@ -161,10 +161,12 @@ export class EssayDrafts {
       const at = Date.parse(draft.savedAt);
       if (storedAt > at || (storedAt === at && stored.body === draft.body)) return true;
     }
-    // Этот текст сервер уже принял (сохранила соседняя вкладка, а здесь отправка не удалась): на устройство он не
-    // возвращается — ни копией, ни в «не отправлено» (внешнее ревью #107).
+    // Этот текст сервер уже принял (сохранила соседняя вкладка, а здесь отправка не удалась) или принял новее (вкладка
+    // без сети закрылась со старым): на устройство он не возвращается — ни копией, ни в «не отправлено», и ложного выбора
+    // версии при открытии не будет (внешнее ревью #107). Другой текст с той же отметкой — пишется, как у черновиков.
     const accepted = this.acceptedEntry(owner, id);
-    if (accepted?.savedAt === draft.savedAt && accepted.digest === digest(draft.body)) return true;
+    if (accepted && (Date.parse(accepted.savedAt) > Date.parse(draft.savedAt)
+      || accepted.savedAt === draft.savedAt && accepted.digest === digest(draft.body))) return true;
     // Отметка «в пути» переживает новый набор той же вкладки: ответ на ушедший текст ещё может не прийти. Набор
     // соседней вкладки её сбрасывает — к её тексту чужое сохранение не относится.
     const sending = this.read(draftKey(id))?.tab === this.tab ? stored?.sending : undefined;
@@ -229,6 +231,11 @@ export class EssayDrafts {
   /** Версия, которую сервер последней принял с этого устройства (любой вкладки); черновика при этом нет. */
   acceptedRevision(owner: string, id: string): number | undefined {
     return this.acceptedEntry(owner, id)?.revision;
+  }
+
+  /** Стереть отметку «принято» этой версии — только её: соседняя вкладка могла уже положить под ключ новый черновик. */
+  forgetAccepted(owner: string, id: string, revision: number): void {
+    if (this.acceptedEntry(owner, id)?.revision === revision) this.drop(draftKey(id));
   }
 
   /**
