@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/sync/semaphore"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/essay"
+	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
 	"github.com/daryaleushkina/greprepapp/server/internal/truncate"
 )
 
@@ -185,6 +187,13 @@ func (s *Service) reserveEssay(ctx context.Context, r essayReservation) (run ess
 		if err := q.LockUserScope(tctx, db.LockUserScopeParams{Scope: "essays", UserID: r.user.ID}); err != nil {
 			return fmt.Errorf("lock user essays: %w", err)
 		}
+		// Эссе прочитано до блокировки, и удаление (#78, под той же блокировкой) могло встать между: под ней эссе
+		// перечитывается — удалённое отвечает 404, как любое удалённое, а не 500 на внешнем ключе записи оценки.
+		if _, err := q.GetEssay(tctx, db.GetEssayParams{ID: r.params.EssayID, UserID: r.user.ID}); errors.Is(err, pgx.ErrNoRows) {
+			return essayNotFound()
+		} else if err != nil {
+			return fmt.Errorf("get essay: %w", err)
+		}
 		if r.kind == "score" {
 			last, err := q.LatestEssayScore(tctx, r.params.EssayID)
 			switch {
@@ -232,6 +241,10 @@ func (s *Service) reserveEssay(ctx context.Context, r essayReservation) (run ess
 		}
 		r.params.CreatedAt = now
 		row, err := q.CreateEssayEvaluation(tctx, r.params)
+		if pgerr.Is(err, pgerrcode.ForeignKeyViolation) {
+			// Эссе или человека удалили в обход блокировки (удаление человека каскадом, правка руками): их уже нет.
+			return essayNotFound()
+		}
 		if err != nil {
 			return fmt.Errorf("create essay evaluation: %w", err)
 		}
