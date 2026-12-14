@@ -923,9 +923,10 @@ private fun SessionHeader(
                         tint = Gp.colors.text,
                     )
                 }
-                // Место кнопки калькулятора справа уравновешено слева: счётчик Quant стоит там же, где у Verbal, и не
-                // прыгает, когда кнопка исчезает после «Проверить» (обзор интерфейса 15.12.2026).
-                if (calculatorSlot) Spacer(Modifier.size(GpSize.tapTarget))
+                // «Практика»: место кнопки калькулятора справа уравновешено слева — счётчик Quant стоит там же, где у
+                // Verbal, и не прыгает, когда кнопка исчезает после «Проверить» (обзор интерфейса 15.12.2026). В «Проверке»
+                // кнопка не исчезает (разбора нет), а справа и так флажок и список: место таймера не отдаётся.
+                if (calculatorSlot && !s.training.isCheck) Spacer(Modifier.size(GpSize.tapTarget))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     val remaining = s.remainingSeconds
                     if (remaining != null) {
