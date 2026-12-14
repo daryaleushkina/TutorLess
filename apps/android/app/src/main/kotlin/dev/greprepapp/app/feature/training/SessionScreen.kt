@@ -35,18 +35,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -59,8 +66,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.greprepapp.api.models.NumericEntry
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.app.R
@@ -69,6 +78,13 @@ import dev.greprepapp.app.feature.theory.TheoryLinks
 import dev.greprepapp.app.feature.theory.theoryReview
 import dev.greprepapp.app.feature.training.SessionViewModel.Screen
 import dev.greprepapp.app.feature.training.SessionViewModel.UiState
+import dev.greprepapp.app.feature.training.calculator.CalculatorPanel
+import dev.greprepapp.app.feature.training.calculator.CalculatorTransfer
+import dev.greprepapp.app.feature.training.calculator.CalculatorUi
+import dev.greprepapp.app.feature.training.calculator.CalculatorWindowHost
+import dev.greprepapp.app.feature.training.calculator.CalculatorFields
+import dev.greprepapp.app.feature.training.calculator.LocalCalculatorFields
+import dev.greprepapp.app.feature.training.calculator.LocalCalculatorFolded
 import dev.greprepapp.app.ui.EmptyState
 import dev.greprepapp.app.ui.StatusLine
 import dev.greprepapp.app.ui.label
@@ -110,6 +126,12 @@ class SessionActions(
     val onReview: () -> Unit = {},
     val onRepeat: () -> Unit = {},
     val onTopic: (String) -> Unit = {},
+    val onCalculator: () -> Unit = {},
+    val onCalculatorClose: () -> Unit = {},
+    val onCalculatorKey: (String) -> Unit = {},
+    val onCalculatorFold: () -> Unit = {},
+    val onCalculatorMove: (IntOffset) -> Unit = {},
+    val onCalculatorTransfer: (String) -> Unit = {},
 )
 
 /** Сессия тренировки: вопрос за вопросом, а в конце — итог (макеты R3–R6, R9, R14, R15). */
@@ -135,11 +157,13 @@ fun SessionScreen(
         }
     }
     val overview = (state as? UiState.Active)?.screen?.overview == true
+    val calculator by viewModel.calculator.collectAsStateWithLifecycle()
     // «Назад» со списка вопросов — к вопросу, а не прочь из тренировки.
     BackHandler(enabled = overview, onBack = viewModel::closeOverview)
     SessionContent(
         state = state,
         repeat = repeat,
+        calculator = calculator,
         actions =
             SessionActions(
                 onClose = {
@@ -177,6 +201,12 @@ fun SessionScreen(
                 onReview = onReview,
                 onRepeat = viewModel::repeatMistakes,
                 onTopic = viewModel::repeatTopic,
+                onCalculator = viewModel::toggleCalculator,
+                onCalculatorClose = viewModel::closeCalculator,
+                onCalculatorKey = viewModel::calculatorKey,
+                onCalculatorFold = viewModel::foldCalculator,
+                onCalculatorMove = viewModel::moveCalculator,
+                onCalculatorTransfer = viewModel::transferCalculator,
             ),
         modifier = modifier,
         theory = TheoryLinks(onOpen = onTheory),
@@ -190,6 +220,7 @@ fun SessionContent(
     actions: SessionActions,
     modifier: Modifier = Modifier,
     theory: TheoryLinks? = null,
+    calculator: CalculatorUi = CalculatorUi(),
 ) {
     val screen = (state as? UiState.Active)?.screen
     var exitConfirmation by rememberSaveable { mutableStateOf(false) }
@@ -230,12 +261,21 @@ fun SessionContent(
             onReview = actions.onReview,
             onRepeat = actions.onRepeat,
             onTopic = actions.onTopic,
+            onCalculator = actions.onCalculator,
+            onCalculatorClose = actions.onCalculatorClose,
+            onCalculatorKey = actions.onCalculatorKey,
+            onCalculatorFold = actions.onCalculatorFold,
+            onCalculatorMove = actions.onCalculatorMove,
+            onCalculatorTransfer = actions.onCalculatorTransfer,
         )
     BackHandler(enabled = screen != null && !screen.training.isFinished && !screen.overview) { close() }
+    // «Назад» с открытым калькулятором закрывает его, а не тренировку (как кнопка «Назад» Telegram у веба): обработчик,
+    // добавленный позже, срабатывает первым.
+    BackHandler(enabled = calculator.open && screen?.calculatorAvailable == true, onBack = actions.onCalculatorClose)
     TrainingKeyboard(onKey = { key ->
         screen != null && !exitConfirmation && !finishConfirmation && sessionKey(key, screen, repeat, guarded)
     }, modifier = modifier) {
-        SessionBody(state, repeat, guarded, theory = theory)
+        SessionBody(state, repeat, guarded, theory = theory, calculator = calculator)
     }
     if (screen?.overview == true && !screen.training.isFinished) {
         TrainingSheet(onDismiss = actions.onCloseOverview, tag = "overview") {
@@ -347,6 +387,7 @@ private fun SessionBody(
     actions: SessionActions,
     modifier: Modifier = Modifier,
     theory: TheoryLinks? = null,
+    calculator: CalculatorUi = CalculatorUi(),
 ) {
     when (state) {
         UiState.Loading -> {
@@ -384,7 +425,7 @@ private fun SessionBody(
                     }
 
                     else -> {
-                        QuestionPane(s, section, actions, repeat, theory)
+                        QuestionPane(s, section, actions, repeat, theory, calculator)
                     }
                 }
             }
@@ -446,76 +487,159 @@ private fun QuestionPane(
     actions: SessionActions,
     repeat: SessionViewModel.RepeatState,
     theory: TheoryLinks?,
+    calculator: CalculatorUi = CalculatorUi(),
 ) {
-    Scaffold(
-        containerColor = Color.Transparent,
-        topBar = { SessionHeader(s, section, actions) },
-        bottomBar = {
-            Column(Modifier.imePadding()) {
-                repeat.problem?.let { StatusLine(R.drawable.ic_error, startProblemText(it), Modifier.testTag("topic.problem")) }
-                QuestionActions(s, actions)
-            }
-        },
-    ) { padding ->
-        val question: @Composable () -> Unit = {
-            if (s.browsingPast) {
-                StatusLine(
-                    R.drawable.ic_resume,
-                    stringResource(R.string.question_past_notice, s.position + 1, s.frontier + 1),
-                )
-            }
-            // Рисунок — часть условия: над вердиктом и вопросом, как у веба (FigureQuestion).
-            s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } }
-            if (s.revealed) AnswerVerdict(s.question, s.training.answer(s.position), s.explanationInEnglish())
-            QuestionHeading(s.question, section, onReport = { actions.onReport(s.position) })
-            QuestionBody(s, actions)
-        }
+    // Калькулятор (R13): в Quant, пока отвечают. Ушли с ответа (разбор, список вопросов, итог) — он закрывается, как у веба.
+    val shown = s.calculatorAvailable && calculator.open
+    LaunchedEffect(s.calculatorAvailable) { if (!s.calculatorAvailable && calculator.open) actions.onCalculatorClose() }
+    val window = Gp.isWide
+    val button = remember { FocusRequester() }
+    var wasShown by remember { mutableStateOf(shown) }
+    // Закрыли калькулятор — фокус возвращается на его кнопку: с клавиатуры можно открыть снова и листать вопросы.
+    LaunchedEffect(shown) {
+        if (wasShown && !shown && s.calculatorAvailable) button.requestFocus()
+        wasShown = shown
+    }
+    val fields = remember(s.question.id) { CalculatorFields() }
+    var sheetHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val transfer = calculator.transfer?.takeIf { it.questionId == s.question.id }
+    var areaPadding by remember { mutableStateOf(PaddingValues()) }
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(
+            LocalCalculatorFields provides fields,
+            LocalCalculatorFolded provides (shown && !window && calculator.collapsed),
+        ) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                topBar = {
+                    SessionHeader(
+                        s,
+                        section,
+                        actions,
+                        calculatorButton = if (s.calculatorAvailable) CalculatorButton(calculator.open, button) else null,
+                    )
+                },
+                bottomBar = {
+                    Column(Modifier.imePadding()) {
+                        repeat.problem?.let { StatusLine(R.drawable.ic_error, startProblemText(it), Modifier.testTag("topic.problem")) }
+                        QuestionActions(s, actions)
+                    }
+                },
+            ) { scaffold ->
+                areaPadding = scaffold
+                // Шторка лежит поверх низа экрана: вопрос заканчивается над ней, и любую его строку можно поднять над шторкой.
+                val padding: PaddingValues =
+                    if (shown && !window) {
+                        val sheet = with(density) { sheetHeight.toDp() }
+                        object : PaddingValues by scaffold {
+                            override fun calculateBottomPadding() = maxOf(scaffold.calculateBottomPadding(), sheet)
+                        }
+                    } else {
+                        scaffold
+                    }
+                val question: @Composable () -> Unit = {
+                    if (s.browsingPast) {
+                        StatusLine(
+                            R.drawable.ic_resume,
+                            stringResource(R.string.question_past_notice, s.position + 1, s.frontier + 1),
+                        )
+                    }
+                    // Рисунок — часть условия: над вердиктом и вопросом, как у веба (FigureQuestion).
+                    s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } }
+                    if (s.revealed) AnswerVerdict(s.question, s.training.answer(s.position), s.explanationInEnglish())
+                    QuestionHeading(s.question, section, onReport = { actions.onReport(s.position) })
+                    QuestionBody(s, actions, transfer)
+                }
 
-        val companion: @Composable () -> Unit = {
-            if (s.revealed && (!s.browsingPast || s.pastExplanation)) {
-                ExplanationPanel(
-                    question = s.question,
-                    answer = s.training.answer(s.position),
-                    english = s.explanationInEnglish(),
-                    whyNotOpen = s.whyNotOpen,
-                    onLanguage = actions.onLanguage,
-                    onToggleWhyNot = actions.onToggleWhyNot,
-                    onTopic = null,
-                    topicStarting = repeat.starting,
-                    modifier = Modifier.padding(top = GpSpace.s8),
-                    theory = theory,
-                )
-            } else if (s.browsingPast) {
-                LinkText(
-                    stringResource(R.string.question_show_explanation),
-                    actions.onPastExplanation,
-                    Modifier.testTag("question.showExplanation"),
-                )
+                val companion: @Composable () -> Unit = {
+                    if (s.revealed && (!s.browsingPast || s.pastExplanation)) {
+                        ExplanationPanel(
+                            question = s.question,
+                            answer = s.training.answer(s.position),
+                            english = s.explanationInEnglish(),
+                            whyNotOpen = s.whyNotOpen,
+                            onLanguage = actions.onLanguage,
+                            onToggleWhyNot = actions.onToggleWhyNot,
+                            onTopic = null,
+                            topicStarting = repeat.starting,
+                            modifier = Modifier.padding(top = GpSpace.s8),
+                            theory = theory,
+                        )
+                    } else if (s.browsingPast) {
+                        LinkText(
+                            stringResource(R.string.question_show_explanation),
+                            actions.onPastExplanation,
+                            Modifier.testTag("question.showExplanation"),
+                        )
+                    }
+                }
+                if (s.question.passage != null && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
+                    ReadingQuestionLayout(
+                        padding = padding,
+                        question = s.question,
+                        firstForPassage =
+                            s.training.session.items
+                                .take(s.position)
+                                .none { it.question.passage?.id == s.question.passage?.id },
+                        revealed = s.revealed,
+                    ) {
+                        question()
+                        if (s.revealed) companion()
+                    }
+                } else if (Gp.isWide && s.revealed && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
+                    TrainingSplit(padding, "question", question, companion)
+                } else {
+                    SessionColumn(padding = padding, tag = "question") {
+                        question()
+                        if (s.revealed) companion()
+                    }
+                }
             }
         }
-        if (s.question.passage != null && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
-            ReadingQuestionLayout(
-                padding = padding,
-                question = s.question,
-                firstForPassage =
-                    s.training.session.items
-                        .take(s.position)
-                        .none { it.question.passage?.id == s.question.passage?.id },
-                revealed = s.revealed,
-            ) {
-                question()
-                if (s.revealed) companion()
-            }
-        } else if (Gp.isWide && s.revealed && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
-            TrainingSplit(padding, "question", question, companion)
-        } else {
-            SessionColumn(padding = padding, tag = "question") {
-                question()
-                if (s.revealed) companion()
+        if (shown) {
+            val transferTo = if (s.question.numericEntry?.format == NumericEntry.Format.NUMBER) actions.onCalculatorTransfer else null
+            if (window) {
+                CalculatorWindowHost(
+                    calculator,
+                    s.question.id,
+                    areaPadding,
+                    fields.union,
+                    actions.onCalculatorMove,
+                ) { placement, drag, dragEnd, swap ->
+                    CalculatorPanel(
+                        calculator,
+                        window = true,
+                        onKey = actions.onCalculatorKey,
+                        onClose = actions.onCalculatorClose,
+                        onCollapse = actions.onCalculatorFold,
+                        modifier = placement,
+                        onTransfer = transferTo,
+                        onDrag = drag,
+                        onDragEnd = dragEnd,
+                        onSwap = swap,
+                    )
+                }
+            } else {
+                CalculatorPanel(
+                    calculator,
+                    window = false,
+                    onKey = actions.onCalculatorKey,
+                    onClose = actions.onCalculatorClose,
+                    onCollapse = actions.onCalculatorFold,
+                    modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { sheetHeight = it.height },
+                    onTransfer = transferTo,
+                )
             }
         }
     }
 }
+
+/** Кнопка калькулятора в шапке сессии: открыт — подсвечена, как у веба (aria-expanded). */
+private class CalculatorButton(
+    val open: Boolean,
+    val focus: FocusRequester,
+)
 
 /** Колонка сессии: на планшете — не шире 720 и по центру (режим фокуса, DESIGN.md «Навигация»). */
 @Composable
@@ -564,6 +688,7 @@ private fun QuestionHeading(
 private fun QuestionBody(
     s: Screen,
     actions: SessionActions,
+    transfer: CalculatorTransfer? = null,
 ) {
     QuestionContent(
         s.question,
@@ -572,6 +697,7 @@ private fun QuestionBody(
         onEditResponse = actions.onEditResponse,
         selectionLimitHit = s.selectionLimitHit,
         includePassage = false,
+        transfer = transfer,
     )
 }
 
@@ -729,6 +855,7 @@ private fun SessionHeader(
     s: Screen,
     section: StudySection,
     actions: SessionActions,
+    calculatorButton: CalculatorButton? = null,
 ) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = GpLayout.sessionMax).fillMaxWidth().statusBarsPadding()) {
@@ -774,6 +901,18 @@ private fun SessionHeader(
                     PreviousButton(s, actions)
                 } else {
                     Spacer(Modifier.size(GpSize.tapTarget))
+                }
+                calculatorButton?.let { calculator ->
+                    IconButton(
+                        onClick = actions.onCalculator,
+                        modifier =
+                            Modifier
+                                .focusRequester(calculator.focus)
+                                .then(if (calculator.open) Modifier.background(Gp.colors.surface3, CircleShape) else Modifier)
+                                .testTag("session.calculator"),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_calculate), stringResource(R.string.calculator), tint = Gp.colors.text)
+                    }
                 }
             }
             // Счётчик уже озвучивает номер: декоративная полоса не дублирует его для TalkBack.

@@ -18,6 +18,7 @@ import androidx.lifecycle.viewModelScope
 import dev.greprepapp.app.feature.training.NumericResponse
 import dev.greprepapp.app.feature.training.SessionViewModel
 import dev.greprepapp.app.feature.training.StartResult
+import dev.greprepapp.app.feature.training.calculator.SessionCalculators
 import dev.greprepapp.app.testing.Fixtures
 import dev.greprepapp.app.testing.MainDispatcherRule
 import dev.greprepapp.app.testing.NewQuestionFixtures
@@ -58,7 +59,13 @@ class NumericProcessRestoreFlowTest {
             val models = mutableListOf<SessionViewModel>()
             val restorer = StateRestorationTester(compose)
             restorer.setContent {
-                val vm = remember { SessionViewModel(id, graph.trainings, graph.clock, graph.ticker).also { models += it } }
+                val vm =
+                    remember {
+                        SessionViewModel(id, graph.trainings, graph.clock, graph.ticker, SessionCalculators()).also {
+                            models +=
+                                it
+                        }
+                    }
                 DisposableEffect(vm) { onDispose { vm.viewModelScope.cancel() } }
                 val state by vm.state.collectAsState()
                 val screen = (state as? SessionViewModel.UiState.Active)?.screen

@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.TrainingMode
 import dev.greprepapp.app.feature.training.SessionViewModel.UiState
+import dev.greprepapp.app.feature.training.calculator.SessionCalculators
 import dev.greprepapp.app.testing.Fixtures
 import dev.greprepapp.app.testing.MainDispatcherRule
 import dev.greprepapp.app.testing.Reply
@@ -42,7 +43,7 @@ class SessionViewModelTest {
         graph = TestGraph(this, main.dispatcher, folder.root, token = "token-1").also { it.settle() }
         graph.trainingsApi.start = Reply.Ok(Fixtures.session(*questions, mode = mode).copy(exam = exam))
         val id = (graph.trainings.start(Fixtures.timedPreset.request) as StartResult.Started).trainingId
-        val vm = SessionViewModel(id, graph.trainings, graph.clock, graph.ticker)
+        val vm = SessionViewModel(id, graph.trainings, graph.clock, graph.ticker, SessionCalculators())
         advanceUntilIdle()
         return vm
     }
@@ -273,7 +274,7 @@ class SessionViewModelTest {
             advanceUntilIdle()
             first.next()
             advanceUntilIdle()
-            val again = SessionViewModel(first.screen.training.id, graph.trainings, graph.clock, graph.ticker)
+            val again = SessionViewModel(first.screen.training.id, graph.trainings, graph.clock, graph.ticker, SessionCalculators())
             advanceUntilIdle()
             assertEquals(1, again.screen.position)
             assertFalse(again.screen.revealed)
@@ -352,7 +353,7 @@ class SessionViewModelTest {
     fun missingTrainingSaysSo() =
         runTest(main.dispatcher) {
             graph = TestGraph(this, main.dispatcher, folder.root, token = "token-1").also { it.settle() }
-            val vm = SessionViewModel("gone", graph.trainings, graph.clock, graph.ticker)
+            val vm = SessionViewModel("gone", graph.trainings, graph.clock, graph.ticker, SessionCalculators())
             advanceUntilIdle()
             assertEquals(UiState.Missing, vm.state.value)
         }

@@ -1,5 +1,6 @@
 package dev.greprepapp.app.flow
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
@@ -23,10 +24,12 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -481,6 +484,51 @@ class NewQuestionTypesFlowTest {
         click("review.item.1")
         assertFigure(Q.figureLine)
         assertCapabilities()
+    }
+
+    // Калькулятор R13 (как у веба, e2e calculator): кнопка в шапке Quant, ETS-счёт, перенос числа в поле ответа —
+    // по-русски с запятой, будто набрали; у дроби переноса нет; клавиатура считает, Esc и «Назад» закрывают калькулятор,
+    // а не тренировку; после «Проверить» калькулятора нет.
+    @Test fun theCalculatorTransfersItsDisplayIntoTheNumberField() {
+        start(Q.number, Q.fraction)
+        click("session.calculator")
+        "18×1.25=".forEach { click("calculator.key.$it") }
+        compose.onNodeWithTag("calculator.result").assertTextEquals("22,5")
+        click("calculator.transfer")
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("calculator")).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("numeric.number").assertTextContains("22,5")
+        click("question.check")
+        waitFor("explanation")
+        compose.onNodeWithTag("session.calculator").assertDoesNotExist()
+        click("question.next")
+        waitFor("numeric.numerator")
+        click("session.calculator")
+        // Память и число живут до итога: на следующем вопросе — то же число.
+        compose.onNodeWithTag("calculator.result").assertTextEquals("22,5")
+        compose.onNodeWithTag("calculator.transfer").assertDoesNotExist()
+        compose.onNodeWithTag("calculator").performKeyInput {
+            pressKey(Key.C)
+            pressKey(Key.Delete)
+            pressKey(Key.One)
+            pressKey(Key.Plus)
+            pressKey(Key.Two)
+            pressKey(Key.Enter)
+        }
+        compose.onNodeWithTag("calculator.result").assertTextEquals("3")
+        compose.onNodeWithTag("calculator").performKeyInput { pressKey(Key.Escape) }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("calculator")).fetchSemanticsNodes().isEmpty() }
+        click("session.calculator")
+        Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("calculator")).fetchSemanticsNodes().isEmpty() }
+        waitFor("numeric.numerator")
+        compose.waitUntil(10_000) { server.answers.flatMap { it.answers }.any { it.position == 0 } }
+        assertEquals("22.5", server.answers.flatMap { it.answers }.first { it.position == 0 }.numericAnswer?.number)
+    }
+
+    // Калькулятор — только в Quant (у веба — по разделу сессии).
+    @Test fun verbalHasNoCalculator() {
+        start(Q.sentence)
+        compose.onNodeWithTag("session.calculator").assertDoesNotExist()
     }
 
     // Сквозная сессия всех форм GRE (как у веба, e2e/figures.ts, allTypesSession): каждый выбор переживает пересоздание

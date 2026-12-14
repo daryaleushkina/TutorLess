@@ -3,6 +3,7 @@ package dev.greprepapp.app.feature.training
 import androidx.lifecycle.viewModelScope
 import dev.greprepapp.api.models.NumericAnswer
 import dev.greprepapp.api.models.NumericEntry
+import dev.greprepapp.app.feature.training.calculator.SessionCalculators
 import dev.greprepapp.app.testing.Fixtures
 import dev.greprepapp.app.testing.MainDispatcherRule
 import dev.greprepapp.app.testing.Reply
@@ -56,7 +57,7 @@ class ResponseSessionTest {
             questions.forEachIndexed { index, q ->
                 g.trainingsApi.start = Reply.Ok(Fixtures.session(q, id = "typed-$index"))
                 val id = (g.trainings.start(Fixtures.lastPreset.request) as StartResult.Started).trainingId
-                val vm = SessionViewModel(id, g.trainings, g.clock, g.ticker)
+                val vm = SessionViewModel(id, g.trainings, g.clock, g.ticker, SessionCalculators())
                 advanceUntilIdle()
                 vm.respond(responses[index])
                 advanceUntilIdle()
@@ -75,7 +76,7 @@ class ResponseSessionTest {
                 assertEquals(responses[index], disk.answer(0)?.response)
                 assertEquals(1, TrainingRules.result(disk).correct)
                 vm.viewModelScope.cancel()
-                val resumed = SessionViewModel(id, g.trainings, g.clock, g.ticker)
+                val resumed = SessionViewModel(id, g.trainings, g.clock, g.ticker, SessionCalculators())
                 advanceUntilIdle()
                 assertEquals(responses[index], (resumed.state.value as SessionViewModel.UiState.Active).screen.response)
                 resumed.respond(Response.Options())

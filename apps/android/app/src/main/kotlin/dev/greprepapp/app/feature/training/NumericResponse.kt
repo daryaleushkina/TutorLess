@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -32,6 +35,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -52,6 +57,9 @@ import dev.greprepapp.api.models.NumericAnswer
 import dev.greprepapp.api.models.NumericEntry
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.app.R
+import dev.greprepapp.app.feature.training.calculator.CalculatorTransfer
+import dev.greprepapp.app.feature.training.calculator.LocalCalculatorFields
+import dev.greprepapp.app.feature.training.calculator.LocalCalculatorFolded
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.MathFamily
 import greprep.design.GpLayout
@@ -70,6 +78,7 @@ internal fun NumericResponse(
     response: Response,
     revealed: Boolean,
     onEdit: (ResponseEdit) -> Unit,
+    transfer: CalculatorTransfer? = null,
 ) {
     val format = checkNotNull(question.numericEntry).format
     val value = (response as? Response.Numeric)?.value ?: NumericAnswer()
@@ -98,6 +107,17 @@ internal fun NumericResponse(
         val next = if (candidate.isComplete(question)) candidate else Response.Options()
         emitted = next
         onEdit { ResponseChange(next) }
+    }
+    // Число из калькулятора (Transfer Display) встаёт в поле так, будто его набрали, — как externalValue у веба. Один
+    // перенос — один раз: после поворота экрана поле не затирает то, что человек поправил после переноса.
+    var applied by rememberSaveable(question.id) { mutableIntStateOf(0) }
+    LaunchedEffect(transfer?.id) {
+        if (transfer == null || transfer.questionId != question.id || transfer.id <= applied || revealed) return@LaunchedEffect
+        applied = transfer.id
+        if (format == NumericEntry.Format.NUMBER) {
+            number = transfer.text
+            publish()
+        }
     }
     // После выгрузки процесса поле восстанавливается раньше новой ViewModel: возвращаем ей черновик.
     LaunchedEffect(question.id) {
@@ -136,7 +156,17 @@ internal fun NumericResponse(
     }
     PlainPrompt(question)
     val fieldMax = minOf(GpLayout.textMax, GpSize.button * 3 * LocalDensity.current.fontScale.coerceAtLeast(1f))
-    Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s12), modifier = Modifier.fillMaxWidth()) {
+    val folded = LocalCalculatorFolded.current
+    val reveal = remember { BringIntoViewRequester() }
+    // Шторку калькулятора свернули ради поля — поле встаёт в видимую часть над ней.
+    LaunchedEffect(folded) { if (folded && !revealed) reveal.bringIntoView() }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(GpSpace.s12),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .bringIntoViewRequester(reveal),
+    ) {
         // Ширину держит само поле: единицы у числа стоят снаружи и не должны его сжимать (#45); у дроби единиц нет.
         Column(
             if (format == NumericEntry.Format.NUMBER) Modifier.fillMaxWidth() else Modifier.widthIn(max = fieldMax),
@@ -235,6 +265,7 @@ private fun NumericField(
     unitAfter: String? = null,
     fieldMax: Dp = Dp.Unspecified,
 ) {
+    val fields = LocalCalculatorFields.current
     // #45: единицы — подписью снаружи по бокам поля, как в R11 и на вебе; чтение экрана слышит их в описании поля,
     // а сами подписи от него скрыты, чтобы не звучать дважды.
     val unitStyle = Gp.type.sessionCount.copy(fontFamily = MathFamily, color = Gp.colors.text2)
@@ -257,6 +288,7 @@ private fun NumericField(
                         modifier
                             .weight(1f, fill = false)
                             .widthIn(max = fieldMax)
+                            .onGloballyPositioned { if (!readOnly) fields?.report(tag, it.boundsInRoot()) }
                             .testTag(tag)
                             .onKeyEvent {
                                 // TextField обрабатывает KeyDown; его KeyUp тоже принадлежит полю, а не навигации.

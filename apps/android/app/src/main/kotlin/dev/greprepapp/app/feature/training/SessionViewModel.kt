@@ -1,5 +1,6 @@
 package dev.greprepapp.app.feature.training
 
+import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.assisted.Assisted
@@ -7,9 +8,14 @@ import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.greprepapp.api.models.Question
+import dev.greprepapp.api.models.Section
 import dev.greprepapp.api.models.TrainingMode
 import dev.greprepapp.api.models.TrainingRequest
 import dev.greprepapp.app.core.Ticker
+import dev.greprepapp.app.feature.training.calculator.CalculatorTransfer
+import dev.greprepapp.app.feature.training.calculator.CalculatorUi
+import dev.greprepapp.app.feature.training.calculator.SessionCalculators
+import dev.greprepapp.app.feature.training.calculator.pressCalculator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,6 +42,7 @@ class SessionViewModel
         private val repository: TrainingRepository,
         private val clock: Clock,
         private val ticker: Ticker,
+        private val calculators: SessionCalculators,
     ) : ViewModel() {
         @AssistedFactory
         interface Factory {
@@ -72,6 +79,10 @@ class SessionViewModel
 
             /** «Практика»: ответ уже проверен — виден разбор. */
             val revealed: Boolean get() = !training.isCheck && training.answer(position) != null
+
+            /** Калькулятор (R13) — только в Quant и только пока отвечают: до разбора, вне списка вопросов и итога, как у веба. */
+            val calculatorAvailable: Boolean
+                get() = training.session.section == Section.QUANT && !revealed && !overview && !training.isFinished
             val flagged: Boolean get() = flaggedAt(position)
             val canCheck: Boolean get() = response.isComplete(question)
             val missing: List<Int> get() = response.missingGroups(question)
@@ -153,7 +164,34 @@ class SessionViewModel
             )
         }
 
+        /** Калькулятор этой сессии (R13): живёт до итога, как у веба. */
+        val calculator: StateFlow<CalculatorUi> = calculators.of(trainingId)
+
+        fun toggleCalculator() =
+            calculators.update(trainingId) { if (it.open) it.copy(open = false) else it.copy(open = true, collapsed = false) }
+
+        fun closeCalculator() = calculators.update(trainingId) { it.copy(open = false) }
+
+        fun foldCalculator() = calculators.update(trainingId) { it.copy(collapsed = !it.collapsed) }
+
+        fun calculatorKey(key: String) = calculators.update(trainingId) { it.copy(state = pressCalculator(it.state, key)) }
+
+        fun moveCalculator(position: IntOffset) = calculators.update(trainingId) { it.copy(position = position) }
+
+        /** Перенос в поле ответа (Transfer Display): число встаёт в поле, калькулятор закрывается, как у веба. */
+        fun transferCalculator(text: String) {
+            val question = screen()?.question ?: return
+            calculators.update(trainingId) {
+                it.copy(open = false, transfer = CalculatorTransfer((it.transfer?.id ?: 0) + 1, question.id, text))
+            }
+        }
+
         init {
+            viewModelScope.launch {
+                // Итог тренировки: число и память калькулятора больше не нужны.
+                repository.training(trainingId).filterNotNull().first { it.isFinished }
+                calculators.clear(trainingId)
+            }
             viewModelScope.launch {
                 // Экран встаёт на вопрос, где человек остановился; у «Проверки» включается таймер.
                 val training = repository.training(trainingId).filterNotNull().first()

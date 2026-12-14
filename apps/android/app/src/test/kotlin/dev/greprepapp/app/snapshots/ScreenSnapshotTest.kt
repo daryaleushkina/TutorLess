@@ -421,6 +421,15 @@ class ScreenSnapshotTest(
 
     @Test fun figureReviewItem() = snap("b-figure-review-item") { TrainingScreens.ReviewItem(TrainingScreens.figureReview, position = 1) }
 
+    // Калькулятор R13 (как снимки веба calculator-*): шторка, «Крупнее», свёрнутая до дисплея, ошибка.
+    @Test fun calculator() = snap("b-calculator") { NewTrainingScreens.Screen("calculator") }
+
+    @Test fun calculatorLarge() = snap("b-calculator-large", large = true) { NewTrainingScreens.Screen("calculator") }
+
+    @Test fun calculatorCollapsed() = snap("b-calculator-collapsed") { NewTrainingScreens.Screen("calculator-collapsed") }
+
+    @Test fun calculatorError() = snap("b-calculator-error") { NewTrainingScreens.Screen("calculator-error") }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

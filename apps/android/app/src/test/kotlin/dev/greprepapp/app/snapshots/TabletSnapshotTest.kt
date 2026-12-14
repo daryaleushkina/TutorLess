@@ -507,6 +507,11 @@ class TabletSnapshotTest(
             large = true,
         ) { NewTrainingScreens.Screen("figure-table-wide") }
 
+    // Калькулятор на планшете — окно над вопросом, как на сайте и iPad (решение Даши 15.12.2026).
+    @Test fun calculatorWindow() = snap("tablet-b-calculator") { NewTrainingScreens.Screen("calculator") }
+
+    @Test fun calculatorWindowLarge() = snap("tablet-b-calculator-large", large = true) { NewTrainingScreens.Screen("calculator") }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
