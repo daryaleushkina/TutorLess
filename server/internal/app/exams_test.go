@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -14,6 +15,10 @@ func TestExams(t *testing.T) {
 	r := e.do(t, call{method: "GET", path: "/api/exams"})
 	if r.status != http.StatusOK {
 		t.Fatalf("exams: %d %s", r.status, r.raw)
+	}
+	// Каталог без входа и одинаков для всех — кэш браузера держит его пять минут и сутки обновляет фоном (ревью s3 п. 18).
+	if got := r.header.Values("Cache-Control"); !slices.Equal(got, []string{"public, max-age=300, stale-while-revalidate=86400"}) {
+		t.Fatalf("Cache-Control %q", got)
 	}
 	exams, _ := r.body["exams"].([]any)
 	if len(exams) != 2 {
@@ -194,7 +199,12 @@ func TestExamStorageFailures(t *testing.T) {
 			if failure.method == "PUT" {
 				c.body = map[string]any{"exam": "gre"}
 			}
-			wantError(t, e.do(t, c), http.StatusInternalServerError, "internal")
+			r := e.do(t, c)
+			wantError(t, r, http.StatusInternalServerError, "internal")
+			// Сбой каталога не кэшируется: иначе браузер пять минут показывал бы ошибку.
+			if got := r.header.Values("Cache-Control"); !slices.Equal(got, []string{"no-store"}) {
+				t.Fatalf("Cache-Control of a failure %q", got)
+			}
 			var exam *string
 			if err := e.pool.QueryRow(t.Context(), "SELECT active_exam FROM users WHERE id = $1", id).Scan(&exam); err != nil || exam != nil {
 				t.Fatalf("failed choice changed the account: %v, %v", exam, err)

@@ -52,7 +52,8 @@ func TestTheoryArticle(t *testing.T) {
 	if r.status != http.StatusOK {
 		t.Fatalf("theory: %d %s", r.status, r.raw)
 	}
-	// Платный контент не кладётся в общий кэш.
+	// Платный контент не кладётся ни в общий кэш, ни в кэш браузера: тот не различает аккаунты и держал бы статью и после
+	// выхода (internal/app/cache.go). Копия без сети — в хранилище клиента за владельцем.
 	if r.header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("cache: %v", r.header)
 	}

@@ -74,6 +74,8 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 	h = signIn.Limit([]string{"/api/auth/"}, h)
 	h = reports.Limit([]string{"/api/client-errors"}, h)
 	h = httpx.MaxBody(maxBody, h)
+	// Внутри SecureHeaders: свой Cache-Control успешного ответа ложится поверх общего no-store.
+	h = browserCache(srv, h)
 	h = httpx.SecureHeaders(h)
 	h = httpx.Recover(log, h)
 	h = httpx.Log(log, h)
