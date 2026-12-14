@@ -3,8 +3,10 @@ package dev.greprepapp.app.feature.training.calculator
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -20,7 +21,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.roundToIntRect
+import greprep.design.GpLayout
 import greprep.design.GpSpace
 
 /**
@@ -51,7 +55,8 @@ internal fun placeCalculatorWindow(
             else -> y = minOf(bottom - size.height, field.bottom + gutter)
         }
     }
-    return IntOffset(x, y)
+    // Высокое окно у низкого экрана: обход не выводит его заголовок с крестиком за верх области (обзор кода 3б-2).
+    return IntOffset(x.coerceAtMost(right - size.width).coerceAtLeast(left), y.coerceAtMost(bottom - size.height).coerceAtLeast(top))
 }
 
 /** «К другому краю» (замена перетаскиванию одним нажатием, WCAG 2.5.7): к противоположной стороне, на той же высоте. */
@@ -77,18 +82,20 @@ internal fun swapCalculatorSide(
 internal enum class CalculatorSide { Left, Right }
 
 /**
- * Окно калькулятора на планшете поверх экрана сессии: где ему стоять — placeCalculatorWindow. padding — поля шапки и
- * панели действий (Scaffold): окно не заходит ни на шапку, ни на «Проверить». Перетащенное окно встаёт, куда тянули,
- * и поле ответа не обходит до следующего вопроса — как у веба. content получает модификатор места и обработчики шапки.
+ * Окно калькулятора на планшете поверх экрана сессии: где ему стоять — placeCalculatorWindow. Область — колонка сессии
+ * (как у шапки, не шире sessionMax) без боковых отступов окна, сверху — под шапкой, снизу — над панелью действий (padding
+ * Scaffold): окно не заходит ни на шапку, ни на «Проверить» и не выше этого места — дальше листается внутри себя.
+ * Перетащенное окно встаёт, куда тянули, и поле ответа не обходит до следующего вопроса — как у веба. content получает
+ * модификатор места и обработчики шапки.
  */
 @Composable
 internal fun CalculatorWindowHost(
     ui: CalculatorUi,
     questionId: String,
     padding: PaddingValues,
-    field: Rect?,
+    fields: CalculatorFields,
     onMove: (IntOffset) -> Unit,
-    content: @Composable (Modifier, (IntOffset) -> Unit, () -> Unit, () -> Unit) -> Unit,
+    content: @Composable (Modifier, (Offset) -> Unit, () -> Unit, () -> Unit) -> Unit,
 ) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
@@ -96,27 +103,44 @@ internal fun CalculatorWindowHost(
         val gutter = with(density) { GpSpace.s16.roundToPx() }
         val area =
             with(density) {
+                val column = minOf(constraints.maxWidth, GpLayout.sessionMax.roundToPx())
+                val start = (constraints.maxWidth - column) / 2
                 IntRect(
-                    0,
+                    maxOf(start, padding.calculateLeftPadding(LayoutDirection.Ltr).roundToPx()),
                     padding.calculateTopPadding().roundToPx(),
-                    constraints.maxWidth,
+                    minOf(start + column, constraints.maxWidth - padding.calculateRightPadding(LayoutDirection.Ltr).roundToPx()),
                     constraints.maxHeight - padding.calculateBottomPadding().roundToPx(),
                 )
             }
+        val maxHeight = with(density) { (area.height - 2 * gutter).coerceAtLeast(0).toDp() }
         var size by remember { mutableStateOf(IntSize.Zero) }
         var free by remember(questionId) { mutableStateOf(false) }
         var side by remember { mutableStateOf<CalculatorSide?>(null) }
-        val local = field?.translate(-origin)?.roundToIntRect()
-        val placed = placeCalculatorWindow(ui.position, size, area, gutter, local, avoid = !free)
+        var field by remember(questionId) { mutableStateOf<IntRect?>(null) }
+        // Поле — на открытии (появился размер), новом вопросе и смене размера окна, а не на каждом кадре прокрутки.
+        LaunchedEffect(questionId, size, origin) { field = fields.union?.translate(-origin)?.roundToIntRect() }
+        val placed = placeCalculatorWindow(ui.position, size, area, gutter, field, avoid = !free)
+        var dragStart by remember { mutableStateOf<Offset?>(null) }
+        var dragged by remember { mutableStateOf(Offset.Zero) }
         content(
             // До первого замера размер неизвестен: окно не мелькает не на своём месте.
-            Modifier.offset { placed }.onSizeChanged { size = it }.alpha(if (size == IntSize.Zero) 0f else 1f),
+            Modifier
+                .offset { placed }
+                .heightIn(max = maxHeight)
+                .onSizeChanged { size = it }
+                .alpha(if (size == IntSize.Zero) 0f else 1f),
             { delta ->
+                // Сдвиг копится от места, где жест начался, в долях пикселя: медленное движение не теряется.
+                val start = dragStart ?: Offset(placed.x.toFloat(), placed.y.toFloat()).also { dragStart = it }
+                dragged += delta
                 free = true
                 side = null
-                onMove(placeCalculatorWindow(placed + delta, size, area, gutter, null, avoid = false))
+                onMove(placeCalculatorWindow((start + dragged).round(), size, area, gutter, null, avoid = false))
             },
-            {},
+            {
+                dragStart = null
+                dragged = Offset.Zero
+            },
             {
                 val (next, nextSide) = swapCalculatorSide(placed, size, area, gutter, side)
                 side = nextSide

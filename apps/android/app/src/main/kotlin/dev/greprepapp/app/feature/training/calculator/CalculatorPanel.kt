@@ -1,6 +1,7 @@
 package dev.greprepapp.app.feature.training.calculator
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -10,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,27 +21,41 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -50,8 +66,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -63,11 +82,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import dev.greprepapp.app.R
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.pressScale
@@ -89,6 +108,13 @@ internal val CALCULATOR_KEYS =
     listOf("MR", "MC", "M+", "(", ")", "7", "8", "9", "÷", "C", "4", "5", "6", "×", "CE", "1", "2", "3", "−", "√", "±", "0", ".", "+", "=")
 private val OPERATOR_KEYS = setOf("÷", "×", "−", "+", "√", "±", "(", ")")
 private const val COLUMNS = 5
+private val ARROWS =
+    mapOf(
+        Key.DirectionLeft to FocusDirection.Left,
+        Key.DirectionRight to FocusDirection.Right,
+        Key.DirectionUp to FocusDirection.Up,
+        Key.DirectionDown to FocusDirection.Down,
+    )
 
 /** Клавиши без символа, которые сессия читает как сочетания (TrainingKeyboard): у открытого калькулятора они его. */
 private val SESSION_KEYS =
@@ -187,37 +213,76 @@ internal fun CalculatorPanel(
     onClose: () -> Unit,
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
+    maxHeight: Dp = Dp.Infinity,
+    onSettledHeight: (Int) -> Unit = {},
     onTransfer: ((String) -> Unit)? = null,
-    onDrag: (IntOffset) -> Unit = {},
+    onDrag: (Offset) -> Unit = {},
     onDragEnd: () -> Unit = {},
     onSwap: () -> Unit = {},
 ) {
     val colors = Gp.colors
     val state = ui.state
     val collapsed = ui.collapsed && !window
+    val focusManager = LocalFocusManager.current
     val focus = remember { FocusRequester() }
+    var rootFocused by remember { mutableStateOf(false) }
     LaunchedEffect(ui.open) { if (ui.open) focus.requestFocus() }
     val shape = if (window) RoundedCornerShape(GpRadius.l) else RoundedCornerShape(topStart = GpRadius.l, topEnd = GpRadius.l)
     val title = stringResource(R.string.calculator)
+    // Высота шторки — экрану, чтобы вопрос кончался над ней: только устоявшаяся, а не на каждом кадре сворачивания
+    // клавиш — иначе вопрос перекладывался бы весь путь (у веба — data-moving, обзор кода 3б-2).
+    val keys = remember { MutableTransitionState(!collapsed) }
+    keys.targetState = !collapsed
+    var height by remember { mutableIntStateOf(0) }
+    LaunchedEffect(keys.isIdle, height) { if (keys.isIdle && height > 0) onSettledHeight(height) }
     Column(
         modifier
             .then(if (window) Modifier.widthIn(max = GpLayout.textMax) else Modifier.fillMaxWidth())
+            // Выше предела — листается под неподвижным заголовком, как у веба (max-height и overflow у шторки и окна):
+            // телефон в ландшафте и крупный шрифт иначе срезали бы клавиши и перенос.
+            .heightIn(max = maxHeight)
+            .onSizeChanged { height = it.height }
             .clip(shape)
             .background(colors.surface)
             .border(GpSize.hairline, colors.line, shape)
             .semantics { paneTitle = title }
-            .focusRequester(focus)
+            // Касание мимо клавиш (зазор, дисплей, заголовок) остаётся у калькулятора, а не проходит к тому, что под ним:
+            // иначе промах между «±» и «0» нажимал «Не знаю» под шторкой (обзор кода 3б-2).
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                }
+            }.focusRequester(focus)
+            .onFocusChanged { rootFocused = it.isFocused }
             .onKeyEvent { event ->
                 // Событие калькулятора не доходит до сочетаний сессии (буквы вариантов, Enter, стрелки), как у веба.
                 if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return@onKeyEvent false
-                if (event.key == Key.Escape) {
-                    if (event.type == KeyEventType.KeyDown) onClose()
-                    return@onKeyEvent true
+                val down = event.type == KeyEventType.KeyDown
+                when (event.key) {
+                    Key.Escape -> {
+                        if (down) onClose()
+                        return@onKeyEvent true
+                    }
+
+                    // Tab водит фокус по клавишам сам; «Назад» и прочие системные клавиши уходят системе.
+                    Key.Tab -> {
+                        return@onKeyEvent false
+                    }
+
+                    else -> {
+                        ARROWS[event.key]?.let { direction ->
+                            // Стрелки ходят по клавишам калькулятора, а не листают вопросы сессии; с самой панели — внутрь.
+                            if (down) focusManager.moveFocus(if (rootFocused) FocusDirection.Enter else direction)
+                            return@onKeyEvent true
+                        }
+                    }
                 }
                 val key = calculatorKey(event)
-                if (key != null && event.type == KeyEventType.KeyDown) onKey(key)
-                // Буквы, стрелки и Enter не доходят до сочетаний сессии (у веба — stopPropagation); Tab водит фокус по
-                // клавишам, а «Назад» и прочие системные клавиши уходят системе — иначе «Назад» не закрыл бы калькулятор.
+                if (key != null && down) onKey(key)
+                // Буквы и Enter не доходят до сочетаний сессии (у веба — stopPropagation).
                 key != null || event.utf16CodePoint != 0 || event.key in SESSION_KEYS
             }.focusable()
             .then(if (window) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars))
@@ -231,21 +296,66 @@ internal fun CalculatorPanel(
     ) {
         // На широкой шторке (телефон в ландшафте) содержимое — колонкой не шире колонки входа, как у веба.
         Column(
-            Modifier.widthIn(max = if (window) Dp.Unspecified else GpLayout.authColumnMax).fillMaxWidth(),
+            Modifier.widthIn(max = if (window) Dp.Unspecified else GpLayout.authColumnMax).fillMaxWidth().weight(1f, fill = false),
             verticalArrangement = Arrangement.spacedBy(GpSpace.s10),
         ) {
             Heading(window, collapsed, onClose, onCollapse, onDrag, onDragEnd, onSwap)
-            Display(state)
-            AnimatedVisibility(
-                visible = !collapsed,
-                enter = expandVertically(tween(GpMotion.REVEAL, easing = GpMotion.EaseOut)) + fadeIn(tween(GpMotion.REVEAL)),
-                exit = shrinkVertically(tween(GpMotion.REVEAL, easing = GpMotion.EaseOut)) + fadeOut(tween(GpMotion.REVEAL)),
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(GpSpace.s10),
             ) {
-                Keys(state, onKey)
+                Display(state)
+                // Видимая клавиша — 44 dp (токен tapTarget), как у веба: без этого Material добавляет поле до 48 dp вокруг
+                // каждой, и сетка расходится — 8 dp между колонками и 12 между рядами.
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides GpSize.tapTarget) {
+                    AnimatedVisibility(
+                        visibleState = keys,
+                        enter = expandVertically(tween(GpMotion.REVEAL, easing = GpMotion.EaseOut)) + fadeIn(tween(GpMotion.REVEAL)),
+                        exit = shrinkVertically(tween(GpMotion.REVEAL, easing = GpMotion.EaseOut)) + fadeOut(tween(GpMotion.REVEAL)),
+                    ) {
+                        Keys(state, onKey)
+                    }
+                    if (onTransfer != null) Transfer(state, onTransfer)
+                }
             }
-            if (onTransfer != null) Transfer(state, onTransfer)
         }
+        Announcer(state)
     }
+}
+
+/**
+ * Диктору — только результат и ошибка (announcement), а не каждая цифра, как живая строка у веба. Отдельный узел под
+ * панелью, а не поверх дисплея: иначе он закрыл бы текущее число от TalkBack. Следующее нажатие без объявления
+ * очищает его, чтобы тот же результат подряд объявился снова.
+ */
+@Composable
+private fun Announcer(state: CalculatorState) {
+    val error = state.error
+    val message =
+        if (error !=
+            null
+        ) {
+            errorText(error)
+        } else {
+            stringResource(R.string.calculator_result, localNumber(state.display).ifEmpty { "0" })
+        }
+    val current by rememberUpdatedState(message)
+    var seen by remember { mutableIntStateOf(state.announcement) }
+    var announced by remember { mutableStateOf("") }
+    LaunchedEffect(state) {
+        announced = if (state.announcement != seen) current else ""
+        seen = state.announcement
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(GpSize.hairline)
+            .clearAndSetSemantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = announced
+                testTag = "calculator.announcement"
+            },
+    )
 }
 
 @Composable
@@ -254,20 +364,23 @@ private fun Heading(
     collapsed: Boolean,
     onClose: () -> Unit,
     onCollapse: () -> Unit,
-    onDrag: (IntOffset) -> Unit,
+    onDrag: (Offset) -> Unit,
     onDragEnd: () -> Unit,
     onSwap: () -> Unit,
 ) {
     val colors = Gp.colors
+    // Жест живёт дольше одного кадра: обработчики — свежие, иначе окно тянулось бы от места первого кадра.
+    val drag by rememberUpdatedState(onDrag)
+    val dragEnd by rememberUpdatedState(onDragEnd)
     Row(
         Modifier
             .fillMaxWidth()
             .then(
                 if (window) {
                     Modifier.pointerInput(Unit) {
-                        detectDragGestures(onDragEnd = onDragEnd, onDragCancel = onDragEnd) { change, delta ->
+                        detectDragGestures(onDragEnd = { dragEnd() }, onDragCancel = { dragEnd() }) { change, delta ->
                             change.consume()
-                            onDrag(IntOffset(delta.x.toInt(), delta.y.toInt()))
+                            drag(delta)
                         }
                     }
                 } else {
@@ -314,54 +427,49 @@ private fun Display(state: CalculatorState) {
     val error = state.error
     val displayed = if (error != null) "ERROR" else localNumber(state.display).ifEmpty { "0" }
     val reason = error?.let { errorText(it) }
-    // Диктору — только результат и ошибка (announcement), а не каждая цифра; отдельный узел над дисплеем.
-    val result = stringResource(R.string.calculator_result, displayed)
-    val announced = remember(state.announcement) { if (state.announcement == 0) "" else reason ?: result }
     val memory = stringResource(R.string.calculator_memory)
     val expression = localNumber(state.expression)
-    Box {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(GpRadius.s))
-                .background(colors.bg)
-                .padding(horizontal = GpSpace.s14, vertical = GpSpace.s8)
-                .semantics(mergeDescendants = true) {}
-                .testTag("calculator.display"),
-            verticalArrangement = Arrangement.spacedBy(GpSpace.s2),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s8), verticalAlignment = Alignment.CenterVertically) {
-                if (state.hasMemory) {
-                    Text(
-                        "M",
-                        style = Gp.type.caption.copy(fontWeight = FontWeight.W600),
-                        color = colors.text3,
-                        modifier = Modifier.semantics { contentDescription = memory },
-                    )
-                }
-                // Длинное выражение обрезается слева: видно последнее введённое, как на ленте калькулятора.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(GpRadius.s))
+            .background(colors.bg)
+            .padding(horizontal = GpSpace.s14, vertical = GpSpace.s8)
+            .semantics(mergeDescendants = true) {}
+            .testTag("calculator.display"),
+        verticalArrangement = Arrangement.spacedBy(GpSpace.s2),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s8), verticalAlignment = Alignment.CenterVertically) {
+            if (state.hasMemory) {
                 Text(
-                    reason ?: expression,
-                    style = Gp.type.caption.copy(textAlign = TextAlign.End),
-                    color = if (error != null) colors.wrong else colors.text3,
-                    maxLines = 1,
-                    overflow = TextOverflow.StartEllipsis,
-                    modifier = Modifier.weight(1f).testTag("calculator.expression"),
+                    "M",
+                    style = Gp.type.caption.copy(fontWeight = FontWeight.W600),
+                    color = colors.text3,
+                    modifier = Modifier.semantics { contentDescription = memory },
                 )
             }
+            // Длинное выражение обрезается слева: видно последнее введённое, как на ленте калькулятора.
             Text(
-                displayed,
-                style = Gp.type.numCompact.copy(textAlign = TextAlign.End, fontFeatureSettings = "tnum"),
-                color = if (error != null) colors.wrong else colors.text,
+                reason ?: expression,
+                style = Gp.type.caption.copy(textAlign = TextAlign.End),
+                color = if (error != null) colors.wrong else colors.text3,
                 maxLines = 1,
-                modifier = Modifier.fillMaxWidth().testTag("calculator.result"),
+                overflow = TextOverflow.StartEllipsis,
+                modifier = Modifier.weight(1f).testTag("calculator.expression"),
             )
         }
-        Box(
-            Modifier.matchParentSize().clearAndSetSemantics {
-                liveRegion = LiveRegionMode.Polite
-                contentDescription = announced
-            },
+        // Восемь цифр со знаком при крупном шрифте на узком телефоне не помещаются — число ужимается до numLabel.
+        BasicText(
+            displayed,
+            style =
+                Gp.type.numCompact.copy(
+                    textAlign = TextAlign.End,
+                    fontFeatureSettings = "tnum",
+                    color = if (error != null) colors.wrong else colors.text,
+                ),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = Gp.type.numLabel.fontSize, maxFontSize = Gp.type.numCompact.fontSize),
+            modifier = Modifier.fillMaxWidth().testTag("calculator.result"),
         )
     }
 }
@@ -404,7 +512,7 @@ private fun Keys(
                                 .weight(1f)
                                 .heightIn(min = GpSize.tapTarget)
                                 .pressScale(interaction)
-                                .semantics { if (kind != KeyKind.Digit) contentDescription = label }
+                                .semantics { if (kind != KeyKind.Digit || key == ".") contentDescription = label }
                                 .testTag("calculator.key.$key"),
                     ) {
                         Text(

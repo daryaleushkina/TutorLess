@@ -57,9 +57,8 @@ import dev.greprepapp.api.models.NumericAnswer
 import dev.greprepapp.api.models.NumericEntry
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.app.R
-import dev.greprepapp.app.feature.training.calculator.CalculatorTransfer
-import dev.greprepapp.app.feature.training.calculator.LocalCalculatorFields
-import dev.greprepapp.app.feature.training.calculator.LocalCalculatorFolded
+import dev.greprepapp.app.feature.training.calculator.CalculatorFields
+import dev.greprepapp.app.feature.training.calculator.CalculatorLink
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.MathFamily
 import greprep.design.GpLayout
@@ -78,8 +77,9 @@ internal fun NumericResponse(
     response: Response,
     revealed: Boolean,
     onEdit: (ResponseEdit) -> Unit,
-    transfer: CalculatorTransfer? = null,
+    calculator: CalculatorLink? = null,
 ) {
+    val transfer = calculator?.transfer
     val format = checkNotNull(question.numericEntry).format
     val value = (response as? Response.Numeric)?.value ?: NumericAnswer()
     var number by rememberSaveable(question.id) { mutableStateOf(value.number.orEmpty()) }
@@ -108,15 +108,18 @@ internal fun NumericResponse(
         emitted = next
         onEdit { ResponseChange(next) }
     }
-    // Число из калькулятора (Transfer Display) встаёт в поле так, будто его набрали, — как externalValue у веба. Один
-    // перенос — один раз: после поворота экрана поле не затирает то, что человек поправил после переноса.
-    var applied by rememberSaveable(question.id) { mutableIntStateOf(0) }
+    // Число из калькулятора (Transfer Display) встаёт в поле так, будто его набрали, — как externalValue у веба.
+    val numberFocus = remember { FocusRequester() }
     LaunchedEffect(transfer?.id) {
-        if (transfer == null || transfer.questionId != question.id || transfer.id <= applied || revealed) return@LaunchedEffect
-        applied = transfer.id
+        if (transfer == null || transfer.questionId != question.id || revealed) return@LaunchedEffect
+        // Событие разовое: модель его забывает, и после возврата к вопросу или поворота поле не перезапишет то, что
+        // человек поправил после переноса (обзор кода 3б-2).
+        calculator.onTransferred(transfer.id)
         if (format == NumericEntry.Format.NUMBER) {
             number = transfer.text
             publish()
+            // Фокус — в поле, куда встало число, как у веба: диктор слышит, что перенос случился.
+            numberFocus.requestFocus()
         }
     }
     // После выгрузки процесса поле восстанавливается раньше новой ViewModel: возвращаем ей черновик.
@@ -156,7 +159,7 @@ internal fun NumericResponse(
     }
     PlainPrompt(question)
     val fieldMax = minOf(GpLayout.textMax, GpSize.button * 3 * LocalDensity.current.fontScale.coerceAtLeast(1f))
-    val folded = LocalCalculatorFolded.current
+    val folded = calculator?.folded == true
     val reveal = remember { BringIntoViewRequester() }
     // Шторку калькулятора свернули ради поля — поле встаёт в видимую часть над ней.
     LaunchedEffect(folded) { if (folded && !revealed) reveal.bringIntoView() }
@@ -186,12 +189,14 @@ internal fun NumericResponse(
                     KeyboardType.Decimal,
                     revealed,
                     errorText,
+                    Modifier.focusRequester(numberFocus),
                     onDone = { focus.clearFocus() },
                     feedbackColor = feedbackColor,
                     mark = mark,
                     unitBefore = question.numericEntry?.unitBefore,
                     unitAfter = question.numericEntry?.unitAfter,
                     fieldMax = fieldMax,
+                    fields = calculator?.fields,
                 )
             } else {
                 NumericField(
@@ -209,6 +214,7 @@ internal fun NumericResponse(
                     errorText,
                     imeAction = ImeAction.Next,
                     onNext = { denominatorFocus.requestFocus() },
+                    fields = calculator?.fields,
                     feedbackColor = feedbackColor,
                     mark = mark,
                 )
@@ -227,6 +233,7 @@ internal fun NumericResponse(
                     revealed,
                     errorText,
                     Modifier.focusRequester(denominatorFocus),
+                    fields = calculator?.fields,
                     onDone = { focus.clearFocus() },
                     feedbackColor = feedbackColor,
                     mark = mark,
@@ -264,8 +271,8 @@ private fun NumericField(
     unitBefore: String? = null,
     unitAfter: String? = null,
     fieldMax: Dp = Dp.Unspecified,
+    fields: CalculatorFields? = null,
 ) {
-    val fields = LocalCalculatorFields.current
     // #45: единицы — подписью снаружи по бокам поля, как в R11 и на вебе; чтение экрана слышит их в описании поля,
     // а сами подписи от него скрыты, чтобы не звучать дважды.
     val unitStyle = Gp.type.sessionCount.copy(fontFamily = MathFamily, color = Gp.colors.text2)

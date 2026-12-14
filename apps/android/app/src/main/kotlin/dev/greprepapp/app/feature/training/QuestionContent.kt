@@ -9,7 +9,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.QuestionType
-import dev.greprepapp.app.feature.training.calculator.CalculatorTransfer
+import dev.greprepapp.app.feature.training.calculator.CalculatorLink
 import greprep.design.GpSize
 
 /** Компонент получает весь ответ и применяет правку к свежему состоянию сессии. */
@@ -21,7 +21,7 @@ internal fun QuestionContent(
     onEditResponse: (ResponseEdit) -> Unit = {},
     selectionLimitHit: Boolean = false,
     includePassage: Boolean = true,
-    transfer: CalculatorTransfer? = null,
+    calculator: CalculatorLink? = null,
 ) = when (question.questionType) {
     QuestionType.TEXT_COMPLETION -> {
         CompletionResponse(question, response, revealed, onEditResponse, selectionLimitHit)
@@ -41,7 +41,7 @@ internal fun QuestionContent(
     }
 
     QuestionType.NUMERIC_ENTRY -> {
-        NumericResponse(question, response, revealed, onEditResponse, transfer)
+        NumericResponse(question, response, revealed, onEditResponse, calculator)
     }
 
     QuestionType.SELECT_IN_PASSAGE -> {

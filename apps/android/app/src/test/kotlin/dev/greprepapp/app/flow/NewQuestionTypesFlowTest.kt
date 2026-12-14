@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -23,12 +24,14 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
@@ -531,6 +534,44 @@ class NewQuestionTypesFlowTest {
                 .numericAnswer
                 ?.number,
         )
+    }
+
+    // Касание мимо клавиш остаётся у калькулятора: промах между «±» и «0» не жмёт «Не знаю» под шторкой (обзор кода 3б-2).
+    @Test fun theCalculatorKeepsMissedTouches() {
+        start(Fixtures.mc)
+        click("session.calculator")
+        waitFor("calculator")
+        val sign = compose.onNodeWithTag("calculator.key.±").fetchSemanticsNode().boundsInRoot
+        val zero = compose.onNodeWithTag("calculator.key.0").fetchSemanticsNode().boundsInRoot
+        val gap =
+            androidx.compose.ui.geometry
+                .Offset((sign.right + zero.left) / 2, sign.center.y)
+        compose.onRoot().performTouchInput { click(gap) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("explanation").assertDoesNotExist()
+        compose.onNodeWithTag("calculator").assertExists()
+        assertTrue(server.answers.isEmpty())
+    }
+
+    // Перенос — разовое событие: поправили число после переноса, ушли на другой вопрос и вернулись — в поле правка, а не
+    // перенос заново (обзор кода 3б-2). Подтверждение выхода закрывает калькулятор.
+    @Test fun aTransferedNumberIsNotReappliedAfterAnEdit() {
+        start(Q.number, Q.fraction, check = true)
+        click("session.calculator")
+        "5=".forEach { click("calculator.key.$it") }
+        click("calculator.transfer")
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("calculator")).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("numeric.number").assertTextContains("5").performTextReplacement("6")
+        click("question.next")
+        waitFor("numeric.numerator")
+        click("question.previous")
+        waitFor("numeric.number")
+        compose.onNodeWithTag("numeric.number").assertTextContains("6")
+        click("session.calculator")
+        waitFor("calculator")
+        click("session.close")
+        waitFor("session.exit")
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("calculator")).fetchSemanticsNodes().isEmpty() }
     }
 
     // Калькулятор — только в Quant (у веба — по разделу сессии).

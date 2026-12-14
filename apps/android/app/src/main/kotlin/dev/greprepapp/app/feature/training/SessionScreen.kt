@@ -1,17 +1,28 @@
 package dev.greprepapp.app.feature.training
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +31,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -30,12 +42,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -72,6 +86,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.greprepapp.api.models.NumericEntry
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.QuestionType
+import dev.greprepapp.api.models.Section
 import dev.greprepapp.app.R
 import dev.greprepapp.app.feature.math.MathAwareText
 import dev.greprepapp.app.feature.theory.TheoryLinks
@@ -79,12 +94,10 @@ import dev.greprepapp.app.feature.theory.theoryReview
 import dev.greprepapp.app.feature.training.SessionViewModel.Screen
 import dev.greprepapp.app.feature.training.SessionViewModel.UiState
 import dev.greprepapp.app.feature.training.calculator.CalculatorFields
+import dev.greprepapp.app.feature.training.calculator.CalculatorLink
 import dev.greprepapp.app.feature.training.calculator.CalculatorPanel
-import dev.greprepapp.app.feature.training.calculator.CalculatorTransfer
 import dev.greprepapp.app.feature.training.calculator.CalculatorUi
 import dev.greprepapp.app.feature.training.calculator.CalculatorWindowHost
-import dev.greprepapp.app.feature.training.calculator.LocalCalculatorFields
-import dev.greprepapp.app.feature.training.calculator.LocalCalculatorFolded
 import dev.greprepapp.app.ui.EmptyState
 import dev.greprepapp.app.ui.StatusLine
 import dev.greprepapp.app.ui.label
@@ -95,6 +108,7 @@ import dev.greprepapp.design.MathFamily
 import dev.greprepapp.design.SectionBackground
 import dev.greprepapp.design.StudySection
 import greprep.design.GpLayout
+import greprep.design.GpMotion
 import greprep.design.GpRadius
 import greprep.design.GpSize
 import greprep.design.GpSpace
@@ -132,6 +146,7 @@ class SessionActions(
     val onCalculatorFold: () -> Unit = {},
     val onCalculatorMove: (IntOffset) -> Unit = {},
     val onCalculatorTransfer: (String) -> Unit = {},
+    val onCalculatorTransferred: (Int) -> Unit = {},
 )
 
 /** Сессия тренировки: вопрос за вопросом, а в конце — итог (макеты R3–R6, R9, R14, R15). */
@@ -207,6 +222,7 @@ fun SessionScreen(
                 onCalculatorFold = viewModel::foldCalculator,
                 onCalculatorMove = viewModel::moveCalculator,
                 onCalculatorTransfer = viewModel::transferCalculator,
+                onCalculatorTransferred = viewModel::calculatorTransferred,
             ),
         modifier = modifier,
         theory = TheoryLinks(onOpen = onTheory),
@@ -267,15 +283,17 @@ fun SessionContent(
             onCalculatorFold = actions.onCalculatorFold,
             onCalculatorMove = actions.onCalculatorMove,
             onCalculatorTransfer = actions.onCalculatorTransfer,
+            onCalculatorTransferred = actions.onCalculatorTransferred,
         )
     BackHandler(enabled = screen != null && !screen.training.isFinished && !screen.overview) { close() }
     // «Назад» с открытым калькулятором закрывает его, а не тренировку (как кнопка «Назад» Telegram у веба): обработчик,
     // добавленный позже, срабатывает первым.
-    BackHandler(enabled = calculator.open && screen?.calculatorAvailable == true, onBack = actions.onCalculatorClose)
+    val confirming = exitConfirmation || finishConfirmation
+    BackHandler(enabled = calculator.open && screen?.calculatorAvailable == true && !confirming, onBack = actions.onCalculatorClose)
     TrainingKeyboard(onKey = { key ->
         screen != null && !exitConfirmation && !finishConfirmation && sessionKey(key, screen, repeat, guarded)
     }, modifier = modifier) {
-        SessionBody(state, repeat, guarded, theory = theory, calculator = calculator)
+        SessionBody(state, repeat, guarded, theory = theory, calculator = calculator, confirming = confirming)
     }
     if (screen?.overview == true && !screen.training.isFinished) {
         TrainingSheet(onDismiss = actions.onCloseOverview, tag = "overview") {
@@ -388,6 +406,7 @@ private fun SessionBody(
     modifier: Modifier = Modifier,
     theory: TheoryLinks? = null,
     calculator: CalculatorUi = CalculatorUi(),
+    confirming: Boolean = false,
 ) {
     when (state) {
         UiState.Loading -> {
@@ -425,7 +444,7 @@ private fun SessionBody(
                     }
 
                     else -> {
-                        QuestionPane(s, section, actions, repeat, theory, calculator)
+                        QuestionPane(s, section, actions, repeat, theory, calculator, confirming)
                     }
                 }
             }
@@ -488,123 +507,143 @@ private fun QuestionPane(
     repeat: SessionViewModel.RepeatState,
     theory: TheoryLinks?,
     calculator: CalculatorUi = CalculatorUi(),
+    confirming: Boolean = false,
 ) {
-    // Калькулятор (R13): в Quant, пока отвечают. Ушли с ответа (разбор, список вопросов, итог) — он закрывается, как у веба.
-    val shown = s.calculatorAvailable && calculator.open
-    LaunchedEffect(s.calculatorAvailable) { if (!s.calculatorAvailable && calculator.open) actions.onCalculatorClose() }
+    // Калькулятор (R13): в Quant, пока отвечают. Ушли с ответа (разбор, список вопросов, итог) или спрашивают, выйти ли
+    // и завершить ли, — он закрывается, как у веба.
+    val available = s.calculatorAvailable && !confirming
+    val shown = available && calculator.open
+    LaunchedEffect(available) { if (!available && calculator.open) actions.onCalculatorClose() }
     val window = Gp.isWide
     val button = remember { FocusRequester() }
     var wasShown by remember { mutableStateOf(shown) }
-    // Закрыли калькулятор — фокус возвращается на его кнопку: с клавиатуры можно открыть снова и листать вопросы.
+    var seenTransfer by remember { mutableStateOf(calculator.transfer?.id) }
+    // Закрыли калькулятор — фокус возвращается на его кнопку: с клавиатуры можно открыть снова и листать вопросы. Закрыл
+    // его перенос — фокус уже в поле, куда встало число (NumericResponse), как у веба.
     LaunchedEffect(shown) {
-        if (wasShown && !shown && s.calculatorAvailable) button.requestFocus()
+        val transferred = calculator.transfer?.id != seenTransfer
+        seenTransfer = calculator.transfer?.id
+        if (wasShown && !shown && available && !transferred) button.requestFocus()
         wasShown = shown
     }
     val fields = remember(s.question.id) { CalculatorFields() }
     var sheetHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val transfer = calculator.transfer?.takeIf { it.questionId == s.question.id }
+    val link =
+        CalculatorLink(
+            transfer = calculator.transfer?.takeIf { it.questionId == s.question.id },
+            fields = fields,
+            folded = shown && !window && calculator.collapsed,
+            onTransferred = actions.onCalculatorTransferred,
+        )
     var areaPadding by remember { mutableStateOf(PaddingValues()) }
-    Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(
-            LocalCalculatorFields provides fields,
-            LocalCalculatorFolded provides (shown && !window && calculator.collapsed),
-        ) {
-            Scaffold(
-                containerColor = Color.Transparent,
-                topBar = {
-                    SessionHeader(
-                        s,
-                        section,
-                        actions,
-                        calculatorButton = if (s.calculatorAvailable) CalculatorButton(calculator.open, button) else null,
-                    )
-                },
-                bottomBar = {
-                    Column(Modifier.imePadding()) {
-                        repeat.problem?.let { StatusLine(R.drawable.ic_error, startProblemText(it), Modifier.testTag("topic.problem")) }
-                        QuestionActions(s, actions)
-                    }
-                },
-            ) { scaffold ->
-                areaPadding = scaffold
-                // Шторка лежит поверх низа экрана: вопрос заканчивается над ней, и любую его строку можно поднять над шторкой.
-                val padding: PaddingValues =
-                    if (shown && !window) {
-                        val sheet = with(density) { sheetHeight.toDp() }
-                        object : PaddingValues by scaffold {
-                            override fun calculateBottomPadding() = maxOf(scaffold.calculateBottomPadding(), sheet)
-                        }
-                    } else {
-                        scaffold
-                    }
-                val question: @Composable () -> Unit = {
-                    if (s.browsingPast) {
-                        StatusLine(
-                            R.drawable.ic_resume,
-                            stringResource(R.string.question_past_notice, s.position + 1, s.frontier + 1),
-                        )
-                    }
-                    // Рисунок — часть условия: над вердиктом и вопросом, как у веба (FigureQuestion).
-                    s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } }
-                    if (s.revealed) AnswerVerdict(s.question, s.training.answer(s.position), s.explanationInEnglish())
-                    QuestionHeading(s.question, section, onReport = { actions.onReport(s.position) })
-                    QuestionBody(s, actions, transfer)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Над шторкой видна хотя бы шапка вопроса, как у веба (max-height шторки — высота без --space-72).
+        val sheetMax = maxHeight - WindowInsets.statusBars.asPaddingValues().calculateTopPadding() - GpSpace.s72
+        Scaffold(
+            containerColor = Color.Transparent,
+            topBar = {
+                SessionHeader(
+                    s,
+                    section,
+                    actions,
+                    calculatorButton = if (available) CalculatorButton(calculator.open, button) else null,
+                    calculatorSlot = s.training.session.section == Section.QUANT,
+                )
+            },
+            bottomBar = {
+                Column(Modifier.imePadding()) {
+                    repeat.problem?.let { StatusLine(R.drawable.ic_error, startProblemText(it), Modifier.testTag("topic.problem")) }
+                    QuestionActions(s, actions)
                 }
-
-                val companion: @Composable () -> Unit = {
-                    if (s.revealed && (!s.browsingPast || s.pastExplanation)) {
-                        ExplanationPanel(
-                            question = s.question,
-                            answer = s.training.answer(s.position),
-                            english = s.explanationInEnglish(),
-                            whyNotOpen = s.whyNotOpen,
-                            onLanguage = actions.onLanguage,
-                            onToggleWhyNot = actions.onToggleWhyNot,
-                            onTopic = null,
-                            topicStarting = repeat.starting,
-                            modifier = Modifier.padding(top = GpSpace.s8),
-                            theory = theory,
-                        )
-                    } else if (s.browsingPast) {
-                        LinkText(
-                            stringResource(R.string.question_show_explanation),
-                            actions.onPastExplanation,
-                            Modifier.testTag("question.showExplanation"),
-                        )
+            },
+        ) { scaffold ->
+            areaPadding = scaffold
+            // Шторка лежит поверх низа экрана: вопрос заканчивается над ней, и любую его строку можно поднять над шторкой.
+            val padding: PaddingValues =
+                if (shown && !window) {
+                    val sheet = with(density) { sheetHeight.toDp() }
+                    object : PaddingValues by scaffold {
+                        override fun calculateBottomPadding() = maxOf(scaffold.calculateBottomPadding(), sheet)
                     }
-                }
-                if (s.question.passage != null && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
-                    ReadingQuestionLayout(
-                        padding = padding,
-                        question = s.question,
-                        firstForPassage =
-                            s.training.session.items
-                                .take(s.position)
-                                .none { it.question.passage?.id == s.question.passage?.id },
-                        revealed = s.revealed,
-                    ) {
-                        question()
-                        if (s.revealed) companion()
-                    }
-                } else if (Gp.isWide && s.revealed && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
-                    TrainingSplit(padding, "question", question, companion)
                 } else {
-                    SessionColumn(padding = padding, tag = "question") {
-                        question()
-                        if (s.revealed) companion()
-                    }
+                    scaffold
+                }
+            val question: @Composable () -> Unit = {
+                if (s.browsingPast) {
+                    StatusLine(
+                        R.drawable.ic_resume,
+                        stringResource(R.string.question_past_notice, s.position + 1, s.frontier + 1),
+                    )
+                }
+                // Рисунок — часть условия: над вердиктом и вопросом, как у веба (FigureQuestion).
+                s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } }
+                if (s.revealed) AnswerVerdict(s.question, s.training.answer(s.position), s.explanationInEnglish())
+                QuestionHeading(s.question, section, onReport = { actions.onReport(s.position) })
+                QuestionBody(s, actions, link)
+            }
+
+            val companion: @Composable () -> Unit = {
+                if (s.revealed && (!s.browsingPast || s.pastExplanation)) {
+                    ExplanationPanel(
+                        question = s.question,
+                        answer = s.training.answer(s.position),
+                        english = s.explanationInEnglish(),
+                        whyNotOpen = s.whyNotOpen,
+                        onLanguage = actions.onLanguage,
+                        onToggleWhyNot = actions.onToggleWhyNot,
+                        onTopic = null,
+                        topicStarting = repeat.starting,
+                        modifier = Modifier.padding(top = GpSpace.s8),
+                        theory = theory,
+                    )
+                } else if (s.browsingPast) {
+                    LinkText(
+                        stringResource(R.string.question_show_explanation),
+                        actions.onPastExplanation,
+                        Modifier.testTag("question.showExplanation"),
+                    )
+                }
+            }
+            if (s.question.passage != null && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
+                ReadingQuestionLayout(
+                    padding = padding,
+                    question = s.question,
+                    firstForPassage =
+                        s.training.session.items
+                            .take(s.position)
+                            .none { it.question.passage?.id == s.question.passage?.id },
+                    revealed = s.revealed,
+                ) {
+                    question()
+                    if (s.revealed) companion()
+                }
+            } else if (Gp.isWide && s.revealed && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
+                TrainingSplit(padding, "question", question, companion)
+            } else {
+                SessionColumn(padding = padding, tag = "question") {
+                    question()
+                    if (s.revealed) companion()
                 }
             }
         }
-        if (shown) {
-            val transferTo = if (s.question.numericEntry?.format == NumericEntry.Format.NUMBER) actions.onCalculatorTransfer else null
-            if (window) {
+        val transferTo = if (s.question.numericEntry?.format == NumericEntry.Format.NUMBER) actions.onCalculatorTransfer else null
+        if (window) {
+            // Окно возникает на месте лёгким увеличением от правого верхнего угла, у кнопки калькулятора, как у веба.
+            AnimatedVisibility(
+                visible = shown,
+                enter =
+                    fadeIn(tween(GpMotion.REVEAL, easing = GpMotion.EaseOut)) +
+                        scaleIn(tween(GpMotion.REVEAL, easing = GpMotion.EaseOut), GpMotion.PRESS_SCALE, TransformOrigin(1f, 0f)),
+                exit =
+                    fadeOut(tween(GpMotion.REVEAL, easing = GpMotion.EaseOut)) +
+                        scaleOut(tween(GpMotion.REVEAL, easing = GpMotion.EaseOut), GpMotion.PRESS_SCALE, TransformOrigin(1f, 0f)),
+            ) {
                 CalculatorWindowHost(
                     calculator,
                     s.question.id,
                     areaPadding,
-                    fields.union,
+                    fields,
                     actions.onCalculatorMove,
                 ) { placement, drag, dragEnd, swap ->
                     CalculatorPanel(
@@ -620,14 +659,23 @@ private fun QuestionPane(
                         onSwap = swap,
                     )
                 }
-            } else {
+            }
+        } else {
+            // Шторка только въезжает снизу, без прозрачности, как у веба.
+            AnimatedVisibility(
+                visible = shown,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(tween(GpMotion.REVEAL, easing = GpMotion.EaseOut)) { it },
+                exit = slideOutVertically(tween(GpMotion.REVEAL, easing = GpMotion.EaseOut)) { it },
+            ) {
                 CalculatorPanel(
                     calculator,
                     window = false,
                     onKey = actions.onCalculatorKey,
                     onClose = actions.onCalculatorClose,
                     onCollapse = actions.onCalculatorFold,
-                    modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { sheetHeight = it.height },
+                    maxHeight = sheetMax,
+                    onSettledHeight = { sheetHeight = it },
                     onTransfer = transferTo,
                 )
             }
@@ -636,7 +684,7 @@ private fun QuestionPane(
 }
 
 /** Кнопка калькулятора в шапке сессии: открыт — подсвечена, как у веба (aria-expanded). */
-private class CalculatorButton(
+private data class CalculatorButton(
     val open: Boolean,
     val focus: FocusRequester,
 )
@@ -688,7 +736,7 @@ private fun QuestionHeading(
 private fun QuestionBody(
     s: Screen,
     actions: SessionActions,
-    transfer: CalculatorTransfer? = null,
+    calculator: CalculatorLink? = null,
 ) {
     QuestionContent(
         s.question,
@@ -697,7 +745,7 @@ private fun QuestionBody(
         onEditResponse = actions.onEditResponse,
         selectionLimitHit = s.selectionLimitHit,
         includePassage = false,
-        transfer = transfer,
+        calculator = calculator,
     )
 }
 
@@ -856,6 +904,7 @@ private fun SessionHeader(
     section: StudySection,
     actions: SessionActions,
     calculatorButton: CalculatorButton? = null,
+    calculatorSlot: Boolean = false,
 ) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = GpLayout.sessionMax).fillMaxWidth().statusBarsPadding()) {
@@ -874,6 +923,9 @@ private fun SessionHeader(
                         tint = Gp.colors.text,
                     )
                 }
+                // Место кнопки калькулятора справа уравновешено слева: счётчик Quant стоит там же, где у Verbal, и не
+                // прыгает, когда кнопка исчезает после «Проверить» (обзор интерфейса 15.12.2026).
+                if (calculatorSlot) Spacer(Modifier.size(GpSize.tapTarget))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     val remaining = s.remainingSeconds
                     if (remaining != null) {
@@ -902,17 +954,23 @@ private fun SessionHeader(
                 } else {
                     Spacer(Modifier.size(GpSize.tapTarget))
                 }
-                calculatorButton?.let { calculator ->
-                    IconButton(
-                        onClick = actions.onCalculator,
-                        modifier =
-                            Modifier
-                                .focusRequester(calculator.focus)
-                                .then(if (calculator.open) Modifier.background(Gp.colors.surface3, CircleShape) else Modifier)
-                                .testTag("session.calculator"),
+                if (calculatorButton != null) {
+                    // Переключатель: диктор слышит, открыт ли калькулятор (у веба — aria-expanded); открытый подсвечен.
+                    IconToggleButton(
+                        checked = calculatorButton.open,
+                        onCheckedChange = { actions.onCalculator() },
+                        colors =
+                            IconButtonDefaults.iconToggleButtonColors(
+                                contentColor = Gp.colors.text,
+                                checkedContentColor = Gp.colors.text,
+                                checkedContainerColor = Gp.colors.surface3,
+                            ),
+                        modifier = Modifier.focusRequester(calculatorButton.focus).testTag("session.calculator"),
                     ) {
-                        Icon(painterResource(R.drawable.ic_calculate), stringResource(R.string.calculator), tint = Gp.colors.text)
+                        Icon(painterResource(R.drawable.ic_calculate), stringResource(R.string.calculator))
                     }
+                } else if (calculatorSlot) {
+                    Spacer(Modifier.size(GpSize.tapTarget))
                 }
             }
             // Счётчик уже озвучивает номер: декоративная полоса не дублирует его для TalkBack.

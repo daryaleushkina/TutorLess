@@ -186,7 +186,13 @@ class SessionViewModel
             }
         }
 
+        /** Поле ответа приняло перенос: событие разовое — второй раз оно поле не перезапишет (обзор кода 3б-2). */
+        fun calculatorTransferred(id: Int) = calculators.update(trainingId) { if (it.transfer?.id == id) it.copy(transfer = null) else it }
+
         init {
+            // Вход в тренировку — с закрытым калькулятором, как у веба (там открытость — состояние экрана); число и
+            // память остаются до итога.
+            calculators.update(trainingId) { it.copy(open = false, transfer = null) }
             viewModelScope.launch {
                 // Итог тренировки: число и память калькулятора больше не нужны.
                 repository.training(trainingId).filterNotNull().first { it.isFinished }
