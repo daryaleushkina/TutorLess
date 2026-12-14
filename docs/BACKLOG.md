@@ -49,7 +49,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#91](https://github.com/daryaleushkina/TutorLess/issues/91) Mac: выбранная вкладка боковой панели — чёрная плашка, в светлой теме не читается; «Профиль» выделен иначе
 - [#93](https://github.com/daryaleushkina/TutorLess/issues/93) Mac: колонки, поля и заголовки соседних экранов разные; главная — телефонная раскладка
 - [#94](https://github.com/daryaleushkina/TutorLess/issues/94) Тренировка на Mac: после «Проверить» раскладка прыгает, разбор в узкой колонке
-- [#97](https://github.com/daryaleushkina/TutorLess/issues/97) Конструктор тренировки: ошибка старта далеко от «Начать» и без вида ошибки
 - [#99](https://github.com/daryaleushkina/TutorLess/issues/99) Эссе и теория на Mac: главная кнопка переезжает между шагами, нижняя полоса разная
 - [#100](https://github.com/daryaleushkina/TutorLess/issues/100) Mac, мелочи вёрстки: штрихи на концах капсул, A/B разной высоты, слово в пропуске не выделено, плитки экзаменов
 - [#104](https://github.com/daryaleushkina/TutorLess/issues/104) Mac: выход из тренировки и эссе — справа вверху в системной полосе окна, неочевидно
@@ -65,9 +64,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#51](https://github.com/daryaleushkina/TutorLess/issues/51) Android: the numeric key in the review keeps a dot and trailing zeros in Russian ($22.50 vs $22,5 on web)
 - [#55](https://github.com/daryaleushkina/TutorLess/issues/55) Android: a paragraph with a fraction loses its designed line spacing
 - [#60](https://github.com/daryaleushkina/TutorLess/issues/60) Android и Apple: индексы и вложенные степени ещё считаются по строке шрифта, не как на вебе
-- [#65](https://github.com/daryaleushkina/TutorLess/issues/65) Пробник в «Прогрессе» и «Всей истории»: последний балл и попытки
-- [#66](https://github.com/daryaleushkina/TutorLess/issues/66) Пробник: клавиши выбора ответа и Enter на вопросах, как в тренировке
-- [#67](https://github.com/daryaleushkina/TutorLess/issues/67) Тренировка: после сбоя сервера (5xx) очередь ответов ждёт только сеть или возврат на вкладку
 - [#68](https://github.com/daryaleushkina/TutorLess/issues/68) Android и Apple: показатель буквы раздвигает модуль, черту и числитель; знак корня тянется до индекса — на вебе нет
 - [#69](https://github.com/daryaleushkina/TutorLess/issues/69) Android: снимки планшета иногда падают с OutOfMemoryError в JVM тестов
 - [#70](https://github.com/daryaleushkina/TutorLess/issues/70) Android: знак препинания после перенесённой группы в скобках уходит на следующую строку
@@ -76,15 +72,12 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#73](https://github.com/daryaleushkina/TutorLess/issues/73) Android: проверить на устройстве, что TalkBack читает вердикт мини-проверки теории
 - [#74](https://github.com/daryaleushkina/TutorLess/issues/74) Вердикт и подписи «Quantity A/B»: платформы пишут по-разному
 - [#75](https://github.com/daryaleushkina/TutorLess/issues/75) Apple и Android: «Выйти на других устройствах» в профиле, как на вебе
-- [#77](https://github.com/daryaleushkina/TutorLess/issues/77) Веб, вкладка «Экзамен»: карточка эссе съезжает, когда приходит каталог пробников
-- [#78](https://github.com/daryaleushkina/TutorLess/issues/78) Эссе: удаление эссе из «Моих эссе»
-- [#79](https://github.com/daryaleushkina/TutorLess/issues/79) Эссе: таймер тренировки идёт по часам устройства, а не сервера
-- [#80](https://github.com/daryaleushkina/TutorLess/issues/80) Эссе: свой текст ошибки, когда уже идут две оценки других эссе
 - [#81](https://github.com/daryaleushkina/TutorLess/issues/81) Политика конфиденциальности: тексты эссе уходят на оценку в Anthropic
 - [#82](https://github.com/daryaleushkina/TutorLess/issues/82) Apple: essay-topics snapshot shifts 2–3 px under load (multiline claim field height)
 - [#83](https://github.com/daryaleushkina/TutorLess/issues/83) Apple: приложение называется «GrePrepApp», а не «Tutorless»
 - [#92](https://github.com/daryaleushkina/TutorLess/issues/92) Эссе в светлой теме: томатный и горчичный текст ниже 4,5 : 1
 - [#95](https://github.com/daryaleushkina/TutorLess/issues/95) Mac: подсказка клавиш на экране задания обещает не то
-- [#96](https://github.com/daryaleushkina/TutorLess/issues/96) Итоговый разбор: при «Ошибки · 0» пустой экран без выхода
-- [#98](https://github.com/daryaleushkina/TutorLess/issues/98) Тексты тренировки: «скоро» в меню, «Заданий пока нет» при пустом поле, «Не успел»
 - [#103](https://github.com/daryaleushkina/TutorLess/issues/103) setup-bot.mjs ставит веб-хук на путь Worker из LifeCommit, которого нет в сервере
+- [#107](https://github.com/daryaleushkina/TutorLess/issues/107) Эссе: черновик, целиком дошедший до сервера, остаётся на устройстве после удаления с другого устройства
+- [#108](https://github.com/daryaleushkina/TutorLess/issues/108) Веб: тест «незаконченная попытка: «Продолжить»» в Mock.test.tsx падает при одиночном запуске
+- [#109](https://github.com/daryaleushkina/TutorLess/issues/109) Apple: ошибки старта на главной тренировки не объявляются диктору
