@@ -141,12 +141,3 @@ func TestDisplayName(t *testing.T) {
 		}
 	}
 }
-
-func TestLocale(t *testing.T) {
-	t.Parallel()
-	for code, want := range map[string]string{"ru": "ru", "ru-RU": "ru", "kk": "ru", "uz": "ru", "en": "en", "de": "en", "": "en"} {
-		if got := Locale(code); got != want {
-			t.Errorf("Locale(%q) = %q, want %q", code, got, want)
-		}
-	}
-}

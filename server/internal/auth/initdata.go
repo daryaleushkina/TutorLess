@@ -149,16 +149,3 @@ func (u TelegramUser) DisplayName() string {
 		return "Telegram"
 	}
 }
-
-// Locale — язык интерфейса по языку Telegram (PRODUCT.md, «Языки»). Языков интерфейса два; языки СНГ,
-// которых у нас нет (белорусский, казахский, киргизский, узбекский, таджикский), — к русскому: аудитория
-// русскоязычная (PRODUCT.md, «Users»). Остальное — английский; переключатель — в настройках.
-func Locale(languageCode string) string {
-	lang, _, _ := strings.Cut(strings.ToLower(languageCode), "-")
-	switch lang {
-	case "ru", "be", "kk", "ky", "uz", "tg":
-		return "ru"
-	default:
-		return "en"
-	}
-}

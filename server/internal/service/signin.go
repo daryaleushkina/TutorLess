@@ -29,7 +29,7 @@ func (s *Service) SignInWithTelegramMiniApp(ctx context.Context, req *api.Telegr
 	id := auth.Identity{Provider: "telegram", Subject: fmt.Sprint(data.User.ID), Name: data.User.DisplayName()}
 	res, err := s.signIn(ctx, signInRequest{
 		identity:   id,
-		locale:     auth.Locale(data.User.LanguageCode),
+		locale:     telegramLocale(data.User.LanguageCode),
 		transport:  api.SessionTransportBearer,
 		clientKind: api.ClientKindTelegram,
 	})
@@ -99,12 +99,6 @@ func (s *Service) SignInForDevelopment(ctx context.Context, req *api.DevSignIn) 
 	})
 }
 
-// clientLocale — язык нового аккаунта вне мини-аппа: тот, что клиент выбрал по языку устройства. Нет
-// поля — русский: аудитория русскоязычная (PRODUCT.md, «Users»).
-func clientLocale(l api.OptLocale) string {
-	return string(l.Or(api.LocaleRu))
-}
-
 func defaultClientKind(t api.SessionTransport) api.ClientKind {
 	if t == api.SessionTransportCookie {
 		return api.ClientKindWeb
@@ -125,7 +119,7 @@ func oidcError(err error) error {
 
 type signInRequest struct {
 	identity   auth.Identity
-	locale     string
+	locale     api.Locale
 	role       string // только для входа подменой; пусто — не трогать
 	transport  api.SessionTransport
 	clientKind api.ClientKind
@@ -224,7 +218,7 @@ func (s *Service) createUser(ctx context.Context, r signInRequest) (db.User, err
 			role = string(api.RoleUser)
 		}
 		var err error
-		user, err = q.CreateUser(ctx, db.CreateUserParams{Name: name, Role: role, Locale: r.locale})
+		user, err = q.CreateUser(ctx, db.CreateUserParams{Name: name, Role: role, Locale: string(r.locale)})
 		if err != nil {
 			return fmt.Errorf("create user: %w", err)
 		}
