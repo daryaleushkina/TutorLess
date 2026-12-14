@@ -38,6 +38,22 @@ test('T3: нет сети после загрузки каталога, сете
   await expect.element(screen.getByRole('button', { name: /^GRE/ })).toBeEnabled();
 });
 
+// Внешнее ревью #111: на 320 px с текстом «Крупнее» кнопка повтора не уходит за край экрана, а переносится под сообщение.
+test('T3: отказ каталога на 320 px с крупным текстом — кнопка повтора в границах экрана', async () => {
+  await page.viewport(320, 844);
+  document.documentElement.dataset.textSize = 'large';
+  try {
+    fakeServer({ ...fresh, 'GET /api/exams': () => apiError(500, 'internal') });
+    const { screen } = await renderApp({ path: '/training' });
+    await expect.element(screen.getByRole('alert')).toBeVisible();
+    const retry = screen.getByRole('button', { name: 'Попробовать снова' }).element().getBoundingClientRect();
+    expect(retry.right).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+  } finally {
+    await page.viewport(390, 844);
+  }
+});
+
 test('T3: каталог не загрузился, повтор получает экзамены сервера', async () => {
   let fail = true;
   fakeServer({ ...fresh, 'GET /api/exams': () => fail ? apiError(500, 'internal') : json(EXAMS) });
