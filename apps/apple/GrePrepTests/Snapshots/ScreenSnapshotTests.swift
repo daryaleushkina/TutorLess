@@ -151,15 +151,21 @@ struct ScreenSnapshotTests {
             named: "training-builder")
     }
 
-    @Test("конструктор: очищенное количество — «10» серым в поле и «Укажите число вопросов» на кнопке")
-    func trainingBuilderEmptyCount() async throws {
+    @Test("конструктор: «Проверка» и «Все типы вперемешку»")
+    func trainingBuilderCheckMixed() async throws {
         let app = try signedInApp()
+        var options = TrainingFixture.options
+        options.types[1].topics = options.types[0].topics
         let model = BuilderModel(trainings: app.trainings, loadsOnInit: false)
-        model.use(TrainingFixture.options)
-        model.setCount("")
+        model.use(options)
+        model.setMode(.check)
+        model.setMixed()
         await assertScreens(
-            NavigationStack { TrainingBuilderView(model: model) }.environment(app),
-            named: "training-builder-empty")
+            NavigationStack { TrainingBuilderView(model: model) }.environment(app), named: "training-builder-mixed")
+        await assertScreens(
+            TrainingTypeSheet(model: model, onClose: {})
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Color(.bg)),
+            named: "training-builder-types", devices: [.phone])
     }
 
     @Test("темы и сложность")
