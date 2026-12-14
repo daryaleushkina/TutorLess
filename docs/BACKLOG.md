@@ -29,7 +29,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 
 - [#4](https://github.com/daryaleushkina/TutorLess/issues/4) Договор API: новое значение enum в ответе ломает уже установленные приложения
 - [#9](https://github.com/daryaleushkina/TutorLess/issues/9) /gp-review: линзы доступа и интерфейса не включаются для server/ и apps/web
-- [#10](https://github.com/daryaleushkina/TutorLess/issues/10) CI токенов: корневой lockfile pnpm и Node 24
 - [#11](https://github.com/daryaleushkina/TutorLess/issues/11) Стенд: вход подменой даёт роль admin кому угодно
 - [#15](https://github.com/daryaleushkina/TutorLess/issues/15) Приложение Apple: правила вёрстки в тестах и прогон на iOS 18 в CI
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
@@ -75,5 +74,5 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#83](https://github.com/daryaleushkina/TutorLess/issues/83) Apple: приложение называется «GrePrepApp», а не «Tutorless»
 - [#92](https://github.com/daryaleushkina/TutorLess/issues/92) Эссе в светлой теме: томатный и горчичный текст ниже 4,5 : 1
 - [#95](https://github.com/daryaleushkina/TutorLess/issues/95) Mac: подсказка клавиш на экране задания обещает не то
-- [#107](https://github.com/daryaleushkina/TutorLess/issues/107) Эссе: черновик, целиком дошедший до сервера, остаётся на устройстве после удаления с другого устройства
+- [#107](https://github.com/daryaleushkina/TutorLess/issues/107) Эссе (Android и Apple): черновик, целиком дошедший до сервера, остаётся на устройстве — на вебе сделано
 - [#109](https://github.com/daryaleushkina/TutorLess/issues/109) Apple: ошибки старта на главной тренировки не объявляются диктору
