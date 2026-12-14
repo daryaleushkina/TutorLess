@@ -197,10 +197,22 @@ final class TrainingModel {
         }
     }
 
-    func recordPosition(_ id: String, position: Int) {
+    func recordPosition(_ id: String, position: Int, returnPosition: Int? = nil) {
         let epoch = revision
         let repository = repository
-        enqueue { await repository.move(id, position: position, epoch: epoch) }
+        enqueue { await repository.move(id, position: position, returnPosition: returnPosition, epoch: epoch) }
+    }
+
+    func recordDraft(_ id: String, position: Int, optionIDs: [String]) {
+        let epoch = revision
+        let repository = repository
+        enqueue { await repository.draft(id, position: position, optionIDs: optionIDs, epoch: epoch) }
+    }
+
+    func acknowledgeTimeout(_ id: String) {
+        let epoch = revision
+        let repository = repository
+        enqueue { await repository.acknowledgeTimeout(id, epoch: epoch) }
     }
 
     func recordFinish(_ id: String, timedOut: Bool) {

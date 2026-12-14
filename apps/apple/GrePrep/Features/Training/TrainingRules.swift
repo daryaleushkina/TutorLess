@@ -23,6 +23,13 @@ struct StoredTraining: Codable, Sendable, Equatable {
     var reportDrafts: [Int: QuestionReportDraft]?
     // Вместе с жалобой отзывается версия черновика; физическое удаление можно повторить после сбоя диска.
     var reportDraftClearances: [Int: UUID]?
+    // Вопрос, на котором остановились в «Практике», пока человек смотрит прошлые (R20, как practiceReturnPosition веба):
+    // шаг назад ставит его, шаг на него или дальше — снимает. nil — человек на текущем вопросе.
+    var practiceReturnPosition: Int?
+    // Выбор, ещё не отправленный «Проверить», по позициям — переживает уход с вопроса и перезапуск, как drafts веба.
+    var drafts: [Int: [String]]?
+    // Экран «Время вышло» уже показан: итог открывается сразу (timeoutSeen веба).
+    var timeoutSeen: Bool?
 
     var id: String { session.id }
     var total: Int { session.items.count }
@@ -66,6 +73,27 @@ enum TrainingRules {
 
     static func isComplete(_ question: Question, _ selection: [String]) -> Bool {
         missingGroups(question, selection).isEmpty
+    }
+
+    /// Нажатие на вариант на экране. Третий ответ в Sentence Equivalence не принимается — выбор остаётся прежним, а
+    /// подсказка «Выберите два слова.» повторяется диктору (`limit`), как `select` веба и Android: молча снятый первый
+    /// ответ человек бы не заметил. Простой `toggle` (общие примеры договора) по-прежнему вытесняет ранний.
+    static func select(_ question: Question, _ selection: [String], _ optionID: String) -> (
+        value: [String], limit: Bool
+    ) {
+        let known = question.groups.contains { $0.options.contains { $0.id == optionID } }
+        if known, question.questionType == .sentenceEquivalence, selection.count >= question.selectCount,
+            !selection.contains(optionID)
+        {
+            return (selection, true)
+        }
+        return (toggle(question, selection, optionID), false)
+    }
+
+    /// Порог, о котором таймер «Проверки» говорит диктору: меньше 10, 5 и 1 минуты (`timerThreshold` веба). Объявление —
+    /// только при переходе порога, чтобы не перебивать чтение вопроса каждую минуту.
+    static func timerThreshold(_ remainingSeconds: Int) -> Int? {
+        [1, 5, 10].first { remainingSeconds <= $0 * 60 }
     }
 
     static func toggle(_ question: Question, _ selection: [String], _ optionID: String) -> [String] {

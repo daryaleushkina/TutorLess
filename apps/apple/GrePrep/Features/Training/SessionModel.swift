@@ -14,10 +14,16 @@ final class SessionModel {
     private(set) var overview = false
     private(set) var startingRepeat = false
     private(set) var repeatProblem: BuilderModel.Problem?
+    /// Лишний выбор не принят (третий ответ в SE): подсказка повторяется диктору, пока человек не сменит выбор.
+    private(set) var selectionLimit = false
     private var position: Int?
     private var selection: [String]?
     private var answers: [Int: GivenAnswer] = [:]
     private var finish: TrainingFinish?
+    // Записи идут в очередь TrainingModel; экран показывает их сразу (как answers и finish выше).
+    private var returnPosition: Int??
+    private var drafts: [Int: [String]] = [:]
+    private var timeoutSeen = false
     private var date: Date
     private var shownAt: Date
     private var elapsedBeforeShowing: Int
@@ -32,6 +38,14 @@ final class SessionModel {
         var answer: GivenAnswer? { training.answers[position] }
         var revealed: Bool { reviewing || (!training.isCheck && answer != nil) }
         let reviewing: Bool
+        /// Вопрос, на котором человек остановился в «Практике»; на текущем — сама позиция.
+        var returnPosition: Int { training.practiceReturnPosition ?? position }
+        /// Прошлый вопрос «Практики» (R20): ответ засчитан, менять нельзя, главная кнопка ведёт обратно.
+        var browsingPast: Bool {
+            !training.isCheck && training.practiceReturnPosition != nil && position < returnPosition && revealed
+        }
+        /// «Время вышло» ещё не показано: экран идёт перед итогом (R14).
+        var showsTimeout: Bool { training.finish?.timedOut == true && training.timeoutSeen != true }
         var flagged: Bool { answer?.flagged == true }
         var isLast: Bool { position == training.total - 1 }
         var canCheck: Bool { TrainingRules.isComplete(question, selection) }
@@ -75,13 +89,23 @@ final class SessionModel {
 
     var screen: Screen? {
         guard trainings.revision == epoch, var t = trainings.trainings[id], t.total > 0 else { return nil }
-        for (position, answer) in answers { t.answers[position] = answer }
+        for (position, answer) in answers {
+            t.answers[position] = answer
+            t.drafts?[position] = nil
+        }
+        for (position, ids) in drafts where t.answers[position] == nil {
+            var all = t.drafts ?? [:]
+            all[position] = ids.isEmpty ? nil : ids
+            t.drafts = all.isEmpty ? nil : all
+        }
         if let finish { t.finish = finish }
+        if let returnPosition { t.practiceReturnPosition = returnPosition }
+        if timeoutSeen { t.timeoutSeen = true }
         let p = min(t.total - 1, max(0, position ?? t.position))
         // Законченную тренировку больше нельзя менять; ViewThatFits использует один готовый итог.
         if t.isFinished, cachedResult == nil { cachedResult = TrainingRules.result(t) }
         return Screen(
-            training: t, position: p, selection: selection ?? t.answers[p]?.optionIds ?? [],
+            training: t, position: p, selection: selection ?? t.answers[p]?.optionIds ?? t.drafts?[p] ?? [],
             remaining: t.isFinished
                 ? nil : TrainingRules.remainingSeconds(t, nowMillis: Int64(date.timeIntervalSince1970 * 1000)),
             result: cachedResult)
@@ -96,14 +120,23 @@ final class SessionModel {
 
     func select(_ optionID: String) {
         guard let s = activeScreen(), !s.revealed else { return }
-        let next = TrainingRules.toggle(s.question, s.selection, optionID)
-        selection = next
-        if s.training.isCheck { save(s, optionIDs: next, flagged: s.flagged) }
+        let next = TrainingRules.select(s.question, s.selection, optionID)
+        selectionLimit = next.limit
+        guard !next.limit else { return }
+        selection = next.value
+        if s.training.isCheck {
+            save(s, optionIDs: next.value, flagged: s.flagged)
+        } else {
+            drafts[s.position] = next.value
+            trainings.recordDraft(id, position: s.position, optionIDs: next.value)
+        }
     }
 
     func check() {
         guard let s = activeScreen(), !s.training.isCheck, !s.revealed, s.canCheck else { return }
         whyNotOpen = false
+        selectionLimit = false
+        drafts[s.position] = nil
         save(s, optionIDs: s.selection)
     }
 
@@ -111,6 +144,8 @@ final class SessionModel {
         guard let s = activeScreen(), !s.training.isCheck, !s.revealed else { return }
         selection = []
         whyNotOpen = false
+        selectionLimit = false
+        drafts[s.position] = nil
         save(s, optionIDs: [], dontKnow: true)
     }
 
@@ -137,24 +172,49 @@ final class SessionModel {
         }
     }
 
+    /// Шаг назад: в «Проверке» — к любому прошлому, в «Практике» — к засчитанному (R20), с точкой возврата.
+    func previous() {
+        guard let s = activeScreen(), s.position > 0, !overview else { return }
+        move(s.position - 1, training: s.training)
+    }
+
+    /// «К вопросу N» с прошлого вопроса «Практики»: туда, где остановились, с невыбранным до конца выбором.
+    func returnToCurrent() {
+        guard let s = activeScreen(), s.browsingPast else { return }
+        move(s.returnPosition, training: s.training)
+    }
+
     func goTo(_ position: Int) {
         guard let s = activeScreen(), s.training.isCheck, (0..<s.training.total).contains(position) else { return }
         move(position, training: s.training)
     }
 
     private func move(_ position: Int, training: StoredTraining) {
-        guard position != (self.position ?? training.position) else {
+        let current = self.position ?? training.position
+        guard position != current else {
             overview = false
             return
         }
         closeVisit()
+        // Как move веба: шаг раньше якоря «Практики» держит якорь, шаг на него или дальше снимает.
+        let anchor = training.practiceReturnPosition ?? current
+        let back: Int? = !training.isCheck && position < anchor ? anchor : nil
+        returnPosition = .some(back)
         self.position = position
-        selection = training.answers[position]?.optionIds ?? []
+        selection = training.answers[position]?.optionIds ?? drafts[position] ?? training.drafts?[position] ?? []
+        selectionLimit = false
         overview = false
         whyNotOpen = false
         shownAt = trainings.currentDate
         elapsedBeforeShowing = answers[position]?.elapsedMs ?? training.answers[position]?.elapsedMs ?? 0
-        trainings.recordPosition(id, position: position)
+        trainings.recordPosition(id, position: position, returnPosition: back)
+    }
+
+    /// «К итогу» с экрана «Время вышло»: показ запоминается, при новом открытии — сразу итог.
+    func acknowledgeTimeout() {
+        guard let s = screen, s.showsTimeout else { return }
+        timeoutSeen = true
+        trainings.acknowledgeTimeout(id)
     }
 
     func toggleFlag() {
@@ -190,8 +250,9 @@ final class SessionModel {
 
     private func closeVisit() {
         guard let s = screen, !s.training.isFinished else { return }
-        // Сохраняем также время после последнего выбора; частичный ответ при этом остаётся частичным.
-        if s.training.isCheck || s.answer != nil {
+        // Сохраняем также время после последнего выбора; частичный ответ при этом остаётся частичным. Прошлый вопрос
+        // «Практики» засчитан раньше: просмотр его не переписывает и не отправляет заново (как на вебе).
+        if s.training.isCheck || (s.answer != nil && !s.browsingPast) {
             save(s, optionIDs: s.selection, dontKnow: s.answer?.dontKnow ?? false, flagged: s.flagged)
         }
     }

@@ -239,13 +239,33 @@ actor TrainingRepository {
             position: position, optionIds: optionIDs, dontKnow: dontKnow,
             flagged: flagged, answeredAt: now(), elapsedMs: min(86_400_000, max(0, elapsedMs)))
         t.unsent.insert(position)
+        // Ответ записан — неотправленный выбор этой позиции больше не нужен.
+        t.drafts?[position] = nil
         await persist(t, epoch: epoch)
         Task { await sync() }
     }
 
-    func move(_ id: String, position: Int, epoch: Int) async {
+    /// returnPosition — точка возврата «Практики» (R20): ставит её шаг назад, снимает шаг на неё или дальше.
+    func move(_ id: String, position: Int, returnPosition: Int? = nil, epoch: Int) async {
         guard var t = current(id, epoch), (0..<t.total).contains(position) else { return }
         t.position = position
+        t.practiceReturnPosition = returnPosition
+        await persist(t, epoch: epoch)
+    }
+
+    /// Выбор до «Проверить»: только на устройстве, на сервер не уходит.
+    func draft(_ id: String, position: Int, optionIDs: [String], epoch: Int) async {
+        guard var t = current(id, epoch), !t.isFinished, (0..<t.total).contains(position), t.answers[position] == nil
+        else { return }
+        var drafts = t.drafts ?? [:]
+        drafts[position] = optionIDs.isEmpty ? nil : optionIDs
+        t.drafts = drafts.isEmpty ? nil : drafts
+        await persist(t, epoch: epoch)
+    }
+
+    func acknowledgeTimeout(_ id: String, epoch: Int) async {
+        guard var t = current(id, epoch), t.finish?.timedOut == true, t.timeoutSeen != true else { return }
+        t.timeoutSeen = true
         await persist(t, epoch: epoch)
     }
 

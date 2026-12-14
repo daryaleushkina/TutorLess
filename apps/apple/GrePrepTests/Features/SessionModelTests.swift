@@ -302,6 +302,98 @@ struct SessionModelTests {
         #expect(model.screen?.revealed == true)
     }
 
+    @Test func practiceBackShowsPastAndReturnsWithUnsentChoice() async throws {
+        let (model, trainings) = try await model()
+        model.previous()
+        #expect(model.screen?.position == 0)
+        model.select("A")
+        model.check()
+        clock.advance(3)
+        model.next()
+        model.select("B")
+        model.previous()
+        var s = try #require(model.screen)
+        #expect(s.position == 0 && s.returnPosition == 1 && s.browsingPast)
+        #expect(s.selection == ["A"])
+        model.select("C")
+        model.dontKnow()
+        #expect(model.screen?.selection == ["A"] && model.screen?.answer?.dontKnow == false)
+        model.returnToCurrent()
+        s = try #require(model.screen)
+        #expect(s.position == 1 && !s.browsingPast && s.selection == ["B"])
+        // Просмотр засчитанного вопроса не переписывает ответ: модель держит записанное синхронно, без гонки с очередью.
+        #expect(model.screen?.training.answers[0]?.elapsedMs == 3000)
+        await eventually { trainings.trainings[model.id]?.drafts?[1] == ["B"] }
+        model.previous()
+        model.next()
+        #expect(model.screen?.position == 1 && model.screen?.browsingPast == false)
+    }
+
+    @Test func practiceReturnPointAndDraftSurviveRelaunch() async throws {
+        let (model, trainings) = try await model()
+        model.select("A")
+        model.check()
+        model.next()
+        model.select("C")
+        model.previous()
+        await eventually { trainings.trainings[model.id]?.practiceReturnPosition == 1 }
+        let restarted = TrainingModel(store: store, now: { clock.now }, report: { _, _ in }, unauthorized: {})
+        restarted.connect(
+            api: API(config: server.config(), session: server.session, tokens: MemoryTokenStore("t")), ownerID: "person"
+        )
+        await eventually { restarted.trainings[model.id] != nil }
+        let resumed = SessionModel(id: model.id, trainings: restarted)
+        #expect(resumed.screen?.position == 0 && resumed.screen?.browsingPast == true)
+        resumed.returnToCurrent()
+        #expect(resumed.screen?.position == 1 && resumed.screen?.selection == ["C"])
+        resumed.check()
+        await eventually { restarted.trainings[model.id]?.answers[1]?.optionIds == ["C"] }
+        #expect(restarted.trainings[model.id]?.drafts?[1] == nil)
+    }
+
+    @Test func checkModeGoesBackWithoutReturnPoint() async throws {
+        let (model, trainings) = try await model(check: true)
+        model.next()
+        model.select("B")
+        model.previous()
+        #expect(model.screen?.position == 0 && model.screen?.browsingPast == false)
+        await eventually { trainings.trainings[model.id]?.position == 0 }
+        #expect(trainings.trainings[model.id]?.practiceReturnPosition == nil)
+        model.previous()
+        #expect(model.screen?.position == 0)
+    }
+
+    @Test func thirdSentenceEquivalencePickIsRefusedAndAnnounced() async throws {
+        let q = TrainingFixture.sample(.sentenceEquivalence)
+        let (model, _) = try await model(question: q)
+        let ids = q.groups[0].options.map(\.id)
+        model.select(ids[0])
+        model.select(ids[1])
+        model.select(ids[2])
+        #expect(model.screen?.selection == [ids[0], ids[1]] && model.selectionLimit)
+        model.select(ids[0])
+        #expect(model.screen?.selection == [ids[1]] && !model.selectionLimit)
+        model.select(ids[2])
+        #expect(model.screen?.selection == [ids[1], ids[2]])
+    }
+
+    @Test func timeoutScreenIsShownOnce() async throws {
+        let (model, trainings) = try await model(check: true)
+        clock.advance(61)
+        model.tick()
+        #expect(model.screen?.showsTimeout == true)
+        model.acknowledgeTimeout()
+        #expect(model.screen?.showsTimeout == false)
+        await eventually { trainings.trainings[model.id]?.timeoutSeen == true }
+        #expect(SessionModel(id: model.id, trainings: trainings).screen?.showsTimeout == false)
+        model.acknowledgeTimeout()
+    }
+
+    @Test(arguments: [(601, nil), (600, 10), (301, 10), (300, 5), (61, 5), (60, 1), (0, 1)] as [(Int, Int?)])
+    func timerAnnouncesOnlyThresholds(seconds: Int, minutes: Int?) {
+        #expect(TrainingRules.timerThreshold(seconds) == minutes)
+    }
+
     @Test func missingAndOldAccountIgnoreActions() async throws {
         let (model, trainings) = try await model()
         let missing = SessionModel(id: "missing", trainings: trainings)
