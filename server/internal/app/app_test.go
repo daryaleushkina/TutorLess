@@ -597,10 +597,11 @@ func TestOIDCSignIn(t *testing.T) {
 	}
 
 	// Вход через Telegram по коду (сайт, приложения) попадает в тот же аккаунт, что мини-апп: id совпадает.
-	telegram.CodeToken.Store(telegram.Token(t, "web.services", "opaque", "", map[string]any{"id": 42}))
+	verifier := strings.Repeat("v", 43)
 	code := e.do(t, call{method: "POST", path: "/api/auth/oidc/code", body: map[string]any{
-		"provider": "telegram", "code": oidctest.GoodCode, "codeVerifier": strings.Repeat("v", 43),
-		"redirectUri": "https://app.example/auth/callback", "transport": "cookie",
+		"provider": "telegram", "code": telegram.Code(t, oidctest.Login{Subject: "opaque", Verifier: verifier, Claims: map[string]any{"id": 42}}),
+		"codeVerifier": verifier,
+		"redirectUri":  "https://app.example/auth/callback", "transport": "cookie",
 	}})
 	if code.status != http.StatusOK || !strings.Contains(code.header.Get("Set-Cookie"), "__Host-session=") {
 		t.Fatalf("code sign-in: %d %s (Set-Cookie %q)", code.status, code.raw, code.header.Get("Set-Cookie"))
@@ -614,7 +615,7 @@ func TestOIDCSignIn(t *testing.T) {
 	}})
 	wantError(t, bad, http.StatusUnauthorized, "invalid_id_token")
 	foreign := e.do(t, call{method: "POST", path: "/api/auth/oidc/code", body: map[string]any{
-		"provider": "telegram", "code": oidctest.GoodCode, "codeVerifier": strings.Repeat("v", 43),
+		"provider": "telegram", "code": "not-exchanged", "codeVerifier": verifier,
 		"redirectUri": "https://evil.example/cb", "transport": "bearer",
 	}})
 	wantError(t, foreign, http.StatusBadRequest, "bad_request")
@@ -663,10 +664,11 @@ func TestSignInLocale(t *testing.T) {
 		t.Fatalf("id_token sign-in with locale en: %v", got)
 	}
 
-	telegram.CodeToken.Store(telegram.Token(t, "web.services", "opaque", nonce, map[string]any{"id": 77}))
+	verifier := strings.Repeat("v", 43)
 	code := e.do(t, call{method: "POST", path: "/api/auth/oidc/code", body: map[string]any{
-		"provider": "telegram", "code": oidctest.GoodCode, "codeVerifier": strings.Repeat("v", 43),
-		"redirectUri": "https://app.example/auth/callback", "nonce": nonce, "transport": "bearer", "locale": "en",
+		"provider": "telegram", "code": telegram.Code(t, oidctest.Login{Subject: "opaque", Verifier: verifier, Nonce: nonce, Claims: map[string]any{"id": 77}}),
+		"codeVerifier": verifier,
+		"redirectUri":  "https://app.example/auth/callback", "nonce": nonce, "transport": "bearer", "locale": "en",
 	}})
 	if got := locale(code); got != "en" {
 		t.Fatalf("code sign-in with locale en: %v", got)

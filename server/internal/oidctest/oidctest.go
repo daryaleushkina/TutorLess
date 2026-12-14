@@ -1,153 +1,144 @@
-// Package oidctest — подменный провайдер OpenID Connect для тестов: описание, ключи и обмен кода, как
-// у Telegram, Apple и Google, только на httptest.
+// Package oidctest — строгий подменный провайдер OpenID Connect (internal/oidcfake) для Go-тестов: на httptest,
+// с одним клиентом сайта и помощниками, которые подписывают id_token и проходят страницу входа за клиента.
 package oidctest
 
 import (
-	"crypto/rand"
-	"crypto/rsa"
-	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
+	"net/url"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
+	"github.com/daryaleushkina/greprepapp/server/internal/oidcfake"
 )
 
-// GoodCode — код авторизации, который подменный провайдер принимает.
-const GoodCode = "good-code"
+const (
+	// ClientID и ClientSecret — клиент сайта (обмен кода); у приложений своя аудитория AppAudience без кода.
+	ClientID     = "web.services"
+	ClientSecret = "secret"
+	AppAudience  = "app.bundle"
+	// RedirectURI — зарегистрированный адрес возврата сайта.
+	RedirectURI = "https://app.example/auth/callback"
+)
 
-// Provider — провайдер OpenID Connect в памяти: описание, ключи и обмен кода, как у Telegram,
-// Apple и Google, только на httptest.
+// Provider — провайдер на httptest. Переключатели сбоев (Broken, TokenBroken, OmitIDToken…) — у oidcfake.Provider.
 type Provider struct {
-	Srv    *httptest.Server
-	key    *rsa.PrivateKey
-	Signer jose.Signer
-	// broken — описание отдаёт 500 (провайдер недоступен).
-	Broken atomic.Bool
-	// Discoveries — сколько раз запросили описание; HoldDiscovery — пока канал не закрыт, ответ на описание ждёт
-	// (медленный провайдер без пауз в тестах).
-	Discoveries   atomic.Int32
-	HoldDiscovery atomic.Pointer[chan struct{}]
-	// TokenBroken — обмен кода отдаёт 500 (сбой провайдера, а не отказ в коде).
-	TokenBroken atomic.Bool
-	// TokenError — код ошибки OAuth, которым ответить на обмен кода (400), например invalid_client.
-	TokenError atomic.Value
-	// LastClientSecret — client_secret из последнего обмена кода (заголовок Basic или форма).
-	LastClientSecret atomic.Value
-	// lastVerifier — code_verifier из последнего обмена кода (проверка PKCE).
-	LastVerifier atomic.Value
-	// codeToken — какой id_token отдать на обмен кода.
-	CodeToken atomic.Value
+	*oidcfake.Provider
+	Srv *httptest.Server
+
+	issuer string
+
+	mu     sync.Mutex
+	claims map[string]map[string]any // subject → утверждения id_token сверх стандартных
 }
 
-func New(t testing.TB) *Provider {
+// Option меняет настройку провайдера до запуска.
+type Option func(*oidcfake.Options)
+
+// WithClientSecret — своя проверка секрета клиента сайта (например, JWT Apple вместо строки).
+func WithClientSecret(check func(secret string) bool) Option {
+	return func(o *oidcfake.Options) { o.Clients[ClientID] = check }
+}
+
+// New запускает провайдер; сервер закрывается в конце теста.
+func New(t testing.TB, opts ...Option) *Provider {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	p := &Provider{claims: map[string]map[string]any{}}
+	// Адрес нужен провайдеру до первого запроса (issuer в описании и id_token): слушатель есть уже у незапущенного.
+	srv := httptest.NewUnstartedServer(nil)
+	o := oidcfake.Options{
+		Issuer:    "http://" + srv.Listener.Addr().String(),
+		Clients:   map[string]func(string) bool{ClientID: oidcfake.Secret(ClientSecret)},
+		Redirects: []string{RedirectURI},
+		Claims: func(_, subject string) (map[string]any, error) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return p.claims[subject], nil
+		},
+	}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	fake, err := oidcfake.New(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: "k1"}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := &Provider{key: key, Signer: signer}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
-		p.Discoveries.Add(1)
-		if hold := p.HoldDiscovery.Load(); hold != nil {
-			<-*hold
-		}
-		if p.Broken.Load() {
-			http.Error(w, "down", http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, map[string]any{
-			"issuer":                                p.Srv.URL,
-			"authorization_endpoint":                p.Srv.URL + "/auth",
-			"token_endpoint":                        p.Srv.URL + "/token",
-			"jwks_uri":                              p.Srv.URL + "/jwks",
-			"id_token_signing_alg_values_supported": []string{"RS256"},
-		})
-	})
-	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}})
-	})
-	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, "bad form", http.StatusBadRequest)
-			return
-		}
-		if code, _ := p.TokenError.Load().(string); code != "" {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": code})
-			return
-		}
-		if p.TokenBroken.Load() {
-			http.Error(w, "down", http.StatusInternalServerError)
-			return
-		}
-		if r.PostForm.Get("code") != GoodCode {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
-			return
-		}
-		p.LastVerifier.Store(r.PostForm.Get("code_verifier"))
-		if _, secret, ok := r.BasicAuth(); ok {
-			p.LastClientSecret.Store(secret)
-		} else {
-			p.LastClientSecret.Store(r.PostForm.Get("client_secret"))
-		}
-		tok, _ := p.CodeToken.Load().(string)
-		writeJSON(w, map[string]any{"access_token": "at", "token_type": "Bearer", "expires_in": 3600, "id_token": tok})
-	})
-	p.Srv = httptest.NewServer(mux)
-	t.Cleanup(p.Srv.Close)
+	p.Provider, p.issuer = fake, o.Issuer
+	srv.Config.Handler = fake.Handler()
+	srv.Start()
+	t.Cleanup(srv.Close)
+	p.Srv = srv
 	return p
 }
 
-// writeJSONStatus — заголовок до статуса: после WriteHeader он уже не уходит, и клиент OAuth не разобрал бы
-// код ошибки.
-func writeJSONStatus(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v) // тестовый сервер: клиент ушёл — неважно
-}
-
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v) // тестовый сервер: клиент ушёл — неважно
-}
-
-// token подписывает id_token. claims поверх стандартных: издатель — этот провайдер, срок — час.
+// Token подписывает id_token: издатель — этот провайдер, срок — час, nonce и утверждения extra поверх.
 func (p *Provider) Token(t testing.TB, aud, sub, nonce string, extra map[string]any) string {
 	t.Helper()
 	now := time.Now()
-	std := jwt.Claims{
-		Issuer:   p.Srv.URL,
-		Subject:  sub,
-		Audience: jwt.Audience{aud},
-		IssuedAt: jwt.NewNumericDate(now),
-		Expiry:   jwt.NewNumericDate(now.Add(time.Hour)),
-	}
 	custom := map[string]any{"nonce": nonce}
 	maps.Copy(custom, extra)
-	raw, err := jwt.Signed(p.Signer).Claims(std).Claims(custom).Serialize()
+	raw, err := p.Sign(jwt.Claims{
+		Issuer: p.issuer, Subject: sub, Audience: jwt.Audience{aud},
+		IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(time.Hour)),
+	}, custom)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return raw
 }
 
+// Login — вход на странице провайдера за клиента сайта.
+type Login struct {
+	// Subject — кто входит (login_hint); его id_token получит Claims.
+	Subject string
+	// Verifier — code_verifier PKCE: провайдер получит его S256, а обмен кода обязан прислать сам verifier.
+	Verifier string
+	// Nonce — как его отправил клиент; провайдер кладёт его в id_token как есть.
+	Nonce  string
+	Claims map[string]any
+}
+
+// Code проходит страницу входа провайдера, как браузер, и возвращает код авторизации для адреса RedirectURI.
+func (p *Provider) Code(t testing.TB, l Login) string {
+	t.Helper()
+	p.mu.Lock()
+	p.claims[l.Subject] = l.Claims
+	p.mu.Unlock()
+	q := url.Values{
+		"response_type": {"code"}, "client_id": {ClientID}, "redirect_uri": {RedirectURI},
+		"code_challenge": {oidcfake.Challenge(l.Verifier)}, "code_challenge_method": {"S256"},
+		"state": {"state"}, "nonce": {l.Nonce}, "login_hint": {l.Subject},
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, p.Srv.URL+"/auth?"+q.Encode(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := *p.Srv.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	back, err := url.Parse(resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusFound || err != nil || back.Query().Get("code") == "" {
+		t.Fatalf("provider sign-in page: %d, Location %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	return back.Query().Get("code")
+}
+
+// Config — настройка провайдера для сервера: аудитории приложения и сайта, клиент сайта с секретом.
 func (p *Provider) Config() config.Provider {
 	return config.Provider{
-		Issuer:       p.Srv.URL,
-		Audiences:    []string{"app.bundle", "web.services"},
-		ClientID:     "web.services",
-		ClientSecret: "secret",
-		RedirectURIs: []string{"https://app.example/auth/callback"},
+		Issuer:       p.issuer,
+		Audiences:    []string{AppAudience, ClientID},
+		ClientID:     ClientID,
+		ClientSecret: ClientSecret,
+		RedirectURIs: []string{RedirectURI},
 	}
 }

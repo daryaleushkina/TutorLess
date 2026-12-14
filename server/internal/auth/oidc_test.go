@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,10 +108,10 @@ func TestExpiredIDToken(t *testing.T) {
 	p := oidctest.New(t)
 	o := NewOIDC(p.Srv.Client(), Providers{Apple: p.Config()})
 	past := time.Now().Add(-2 * time.Hour)
-	raw, err := jwt.Signed(p.Signer).Claims(jwt.Claims{
+	raw, err := p.Sign(jwt.Claims{
 		Issuer: p.Srv.URL, Subject: "s", Audience: jwt.Audience{"app.bundle"},
 		IssuedAt: jwt.NewNumericDate(past), Expiry: jwt.NewNumericDate(past.Add(time.Hour)),
-	}).Claims(map[string]any{"nonce": nonce}).Serialize()
+	}, map[string]any{"nonce": nonce})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,31 +141,44 @@ func TestExchangeCode(t *testing.T) {
 	o := NewOIDC(p.Srv.Client(), Providers{Telegram: p.Config()})
 	ctx := t.Context()
 	const verifier = "pkce-verifier-0123456789-0123456789-0123456789"
+	login := func(nonce string) string {
+		return p.Code(t, oidctest.Login{Subject: "s", Verifier: verifier, Nonce: nonce, Claims: map[string]any{"id": 7}})
+	}
+	exchange := func(code, verifier, nonce string) (Identity, error) {
+		return o.ExchangeCode(ctx, CodeExchange{Provider: ProviderTelegram, Code: code, CodeVerifier: verifier, RedirectURI: oidctest.RedirectURI, Nonce: nonce})
+	}
 
-	p.CodeToken.Store(p.Token(t, "web.services", "s", "", map[string]any{"id": 7}))
-	id, err := o.ExchangeCode(ctx, CodeExchange{Provider: "telegram", Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://app.example/auth/callback"})
+	code := login("")
+	id, err := exchange(code, verifier, "")
 	if err != nil {
 		t.Fatalf("ExchangeCode: %v", err)
 	}
 	if id.Subject != "7" {
 		t.Fatalf("identity = %+v", id)
 	}
-	if got, _ := p.LastVerifier.Load().(string); got != verifier {
-		t.Fatalf("code_verifier sent = %q, want %q (PKCE)", got, verifier)
+	// Провайдер строгий, как настоящий: код одноразовый, а verifier обязан совпасть с challenge входа (PKCE S256).
+	if _, err := exchange(code, verifier, ""); !errors.Is(err, ErrInvalidIDToken) {
+		t.Fatalf("code exchanged twice: err = %v, want ErrInvalidIDToken", err)
+	}
+	if _, err := exchange(login(""), verifier+"-other", ""); !errors.Is(err, ErrInvalidIDToken) {
+		t.Fatalf("another code_verifier: err = %v, want ErrInvalidIDToken", err)
 	}
 
-	if _, err := o.ExchangeCode(ctx, CodeExchange{Provider: "telegram", Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://evil.example/cb"}); !errors.Is(err, ErrRedirectNotAllowed) {
+	if _, err := o.ExchangeCode(ctx, CodeExchange{Provider: ProviderTelegram, Code: login(""), CodeVerifier: verifier, RedirectURI: "https://evil.example/cb"}); !errors.Is(err, ErrRedirectNotAllowed) {
 		t.Fatalf("foreign redirect: err = %v, want ErrRedirectNotAllowed", err)
 	}
-	p.CodeToken.Store("")
-	if _, err := o.ExchangeCode(ctx, CodeExchange{Provider: "telegram", Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://app.example/auth/callback"}); !errors.Is(err, ErrInvalidIDToken) {
+	p.OmitIDToken.Store(true)
+	if _, err := exchange(login(""), verifier, ""); !errors.Is(err, ErrInvalidIDToken) {
 		t.Fatalf("no id_token: err = %v, want ErrInvalidIDToken", err)
 	}
-	p.CodeToken.Store(p.Token(t, "web.services", "s", "n-1", map[string]any{"id": 7}))
-	if _, err := o.ExchangeCode(ctx, CodeExchange{Provider: "telegram", Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://app.example/auth/callback", Nonce: "n-2-mismatch"}); !errors.Is(err, ErrInvalidIDToken) {
+	p.OmitIDToken.Store(false)
+	if _, err := exchange(login("n-1"), verifier, "n-2-mismatch"); !errors.Is(err, ErrInvalidIDToken) {
 		t.Fatalf("nonce mismatch: err = %v, want ErrInvalidIDToken", err)
 	}
-	if _, err := o.ExchangeCode(ctx, CodeExchange{Provider: "google", Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://app.example/auth/callback"}); !errors.Is(err, ErrProviderUnavailable) {
+	if _, err := exchange(login("n-1"), verifier, "n-1"); err != nil {
+		t.Fatalf("nonce as sent: %v", err)
+	}
+	if _, err := o.ExchangeCode(ctx, CodeExchange{Provider: ProviderGoogle, Code: login(""), CodeVerifier: verifier, RedirectURI: oidctest.RedirectURI}); !errors.Is(err, ErrProviderUnavailable) {
 		t.Fatalf("unconfigured: err = %v, want ErrProviderUnavailable", err)
 	}
 }
@@ -228,21 +242,23 @@ func TestDiscoveryWaitHonoursContext(t *testing.T) {
 func TestExchangeCodeFailures(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name, code string
-		fail       func(*oidctest.Provider)
-		want       error
+		name  string
+		spoil func(p *oidctest.Provider, x *CodeExchange, cfg *config.Provider)
+		want  error
 	}{
-		{"invalid_grant", "bad-code", func(*oidctest.Provider) {}, ErrInvalidIDToken},
-		{"provider down", oidctest.GoodCode, func(p *oidctest.Provider) { p.TokenBroken.Store(true) }, ErrProviderUnavailable},
-		{"invalid_client", oidctest.GoodCode, func(p *oidctest.Provider) { p.TokenError.Store("invalid_client") }, ErrProviderUnavailable},
+		{"invalid_grant", func(_ *oidctest.Provider, x *CodeExchange, _ *config.Provider) { x.Code = "bad-code" }, ErrInvalidIDToken},
+		{"provider down", func(p *oidctest.Provider, _ *CodeExchange, _ *config.Provider) { p.TokenBroken.Store(true) }, ErrProviderUnavailable},
+		{"invalid_client", func(_ *oidctest.Provider, _ *CodeExchange, cfg *config.Provider) { cfg.ClientSecret = "expired" }, ErrProviderUnavailable},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			p := oidctest.New(t)
-			o := NewOIDC(p.Srv.Client(), Providers{Telegram: p.Config()})
-			c.fail(p)
-			_, err := o.ExchangeCode(t.Context(), CodeExchange{Provider: ProviderTelegram, Code: c.code, CodeVerifier: "pkce-verifier-0123456789-0123456789-0123456789", RedirectURI: "https://app.example/auth/callback"})
-			if !errors.Is(err, c.want) {
+			const verifier = "pkce-verifier-0123456789-0123456789-0123456789"
+			cfg := p.Config()
+			x := CodeExchange{Provider: ProviderTelegram, Code: p.Code(t, oidctest.Login{Subject: "s", Verifier: verifier, Claims: map[string]any{"id": 7}}), CodeVerifier: verifier, RedirectURI: oidctest.RedirectURI}
+			c.spoil(p, &x, &cfg)
+			o := NewOIDC(p.Srv.Client(), Providers{Telegram: cfg})
+			if _, err := o.ExchangeCode(t.Context(), x); !errors.Is(err, c.want) {
 				t.Fatalf("err = %v, want %v", err, c.want)
 			}
 		})
@@ -253,23 +269,28 @@ func TestExchangeCodeFailures(t *testing.T) {
 // не перевыпускается на каждый вход.
 func TestExchangeCodeSignsAppleClientSecret(t *testing.T) {
 	t.Parallel()
-	p := oidctest.New(t)
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Провайдер, как Apple, пускает только секрет с верной подписью ключа .p8; последний — для проверок ниже.
+	var lastSecret atomic.Pointer[string]
+	p := oidctest.New(t, oidctest.WithClientSecret(func(secret string) bool {
+		lastSecret.Store(&secret)
+		tok, err := jwt.ParseSigned(secret, []jose.SignatureAlgorithm{jose.ES256})
+		return err == nil && tok.Claims(&key.PublicKey, &jwt.Claims{}) == nil
+	}))
 	cfg := p.Config()
 	cfg.ClientSecret = ""
 	cfg.SigningKey = &config.SigningKey{TeamID: "TEAM123456", KeyID: "KEY1234567", Key: key}
 	o := NewOIDC(p.Srv.Client(), Providers{Apple: cfg})
 	const verifier = "pkce-verifier-0123456789-0123456789-0123456789"
 	exchange := func() string {
-		p.CodeToken.Store(p.Token(t, "web.services", "apple-web", "", nil))
-		if _, err := o.ExchangeCode(t.Context(), CodeExchange{Provider: ProviderApple, Code: oidctest.GoodCode, CodeVerifier: verifier, RedirectURI: "https://app.example/auth/callback"}); err != nil {
+		code := p.Code(t, oidctest.Login{Subject: "apple-web", Verifier: verifier})
+		if _, err := o.ExchangeCode(t.Context(), CodeExchange{Provider: ProviderApple, Code: code, CodeVerifier: verifier, RedirectURI: oidctest.RedirectURI}); err != nil {
 			t.Fatalf("ExchangeCode: %v", err)
 		}
-		secret, _ := p.LastClientSecret.Load().(string)
-		return secret
+		return *lastSecret.Load()
 	}
 	secret := exchange()
 	tok, err := jwt.ParseSigned(secret, []jose.SignatureAlgorithm{jose.ES256})
