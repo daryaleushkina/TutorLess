@@ -203,6 +203,11 @@ describe('G7 «Вся история»', () => {
     const held = new Promise<Response>((resolve) => { release = resolve; });
     let mode: 'held' | 'down' | 'ok' = 'held';
     fakeServer(handlers({ 'GET /api/history': (req) => mode === 'held' ? held : mode === 'down' ? apiError(500, 'internal') : pages(req) }));
+    // Без этого вход пишет владельца хранилища сам, и на медленном раннере его «owner» приходит уже над ошибкой:
+    // перезапрос истории без данных снова «pending» — блок ошибки с кнопкой перерисовывается, и clickRecovering
+    // вешает «починку» сервера на старую, отцепленную кнопку, она не срабатывает, а нажатие по новой уходит к
+    // «сломанному» (CI 14.12.2026).
+    await claimTrainingStorage();
     const { screen, queryClient } = await renderApp({ path: '/progress/history' });
     await expect.element(screen.getByRole('status').filter({ hasText: 'Загружаем историю' })).toBeInTheDocument();
     expect(document.querySelector('section[aria-busy="true"]')).not.toBeNull();

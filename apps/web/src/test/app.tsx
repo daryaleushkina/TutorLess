@@ -80,10 +80,17 @@ export async function claimTrainingStorage(userId = user().id): Promise<void> {
  * - Позже нельзя: запрос, ушедший ещё к «сломанному» серверу, остаётся в полёте, нажатие к нему присоединяется
  *   (без данных кэш не начинает новый) и получает тот же отказ. Поэтому сначала ждём, пока запросов в полёте нет.
  * Слушатель на самой кнопке срабатывает раньше обработчика React на корне, поэтому повтор уже получает ответ.
+ * Если падающий запрос без данных — из тех, что помечает событие владельца (статистика: главная, «Прогресс», история),
+ * перезапрос после «ни одного в полёте» приходит от поздней записи владельца — такой тест сначала зовёт
+ * claimTrainingStorage. Иначе запрос без данных снова «pending», экран
+ * перерисовывает ошибку с новой кнопкой, а слушатель остаётся на старой: сервер так и не «чинится» — тест падает
+ * сразу с этой причиной, а не таймаутом через 15 с.
  */
 export async function clickRecovering(queryClient: QueryClient, button: Locator, recover: () => void): Promise<void> {
   await expect.element(button).toBeVisible();
   await expect.poll(() => queryClient.isFetching()).toBe(0);
-  button.element().addEventListener('click', recover, { once: true });
+  let recovered = false;
+  button.element().addEventListener('click', () => { recovered = true; recover(); }, { once: true });
   await button.click();
+  expect(recovered, 'кнопку перерисовали до нажатия: фоновый перезапрос (на экране статистики — claimTrainingStorage)').toBe(true);
 }
