@@ -182,7 +182,8 @@ export function checkTsMark(text: string): string | undefined {
   return reasonProblem(match[2] ?? '');
 }
 
-/** Пометки в добавленных строках кода, который мутируется. */
+/** Пометки в добавленных строках кода, который мутируется: Go — по строкам; TS — строкой, пока файл не разобран
+ *  (tsMarks разбирает комментарии файла целиком). */
 export function findMarks(changes: Changes): Mark[] {
   const marks: Mark[] = [];
   for (const [file, lines] of changes) {
@@ -196,6 +197,41 @@ export function findMarks(changes: Changes): Mark[] {
     }
   }
   return marks.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+/** Директива Stryker в комментарии — то же выражение, что у его инструментатора (directive-bookkeeper.js, 10.1.1). */
+const STRYKER_DIRECTIVE = /^\s?Stryker (disable|restore)(?: (next-line))? ([a-zA-Z, ]+)(?::(.+)?)?/;
+
+type BabelComment = { type: 'CommentLine' | 'CommentBlock'; value: string; loc: { start: { line: number }; end: { line: number } } };
+
+/** Пометки Stryker в изменённом коде TS — по комментариям файла, разобранного тем же парсером, что у Stryker: директива
+ *  бывает и в многострочном «/* … *\/», которого построчный поиск не видит, а «Stryker disable all» в нём глушит все
+ *  мутанты файла ниже. Пометка изменена, если её комментарий задевает изменённые строки. Файл не разобрался — пометки
+ *  этого файла остаются построчными (findMarks). */
+export async function tsMarks(root: string, changes: Changes, lineMarks: Mark[]): Promise<Mark[]> {
+  const { parse } = await import('@babel/parser');
+  const out = lineMarks.filter((m) => !isTsSource(m.file));
+  for (const [file, lines] of changes) {
+    if (!isTsSource(file)) continue;
+    let comments: BabelComment[];
+    try {
+      const content = fs.readFileSync(path.join(root, file), 'utf8');
+      comments = (parse(content, { sourceType: 'module', plugins: ['typescript'], errorRecovery: true }).comments ?? []) as unknown as BabelComment[];
+    } catch {
+      out.push(...lineMarks.filter((m) => m.file === file));
+      continue;
+    }
+    for (const c of comments) {
+      if (!STRYKER_DIRECTIVE.test(c.value)) continue;
+      const touched = [...lines.keys()].some((n) => n >= c.loc.start.line && n <= c.loc.end.line);
+      if (!touched) continue;
+      const flat = c.value.replace(/\s+/g, ' ').trim();
+      const text = c.type === 'CommentLine' ? `// ${flat}` : `/* ${flat} */`;
+      const problem = checkTsMark(text) ?? (c.loc.start.line === c.loc.end.line ? undefined : 'пометка Stryker — одной строкой «// Stryker disable next-line <оператор>: <причина>»');
+      out.push({ file, line: c.loc.start.line, text, ...(problem ? { problem } : {}) });
+    }
+  }
+  return out.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }
 
 /** Пометки Go, которые по разбору gremlins глушат больше своей строки: в конце «}()», «}, nil)» или многострочного
@@ -383,18 +419,72 @@ export function tsSurvivors(report: StrykerReport, changes: Changes): Survivor[]
 }
 
 /** Тест «изменён», если добавленная строка лежит между его началом и началом следующего теста файла. */
-export function changedTsTests(report: StrykerReport, changes: Changes): { id: string; name: string; file: string; line: number }[] {
-  const out: { id: string; name: string; file: string; line: number }[] = [];
+type ChangedTest = { ids: string[]; name: string; file: string; line: number };
+
+/** Изменённые тесты TS. Место теста — весь вызов it(…)/test(…), включая таблицу it.each: у случаев таблицы Stryker даёт
+ *  одно место, после таблицы, и по нему одному правка таблицы выпадала бы или доставалась соседнему тесту. Случаи с общим
+ *  вызовом — один тест (ids — все случаи). Вызовы находит ranges (разбор файла); без него — от места теста до места
+ *  следующего, как раньше. */
+export function changedTsTests(report: StrykerReport, changes: Changes, calls: (file: string) => [number, number][] | undefined = () => undefined): ChangedTest[] {
+  const out: ChangedTest[] = [];
   for (const [file, { tests }] of Object.entries(report.testFiles ?? {})) {
     const lines = changes.get(file);
     if (!lines || !isTsTest(file)) continue;
+    const changed = [...lines.keys()];
     const located = tests.filter((t) => t.location).sort((a, b) => (a.location?.start.line ?? 0) - (b.location?.start.line ?? 0));
+    const ranges = calls(file);
+    const groups = new Map<string, ChangedTest>();
     located.forEach((test, i) => {
-      const start = test.location?.start.line ?? 0;
-      const end = (located[i + 1]?.location?.start.line ?? Number.MAX_SAFE_INTEGER) - 1;
-      if ([...lines.keys()].some((line) => line >= start && line <= end)) out.push({ id: test.id, name: test.name, file, line: start });
+      const at = test.location?.start.line ?? 0;
+      // Самый узкий вызов теста, в котором стоит место Stryker: describe снаружи шире.
+      const call = ranges?.filter(([a, b]) => a <= at && at <= b).sort((x, y) => x[1] - x[0] - (y[1] - y[0]))[0];
+      const [start, end] = call ?? [at, (located[i + 1]?.location?.start.line ?? Number.MAX_SAFE_INTEGER) - 1];
+      if (!changed.some((line) => line >= start && line <= end)) return;
+      const key = call ? `${start}-${end}` : test.id;
+      const group = groups.get(key);
+      if (group) group.ids.push(test.id);
+      else groups.set(key, { ids: [test.id], name: test.name, file, line: start });
     });
+    out.push(...groups.values());
   }
+  return out;
+}
+
+const TEST_CALLEES = new Set(['it', 'test']);
+
+/** Строки вызовов it(…)/test(…) файла, с it.each(…)(…), it.only, it.skip, test.concurrent и т. п. Не разобрался —
+ *  undefined. */
+export async function testCallRanges(root: string, file: string): Promise<[number, number][] | undefined> {
+  const { parse } = await import('@babel/parser');
+  type Node = { type: string; loc?: { start: { line: number }; end: { line: number } }; callee?: Node; object?: Node; name?: string; [key: string]: unknown };
+  let ast: Node;
+  try {
+    ast = parse(fs.readFileSync(path.join(root, file), 'utf8'), { sourceType: 'module', plugins: ['typescript', 'jsx'], errorRecovery: true }) as unknown as Node;
+  } catch {
+    return undefined;
+  }
+  // it, it.each, it.only.each, it.each(table) — корень цепочки вызовов и свойств.
+  const head = (n: Node | undefined): string | undefined => {
+    if (!n) return undefined;
+    if (n.type === 'Identifier') return n.name;
+    if (n.type === 'MemberExpression') return head(n.object);
+    if (n.type === 'CallExpression') return head(n.callee);
+    return undefined;
+  };
+  const out: [number, number][] = [];
+  // Вызов «each с таблицей» — сам вызов, но лишь голова внешнего вызова с именем и телом: место теста — весь внешний.
+  const heads = new Set<Node>();
+  const walk = (n: unknown) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) return n.forEach(walk);
+    const node = n as Node;
+    if (node.type === 'CallExpression' && node.loc && TEST_CALLEES.has(head(node.callee) ?? '')) {
+      if (node.callee?.type === 'CallExpression') heads.add(node.callee);
+      if (!heads.has(node)) out.push([node.loc.start.line, node.loc.end.line]);
+    }
+    for (const [key, value] of Object.entries(node)) if (key !== 'loc' && key !== 'leadingComments' && key !== 'trailingComments') walk(value);
+  };
+  walk(ast);
   return out;
 }
 
@@ -404,18 +494,20 @@ export type Duplicate = { name: string; file: string; line: number; killed: numb
  * Тест-дубль TS: среди мутантов, которых прогон проверил заново или законно взял из файла (targets), он не убивает ни
  * одного, которого не убили бы и другие тесты. Нужна полная матрица (disableBail в stryker.config.mjs).
  */
-export function tsDuplicates(report: StrykerReport, changes: Changes, targets: Map<string, Set<number> | 'all'>): Duplicate[] {
+export function tsDuplicates(report: StrykerReport, changes: Changes, targets: Map<string, Set<number> | 'all'>, calls?: (file: string) => [number, number][] | undefined): Duplicate[] {
   const counted = Object.entries(report.files).flatMap(([file, { mutants }]) => {
     const target = targets.get(file);
     if (!target) return [];
     return mutants.filter((m) => target === 'all' || target.has(m.location.start.line));
   });
-  return changedTsTests(report, changes).flatMap((test) => {
-    const kills = counted.filter((m) => m.killedBy?.includes(test.id));
-    if (kills.some((m) => m.killedBy?.length === 1)) return [];
+  return changedTsTests(report, changes, calls).flatMap((test) => {
+    const mine = (ids: string[] | undefined) => ids?.some((id) => test.ids.includes(id)) ?? false;
+    const kills = counted.filter((m) => mine(m.killedBy));
+    // Мутант, которого убивают только случаи этого теста, — его собственный вклад.
+    if (kills.some((m) => m.killedBy?.every((id) => test.ids.includes(id)))) return [];
     // Тест не доходит ни до одного мутанта — проверяет то, чего операторы не меняют (тексты, регулярные выражения,
     // код вне импортов): судить не по чему.
-    if (kills.length === 0 && !counted.some((m) => m.coveredBy?.includes(test.id))) return [];
+    if (kills.length === 0 && !counted.some((m) => mine(m.coveredBy))) return [];
     return [{
       name: test.name, file: test.file, line: test.line, killed: kills.length,
       detail: kills.length === 0 ? 'доходит до мутантов, но не убил ни одного' : `убитых им мутантов — ${kills.length}, и каждого убивает ещё другой тест`,
@@ -528,12 +620,15 @@ function git(root: string, ...args: string[]) {
 /** База разницы: GATE_MUTATIONS_BASE; в GitHub Actions — что было в ветке до пуша (событие push), при ручном запуске —
  *  origin/main; иначе GATE_BASE от pre-push. В Actions GATE_BASE — сам коммит (так apple-touched видит пустую
  *  разницу, deploy.yml), поэтому он здесь не годится. */
-export function chooseBase(env: NodeJS.ProcessEnv, readEvent: (file: string) => string = (f) => fs.readFileSync(f, 'utf8')): { base?: string; why: string; push?: true } {
+export function chooseBase(env: NodeJS.ProcessEnv, readEvent: (file: string) => string = (f) => fs.readFileSync(f, 'utf8')): { base?: string; why: string; forced?: true } {
   if (env.GATE_MUTATIONS_BASE) return { base: env.GATE_MUTATIONS_BASE, why: 'GATE_MUTATIONS_BASE' };
   if (env.GITHUB_ACTIONS === 'true') {
     if (env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_EVENT_PATH) {
-      const before: unknown = (JSON.parse(readEvent(env.GITHUB_EVENT_PATH)) as { before?: unknown }).before;
-      if (typeof before === 'string' && /^[0-9a-f]{40}$/.test(before) && !ZERO.test(before)) return { base: before, why: 'до пуша (событие push)', push: true };
+      const event = JSON.parse(readEvent(env.GITHUB_EVENT_PATH)) as { before?: unknown; forced?: unknown };
+      const before = event.before;
+      if (typeof before === 'string' && /^[0-9a-f]{40}$/.test(before) && !ZERO.test(before)) {
+        return { base: before, why: 'до пуша (событие push)', ...(event.forced === true ? { forced: true as const } : {}) };
+      }
       return { why: 'у события push нет прошлого коммита (новая ветка)' };
     }
     return { base: 'origin/main', why: 'origin/main (ручной запуск в Actions)' };
@@ -801,6 +896,17 @@ function ranges(lines: Iterable<number>): [number, number][] {
   return out;
 }
 
+/** В Actions мутации идут раньше части веба, которая ставит зависимости: Stryker и парсер ставим сами. На Маке — уже
+ *  стоят. Ошибка — строкой. */
+function ensureTsDeps(ctx: Context): string | undefined {
+  const log = path.join(ctx.work, 'stryker.log');
+  const installed = path.join(ctx.root, 'node_modules/@stryker-mutator/core/package.json');
+  const version = fs.existsSync(installed) ? (JSON.parse(fs.readFileSync(installed, 'utf8')) as { version?: string }).version : undefined;
+  if (version === STRYKER_VERSION) return undefined;
+  if (run('pnpm', ['install', '--frozen-lockfile', '--silent'], { cwd: ctx.root, env: ctx.env, log }).status === 0) return undefined;
+  return `TS: зависимости не поставились, журнал ${log}:\n${tail(log)}`;
+}
+
 async function tsPart(ctx: Context): Promise<PartResult | undefined> {
   const sources = [...ctx.changes.keys()].filter(isTsSource);
   const tests = [...ctx.changes.keys()].filter(isTsTest);
@@ -810,11 +916,9 @@ async function tsPart(ctx: Context): Promise<PartResult | undefined> {
   const errors: string[] = [];
   const result: PartResult = { survivors: [], duplicates: [], checked: 0, unjudged: 0, errors, notes: [], took: '' };
 
-  // В Actions гейт идёт раньше части веба, которая ставит зависимости: Stryker ставим сами. На Маке — уже стоит.
-  const installed = path.join(ctx.root, 'node_modules/@stryker-mutator/core/package.json');
-  const version = fs.existsSync(installed) ? (JSON.parse(fs.readFileSync(installed, 'utf8')) as { version?: string }).version : undefined;
-  if (version !== STRYKER_VERSION && run('pnpm', ['install', '--frozen-lockfile', '--silent'], { cwd: ctx.root, env: ctx.env, log }).status !== 0) {
-    errors.push(`TS: зависимости не поставились, журнал ${log}:\n${tail(log)}`);
+  const depsError = ensureTsDeps(ctx);
+  if (depsError) {
+    errors.push(depsError);
     return { ...result, took: elapsed(started) };
   }
 
@@ -867,7 +971,9 @@ async function tsPart(ctx: Context): Promise<PartResult | undefined> {
     result.notes.push(`TS: ${where} — мутанты без вердикта (${[...new Set(statuses)].join(', ')}), журнал ${log}`);
   }
   result.survivors = pick(candidates);
-  result.duplicates = tsDuplicates(parsed, ctx.changes, targets);
+  const callRanges = new Map<string, [number, number][] | undefined>();
+  for (const file of Object.keys(parsed.testFiles ?? {})) if (ctx.changes.has(file)) callRanges.set(file, await testCallRanges(ctx.root, file));
+  result.duplicates = tsDuplicates(parsed, ctx.changes, targets, (file) => callRanges.get(file));
   return { ...result, took: elapsed(started) };
 }
 
@@ -900,11 +1006,11 @@ function stepSummary(env: NodeJS.ProcessEnv, lines: string[]) {
  * Что изменено в пуше против базы — или почему мутациям нечего делать (нет базы, нет кода). unreachable — база есть,
  * но её коммит не докачался: это не «нечего делать», решает gate() (общее правило с gate-diff-cover).
  */
-function pushChanges(env: NodeJS.ProcessEnv): { root: string; base: string; why: string; changes: Changes } | { skip: string; unreachable?: boolean; push?: true } {
+function pushChanges(env: NodeJS.ProcessEnv): { root: string; base: string; why: string; changes: Changes } | { skip: string; unreachable?: boolean; forced?: true } {
   const root = git(process.cwd(), 'rev-parse', '--show-toplevel').stdout.trim();
-  const { base, why, push } = chooseBase(env);
+  const { base, why, forced } = chooseBase(env);
   if (!base) return { skip: why };
-  if (!reachable(root, base, env)) return { skip: `база ${base.slice(0, 12)} (${why}) не найдена в истории`, unreachable: true, ...(push ? { push } : {}) };
+  if (!reachable(root, base, env)) return { skip: `база ${base.slice(0, 12)} (${why}) не найдена в истории`, unreachable: true, ...(forced ? { forced } : {}) };
   const changes = collectChanges(root, base);
   if (![...changes.keys()].some((f) => isGoSource(f) || isGoTest(f) || isTsSource(f) || isTsTest(f))) {
     return { skip: 'в пуше нет правок кода Go и TypeScript, который мутируется' };
@@ -944,12 +1050,12 @@ export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   }
   const found = pushChanges(env);
   if ('skip' in found && found.unreachable) {
-    // Общее правило с gate-diff-cover. Предупреждение — только у push, чьего before на GitHub больше нет (принудительный
-    // пуш: повтор дал бы тот же красный, правкой кода он не чинится). Запуск руками — проверка pre-push на ветке
-    // ci/<коммит>, единственная для мутаций (Мак рядом с ней их не гоняет): там это сбой докачки — красный, лечится
-    // повтором. На Маке — поломка окружения, красный с подсказкой.
-    if (env.GITHUB_ACTIONS === 'true' && found.push) {
-      const why = `${found.skip} (принудительный пуш?) — мутации правки не проверены`;
+    // Общее правило с gate-diff-cover. Предупреждение — только у принудительного пуша (forced в событии): его before на
+    // GitHub больше нет, повтор дал бы тот же красный, правкой кода он не чинится. Обычный push и запуск руками (ветка
+    // ci/<коммит> от pre-push, единственная проверка мутаций для пуша) — сбой докачки, красный, лечится повтором. На
+    // Маке — поломка окружения, красный с подсказкой.
+    if (env.GITHUB_ACTIONS === 'true' && found.forced) {
+      const why = `${found.skip} (принудительный пуш) — мутации правки не проверены`;
       process.stdout.write(`::warning title=Мутации::${why}\n`);
       stepSummary(env, [`**Мутации:** ${why}.`]);
       say(`пропуск: ${why}`);
@@ -971,10 +1077,13 @@ export async function gate(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   const modeText = mode === 'block' ? 'блок' : `предупреждение (с ${BLOCK_FROM} — блок)`;
   say(`база ${base.slice(0, 12)} (${why}), режим: ${modeText}${env.GATE_MUTATIONS ? ' (GATE_MUTATIONS)' : ''}`);
 
-  const marks = findMarks(changes);
-  checkGoMarkScopes(root, marks, env);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tutorless-mutations-'));
   const ctx: Context = { root, base, changes, work, env };
+  // Пометки TS разбирает парсер из зависимостей: в Actions их ставит эта часть, раньше всего остального.
+  const depsError = [...changes.keys()].some((f) => isTsSource(f) || isTsTest(f)) ? ensureTsDeps(ctx) : undefined;
+  let marks = findMarks(changes);
+  if (!depsError) marks = await tsMarks(root, changes, marks);
+  checkGoMarkScopes(root, marks, env);
   // По очереди, а не разом: под нагрузкой Stryker прогон тестов с базой ловит чужие сроки — ложное «убит».
   const ts = await tsPart(ctx);
   const go = await goPart(ctx);

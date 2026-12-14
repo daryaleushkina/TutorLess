@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import {
-  BLOCK_FROM, changedGoTests, checkGoMark, checkTsMark, chooseBase, coveredBlocks, describeGo, findMarks, goOperatorAt, goSubsets, hash, isGoSource, run as runCommand,
+  BLOCK_FROM, changedGoTests, changedTsTests, checkGoMark, checkTsMark, chooseBase, coveredBlocks, describeGo, findMarks, goOperatorAt, goSubsets, hash, isGoSource, run as runCommand, testCallRanges,
   isTsSource, isTsTest, parseDiff, pick, plan, resolveMode, summarize, tsDuplicates, tsSurvivors,
   type Changes, type GremlinsReport, type StrykerReport,
 } from './gate-mutations.ts';
@@ -184,6 +184,47 @@ describe('gate-mutations — правила', () => {
     // «f > тексты» не доходит ни до одного мутанта (проверяет то, чего операторы не меняют) — судить не по чему.
     // Мутанты вне того, что прогон проверил заново (строки вне правки), в счёт не идут: их убийцы могли устареть.
     expect(tsDuplicates(report, changed, new Map([['apps/web/src/f.ts', new Set([2])]])).map((d) => d.name)).toEqual(['f > новый пустой']);
+  });
+
+  // У случаев it.each Stryker даёт одно место — после таблицы. Правка таблицы — правка этого теста, а не соседнего;
+  // случаи таблицы — один тест.
+  it('тесты TS: it.each — по всему вызову с таблицей, случаи — один тест', () => {
+    const report: StrykerReport = {
+      files: {},
+      testFiles: {
+        'apps/web/src/x.test.ts': { tests: [
+          { id: 'a', name: 'прежний', location: { start: { line: 2, column: 1 } } },
+          { id: 'b1', name: 'случай 1', location: { start: { line: 16, column: 1 } } },
+          { id: 'b2', name: 'случай 2', location: { start: { line: 16, column: 1 } } },
+        ] },
+      },
+    };
+    const touched = changes({ 'apps/web/src/x.test.ts': { 6: "  ['новый случай', 1]," } });
+    // Без разбора файла правка строки 6 доставалась прежнему тесту (его место — до следующего).
+    expect(changedTsTests(report, touched).map((t) => t.name)).toEqual(['прежний']);
+    const calls = () => [[1, 3], [5, 18]] as [number, number][];
+    expect(changedTsTests(report, touched, calls)).toEqual([{ ids: ['b1', 'b2'], name: 'случай 1', file: 'apps/web/src/x.test.ts', line: 5 }]);
+  });
+
+  it('вызовы тестов в файле: it(…), it.each(таблица)(…) с таблицей, test.only; describe — нет', async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gp-test-calls-')));
+    temporaryDirs.push(dir);
+    fs.writeFileSync(path.join(dir, 'x.test.ts'), [
+      "describe('группа', () => {",
+      "  it('один', () => {",
+      '    expect(1).toBe(1);',
+      '  });',
+      '  it.each([',
+      '    [1, 2],',
+      '    [2, 3],',
+      "  ])('плюс %i', (a, b) => {",
+      '    expect(a + 1).toBe(b);',
+      '  });',
+      "  test.only('два', () => {});",
+      '});',
+      '',
+    ].join('\n'));
+    expect(await testCallRanges(dir, 'x.test.ts')).toEqual([[2, 4], [5, 10], [11, 11]]);
   });
 
   it('тесты Go: изменённая функция Test… — по строкам тела; покрытие — выполненные блоки без помощников тестов', () => {
@@ -378,7 +419,7 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
 
   // Предупреждение — только у push, чьего before на GitHub больше нет (принудительный пуш). Запуск руками на ветке
   // ci/<коммит> — единственная проверка мутаций для пуша: недостижимая база там — сбой докачки, красный.
-  it('база есть, но не докачалась: часть идёт; на Маке и при запуске руками в Actions — красный, у push — предупреждение', () => {
+  it('база есть, но не докачалась: часть идёт; на Маке, при запуске руками и у обычного push — красный, у принудительного — предупреждение', () => {
     const fx = fixture({ 'server/internal/calc/calc.go': goFile('') }, { 'server/internal/calc/calc.go': goFile('\tif a < b {\n\t\treturn a\n\t}\n') });
     const gone = { GATE_MUTATIONS_BASE: 'f'.repeat(40) };
     expect(fx.touched(gone).status).toBe(0);
@@ -391,7 +432,12 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     expect(manual.stdout).toMatch(/^::error title=Мутации::база ffffffffffff .* повторить прогон/m);
     const summary = path.join(path.dirname(fx.repo), 'summary.md');
     const event = path.join(path.dirname(fx.repo), 'event.json');
-    fs.writeFileSync(event, JSON.stringify({ before: 'f'.repeat(40) }));
+    // Обычный push: before на GitHub есть, не докачался — сбой, повтор прогона.
+    fs.writeFileSync(event, JSON.stringify({ before: 'f'.repeat(40), forced: false }));
+    const plain = fx.run({ GATE_MUTATIONS_BASE: '', GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: event });
+    expect(plain.status, plain.stderr).toBe(1);
+    expect(plain.stdout).toMatch(/^::error title=Мутации::.* повторить прогон/m);
+    fs.writeFileSync(event, JSON.stringify({ before: 'f'.repeat(40), forced: true }));
     const forced = fx.run({ GATE_MUTATIONS_BASE: '', GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary });
     expect(forced.status, forced.stderr).toBe(0);
     expect(forced.stdout).toMatch(/^::warning title=Мутации::база ffffffffffff .* мутации правки не проверены$/m);
@@ -638,6 +684,25 @@ describe('gate-mutations — вход целиком', { timeout: PROCESS_TIMEOU
     const r = run();
     expect(r.stderr).toContain('TS: apps/web/src/calc/broken.ts — мутанты не перечислились');
     expect(/--mutate (\S+)/.exec(r.calls)?.[1]).toBe('apps/web/src/calc/broken.ts:1-1');
+  });
+
+  // Stryker читает директиву и в многострочном «/* … */»: «Stryker disable all» глушит все мутанты файла ниже, а
+  // построчный поиск такой комментарий не видел. Комментарии — тем же парсером, что у Stryker.
+  it('TS: многострочная директива Stryker в изменённом коде — красный и в режиме предупреждения', () => {
+    const { run } = fixture(
+      { 'apps/web/src/calc/off.ts': 'export const lt = (a: number, b: number) => a < b;\n' },
+      { 'apps/web/src/calc/off.ts': '/*\nStryker disable all\n*/\nexport const lt = (a: number, b: number) => a < b;\n' },
+    );
+    const r = run();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('apps/web/src/calc/off.ts:1');
+    expect(r.stderr).toContain('только «// Stryker disable next-line <оператор>: <причина>»');
+    // Однострочная пометка с оператором и причиной — в списке новых пометок, не красная.
+    const fine = fixture(
+      { 'apps/web/src/calc/off.ts': 'export const lt = (a: number, b: number) => a < b;\n' },
+      { 'apps/web/src/calc/off.ts': '// Stryker disable next-line EqualityOperator: equivalent — граница не важна\nexport const lt = (a: number, b: number) => a < b;\n' },
+    ).run();
+    expect(fine.status, fine.stderr).toBe(0);
   });
 
   it('TS: в прогон Stryker идут не больше 20 изменённых строк и не больше 3 файлов из импортов изменённых тестов', () => {

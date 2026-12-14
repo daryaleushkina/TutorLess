@@ -84,11 +84,12 @@ no_actions() {
 }
 if ! command -v gh >/dev/null 2>&1; then no_actions "нет gh — проверку в Actions не спросить (brew install gh, gh auth login)."; fi
 
-if ! ci="$(sh "$hooks/ci-verified" state "$sha")"; then no_actions "gh не ответил (gh auth status)."; fi
+# Прогон засчитывается только против той же базы: покрытие правки и мутации зависят от неё (ci-verified).
+if ! ci="$(sh "$hooks/ci-verified" state "$sha" "$base")"; then no_actions "gh не ответил (gh auth status)."; fi
 case "$ci" in
   none)
     echo "pre-push: Actions проверяет $sha — ветка $(printf 'ci/%.12s' "$sha"), гейт и e2e шардами, ~8 мин…" >&2
-    if ! sh "$hooks/ci-verified" start "$sha" "$remote"; then no_actions "не удалось отправить ветку ci/* или запустить Deploy."; fi
+    if ! sh "$hooks/ci-verified" start "$sha" "$remote" "$base"; then no_actions "не удалось отправить ветку ci/* или запустить Deploy."; fi
     ci_note="запущен сейчас"
     ;;
   red\ *)
@@ -105,7 +106,7 @@ if ! GATE_BASE="$base" GATE_CI_RUN="$ci_note" sh "$hooks/gate"; then
   exit 1
 fi
 
-if ! url="$(sh "$hooks/ci-verified" wait "$sha")"; then
+if ! url="$(sh "$hooks/ci-verified" wait "$sha" 3600 "$base")"; then
   echo "pre-push: Actions не зелёный${url:+ — $url} — пуш отменён." >&2
   echo "          Упавшее: gh run view <номер> --log-failed | grep -E '✘|Error'; нестабильный тест — gh run rerun <номер> --failed и пуш снова." >&2
   exit 1

@@ -3,11 +3,15 @@
 # проверяла коммит второй раз (решение Даши 13.12.2026). Deploy не на main гоняет тот же гейт (без Apple и Android) и
 # e2e шардами; коммит тот же — значит, и проверка та же. Зовут pre-push и задание verified в .github/workflows/deploy.yml.
 #
-#   sh scripts/hooks/ci-verified state <коммит>          — печатает «green <адрес>», «pending <адрес>», «red <адрес>»
+#   sh scripts/hooks/ci-verified state <коммит> [база]   — печатает «green <адрес>», «pending <адрес>», «red <адрес>»
 #                                                          или «none»; gh не ответил — код 2
-#   sh scripts/hooks/ci-verified wait <коммит> [секунд]  — ждёт итога (по умолчанию час): зелёный — адрес и код 0;
-#                                                          красный, нет прогона или не дождался — код 1
-#   sh scripts/hooks/ci-verified start <коммит> <remote> — коммит веткой ci/<12 знаков> на GitHub и Deploy на ней
+#   sh scripts/hooks/ci-verified wait <коммит> [секунд] [база] — ждёт итога (по умолчанию час): зелёный — адрес и
+#                                                          код 0; красный, нет прогона или не дождался — код 1
+#   sh scripts/hooks/ci-verified start <коммит> <remote> [база] — коммит веткой ci/<12 знаков> на GitHub и Deploy на ней
+#
+# База — вершина main, против которой проверяется коммит: покрытие изменённых строк и мутации зависят от неё, и прогон
+# против другой базы не в счёт (коммит C, проверенный против A, после вливания промежуточного B заново). Deploy
+# записывает базу в имя прогона («Проверка <коммит> против <база>»). Без базы (первый пуш) — любой прогон коммита.
 #   sh scripts/hooks/ci-verified drop <коммит> <remote>  — убрать эту ветку (прогон её больше не читает)
 #   sh scripts/hooks/ci-verified gc <remote> [коммит]    — убрать ветки ci/*, чьи прогоны закончились сутки назад
 #                                                          (кроме ветки этого коммита)
@@ -40,10 +44,13 @@ jobs_green() {
 }
 
 state() {
+  against=""
+  case "${2:-}" in '' | 0000000000000000000000000000000000000000) ;; *) against=" против $2" ;; esac
   # Незаконченный прогон отдаёт пустой conclusion — на его месте «-», иначе read сдвинет поля.
-  runs="$(gh run list --workflow deploy.yml --commit "$1" -L 50 --json databaseId,status,conclusion,headBranch,url,createdAt \
-    --jq '("'"$MUTATIONS_BLOCK_FROM"'" | fromdateiso8601) as $block | .[] | select(.headBranch != "main")
+  runs="$(gh run list --workflow deploy.yml --commit "$1" -L 50 --json databaseId,status,conclusion,headBranch,url,createdAt,displayTitle \
+    --jq '("'"$MUTATIONS_BLOCK_FROM"'" | fromdateiso8601) as $block | "'"$against"'" as $against | .[] | select(.headBranch != "main")
       | select(now < $block or (.createdAt | fromdateiso8601) >= $block)
+      | select($against == "" or ((.displayTitle // "") | endswith($against)))
       | "\(.databaseId) \(.status) \(if (.conclusion // "") == "" then "-" else .conclusion end) \(.url)"')" || return 2
   green=""
   pending=""
@@ -79,6 +86,7 @@ EOF
 wait_result() {
   sha="$1"
   limit="${2:-3600}"
+  against="${3:-}"
   started="$(date +%s)"
   shown=""
   # Только что запущенный прогон появляется в списке не сразу; gh иногда отвечает ошибкой сети — несколько опросов
@@ -86,7 +94,7 @@ wait_result() {
   absent=8
   errors=3
   while :; do
-    if now_state="$(state "$sha")"; then errors=3; else now_state=error; fi
+    if now_state="$(state "$sha" "$against")"; then errors=3; else now_state=error; fi
     case "$now_state" in
       green\ *)
         echo "${now_state#green }"
@@ -129,7 +137,10 @@ start() {
   ref="$(branch_of "$1")"
   # Свою ветку на каждый коммит: обычная ветка задачи после перебазирования на main не отправилась бы без силы.
   git push -q "$2" "$1:refs/heads/$ref"
-  gh workflow run deploy.yml --ref "$ref"
+  case "${3:-}" in
+    '' | 0000000000000000000000000000000000000000) gh workflow run deploy.yml --ref "$ref" ;;
+    *) gh workflow run deploy.yml --ref "$ref" -f base="$3" ;;
+  esac
 }
 
 drop() {
@@ -163,9 +174,9 @@ notes() {
 
 command="${1:-}"
 case "$command" in
-  state) state "$2" ;;
-  wait) wait_result "$2" "${3:-3600}" ;;
-  start) start "$2" "$3" ;;
+  state) state "$2" "${3:-}" ;;
+  wait) wait_result "$2" "${3:-3600}" "${4:-}" ;;
+  start) start "$2" "$3" "${4:-}" ;;
   drop) drop "$2" "$3" ;;
   gc) gc "$2" "${3:-}" ;;
   notes) notes "$2" ;;

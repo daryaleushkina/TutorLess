@@ -154,9 +154,10 @@ const where = (f: JscpdFragment) => `${f.name}:${f.start}-${f.end}`;
  * пересекались бы обе пары. Пары сводятся по наибольшему числу общих строк.
  */
 export function newClonesSince(base: JscpdReport, head: JscpdReport, diff: DiffFiles): string[] {
+  // Место каждой пары базы в HEAD; i — её номер в base.duplicates (удалённый файл места не даёт).
   const moved = base.duplicates
-    .map((clone) => [mapRange(diff, clone.firstFile.name, clone.firstFile.start, clone.firstFile.end), mapRange(diff, clone.secondFile.name, clone.secondFile.start, clone.secondFile.end)] as const)
-    .filter((pair): pair is readonly [JscpdFragment, JscpdFragment] => pair[0] !== null && pair[1] !== null);
+    .map((clone, i) => ({ i, pair: [mapRange(diff, clone.firstFile.name, clone.firstFile.start, clone.firstFile.end), mapRange(diff, clone.secondFile.name, clone.secondFile.start, clone.secondFile.end)] as const }))
+    .filter((m): m is { i: number; pair: readonly [JscpdFragment, JscpdFragment] } => m.pair[0] !== null && m.pair[1] !== null);
   const shared = (a: JscpdFragment, b: JscpdFragment) => (overlaps(a, b) ? Math.min(a.end, b.end) - Math.max(a.start, b.start) + 1 : 0);
   // Общих строк у пары HEAD с местом пары базы; 0 — не на месте (одна из частей вышла за прежние границы).
   const fit = (clone: JscpdClone, [a, b]: readonly [JscpdFragment, JscpdFragment]) => {
@@ -165,7 +166,7 @@ export function newClonesSince(base: JscpdReport, head: JscpdReport, diff: DiffF
     return Math.max(straight, crossed);
   };
   const candidates = head.duplicates
-    .flatMap((clone, h) => moved.map((pair, b) => ({ h, b, score: fit(clone, pair) })))
+    .flatMap((clone, h) => moved.map(({ i, pair }) => ({ h, b: i, score: fit(clone, pair) })))
     .filter((c) => c.score > 0)
     .sort((x, y) => y.score - x.score || x.h - y.h || x.b - y.b);
   const inPlace = new Set<number>();
@@ -175,13 +176,13 @@ export function newClonesSince(base: JscpdReport, head: JscpdReport, diff: DiffF
     inPlace.add(c.h);
     used.add(c.b);
   }
+  // Переехавшей старой копией может оказаться только пара базы, которая не нашлась на своём месте: пара, уже оправдавшая
+  // свою пару HEAD по месту, второй раз не считается.
   const budget = new Map<string, number>();
-  for (const clone of base.duplicates) if (clone.fragment !== undefined) budget.set(clone.fragment, (budget.get(clone.fragment) ?? 0) + 1);
-  const pending: JscpdClone[] = [];
-  for (const [h, clone] of head.duplicates.entries()) {
-    if (!inPlace.has(h)) pending.push(clone);
-    else if (clone.fragment !== undefined) budget.set(clone.fragment, (budget.get(clone.fragment) ?? 0) - 1);
+  for (const [i, clone] of base.duplicates.entries()) {
+    if (!used.has(i) && clone.fragment !== undefined) budget.set(clone.fragment, (budget.get(clone.fragment) ?? 0) + 1);
   }
+  const pending = head.duplicates.filter((_, h) => !inPlace.has(h));
   const fresh: JscpdClone[] = [];
   for (const clone of pending) {
     const left = clone.fragment === undefined ? 0 : (budget.get(clone.fragment) ?? 0);

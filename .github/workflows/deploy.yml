@@ -16,6 +16,16 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      # Вершина main на GitHub, против которой pre-push проверяет коммит (scripts/hooks/ci-verified start). Покрытие
+      # изменённых строк и мутации зависят от базы, поэтому прогон засчитывается только против неё (ci-verified state).
+      base:
+        description: Вершина main, против которой проверяется коммит
+        required: false
+        type: string
+
+# Имя прогона с базой — по нему ci-verified узнаёт, против чего проверен коммит. Без базы — имя по умолчанию.
+run-name: ${{ inputs.base && format('Проверка {0} против {1}', github.sha, inputs.base) || '' }}
 
 # Выкладки main идут по очереди (группа deploy — та же, что до шардов: прогон старого вида и первый новый не
 # выкладывают разом); проверка ветки — в своей очереди и не вытесняет ждущую выкладку. Новый прогон той же ветки
@@ -47,8 +57,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          # Прошлая вершина main — та, против которой pre-push проверял коммит.
+          BEFORE: ${{ github.event.before }}
         run: |
-          state="$(sh scripts/hooks/ci-verified state "$GITHUB_SHA")" || state="gh не ответил"
+          state="$(sh scripts/hooks/ci-verified state "$GITHUB_SHA" "$BEFORE")" || state="gh не ответил"
           echo "$state"
           case "$state" in
             green\ *)

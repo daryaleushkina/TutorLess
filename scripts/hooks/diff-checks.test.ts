@@ -139,6 +139,14 @@ describe('newClonesSince: новая копия — та, которой не б
     expect(newClonesSince(base, jitter, files)).toEqual([]);
   });
 
+  // Пара базы, уже оправдавшая свою пару HEAD по месту, второй раз не считается: правленая старая пара и прежний текст,
+  // скопированный в новые файлы, — новая копия.
+  it('старая пара на месте и её прежний текст в новых файлах — новая копия', () => {
+    const base = report(clone(['same.test.ts', 4, 9], ['other.test.ts', 4, 9], 'прежний'));
+    const head = report(clone(['same.test.ts', 4, 9], ['other.test.ts', 4, 9], 'правленый'), clone(['c.test.ts', 1, 6], ['d.test.ts', 1, 6], 'прежний'));
+    expect(newClonesSince(base, head, files)).toEqual(['c.test.ts:1-6 ↔ d.test.ts:1-6 (120 токенов, 6 строк)']);
+  });
+
   it('третий экземпляр старого куска — новая копия, хотя текст тот же', () => {
     const base = report(clone(['b.test.ts', 1, 5], ['c.test.ts', 1, 5]));
     const head = report(clone(['b.test.ts', 1, 5], ['c.test.ts', 1, 5]), clone(['b.test.ts', 1, 5], ['d.test.ts', 7, 11]));

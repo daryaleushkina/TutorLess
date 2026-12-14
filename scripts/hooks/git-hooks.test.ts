@@ -82,7 +82,7 @@ case "$sub" in
   *) echo "Неожиданный gh: $sub" >&2; exit 2 ;;
 esac`;
 
-type Run = { databaseId: number; status: string; conclusion: string; headBranch: string; url: string; updatedAt: string; createdAt: string };
+type Run = { databaseId: number; status: string; conclusion: string; headBranch: string; url: string; updatedAt: string; createdAt: string; displayTitle?: string };
 // Время — как отдаёт GitHub: без долей секунды (fromdateiso8601 их не читает).
 const githubTime = (ms = Date.now()) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 const ghRun = (id: number, status: 'completed' | 'in_progress' | 'queued', conclusion = '', headBranch = 'ci/x', updatedAt = githubTime(), createdAt = updatedAt): Run => ({
@@ -278,6 +278,27 @@ describe('pre-push', () => {
     expect(r.status, r.stderr).toBe(0);
     expect(c.calls()).toContain(`gh workflow run deploy.yml --ref ${c.ciBranch}`);
     expect(r.stderr).toContain('Actions зелёный — https://github.com/o/r/actions/runs/6');
+  });
+
+  // Покрытие изменённых строк и мутации зависят от базы: прогон коммита против другой вершины main не в счёт.
+  it('прогон коммита против другой базы не засчитывается — новый запуск Deploy с этой базой', () => {
+    const c = ciRepo(['server/go.mod', 'package.json']);
+    const base = c.sha;
+    c.write('next.txt');
+    c.git('add', '.');
+    c.git('commit', '-q', '-m', 'Следом');
+    const sha = c.git('rev-parse', 'HEAD').stdout.trim();
+    const ciBranch = `ci/${sha.slice(0, 12)}`;
+    c.json(`runs-${sha}.json`, [{ ...ghRun(11, 'completed', 'success'), displayTitle: `Проверка ${sha} против ${'a'.repeat(40)}` }]);
+    c.json('jobs-11.json', ghJobs());
+    c.json(`after-start-${sha}.json`, [{ ...ghRun(12, 'completed', 'success', ciBranch), displayTitle: `Проверка ${sha} против ${base}` }]);
+    c.json('jobs-12.json', ghJobs());
+    const r = spawnSync(path.join(HOOKS, 'pre-push'), ['origin', c.remote], {
+      cwd: c.dir, encoding: 'utf8', env: c.env, input: `refs/heads/main ${sha} refs/heads/main ${base}\n`,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(c.calls()).toContain(`gh workflow run deploy.yml --ref ${ciBranch} -f base=${base}`);
+    expect(r.stderr).toContain('Actions зелёный — https://github.com/o/r/actions/runs/12');
   });
 
   it('вершины main с GitHub здесь нет или пуш её не продолжает — отказ до Actions и гейта на Маке', () => {
