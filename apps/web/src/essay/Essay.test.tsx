@@ -1096,6 +1096,15 @@ describe('#78 — удалить эссе тренировки', () => {
     expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
     expect(savesAfterDelete(server.requests)).toEqual([]);
   });
+  test('удаление не удалось — набранное перед ним всё равно уходит на сервер', async () => {
+    const remote = deletable();
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, { ...remote.handlers, [`DELETE /api/essays/${ESSAY_ID}`]: () => apiError(500, 'internal') });
+    await screen.getByRole('textbox', { name: 'Текст эссе' }).fill(`${LONG} and more`);
+    await screen.getByRole('button', { name: 'Удалить эссе' }).click();
+    await screen.getByRole('alertdialog').getByRole('button', { name: 'Удалить' }).click();
+    await expect.element(screen.getByRole('alertdialog').getByRole('alert')).toHaveTextContent('Не получилось удалить. Попробуйте ещё раз.');
+    await expect.poll(() => remote.server.current().body).toBe(`${LONG} and more`);
+  });
   test('«Удалить» с плашки «изменено на другом устройстве» — несохранённый черновик стёрт и не возвращается', async () => {
     const remote = deletable(essay({ body: 'Written on the laptop.', revision: 3 }));
     localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id, body: `${LONG} mine`, savedAt: new Date().toISOString(), sent: false, base: 2 }));

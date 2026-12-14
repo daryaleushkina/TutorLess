@@ -93,9 +93,11 @@ function Head({ title, onClose, closeLabel, back = false, heading, children }: {
 /**
  * «Удалить эссе» в шапке эссе тренировки (#78, решение Даши 14.12.2026): окно подтверждения, у пустого черновика без
  * оценки — сразу. Удалено — на вкладку «Экзамен». Не удалось — причина в окне рядом с кнопками, повтор тем же «Удалить».
- * onDeleting — перед запросом: письмо гасит свои таймеры сохранения.
+ * onDeleting — перед запросом: письмо гасит свои таймеры сохранения; onFailed — не удалось: письмо шлёт набранное.
  */
-function DeleteEssay({ essay, empty, onDeleting, onDeleted }: { essay: Essay; empty: boolean; onDeleting?: () => void; onDeleted: () => void }) {
+function DeleteEssay({ essay, empty, onDeleting, onDeleted, onFailed }: {
+  essay: Essay; empty: boolean; onDeleting?: () => void; onDeleted: () => void; onFailed?: () => void;
+}) {
   const { t } = useI18n();
   const { shell } = useShell();
   const client = useQueryClient();
@@ -111,6 +113,7 @@ function DeleteEssay({ essay, empty, onDeleting, onDeleted }: { essay: Essay; em
     onDeleting?.();
     removeEssay(client, owner, essay.id).then(onDeleted, (failure: unknown) => {
       setBusy(false);
+      onFailed?.();
       onUnauthorized(client, failure, shell === 'telegram');
       setError(isNetworkError(failure) ? text.offline
         : isApiError(failure) && failure.code === 'essay_evaluation_pending' ? text.evaluating : text.failed);
@@ -453,8 +456,9 @@ function WriteView({ essay, fresh, close }: { essay: Essay; fresh: boolean; clos
         {left !== undefined && (left > 0
           ? <span role="timer" className={mock.time} data-low={left <= 60} aria-label={t.essay.timeLeft(Math.ceil(left / 60))}>{clock(left)}</span>
           : <span className={styles.timeUp}>{t.essay.timeUp}</span>)}
+        {/* Не удалось удалить — набранное, чьё сохранение погашено перед запросом, уходит сейчас. */}
         {!readOnly && !scoring && <DeleteEssay essay={essay} empty={body.trim() === '' && essay.body.trim() === ''} onDeleting={stopTimers}
-          onDeleted={() => { forget(); close(); }} />}
+          onDeleted={() => { forget(); close(); }} onFailed={() => { if (unsent.current) void send(); }} />}
       </Head>
       {scoring ? <Reading heading={waiting} /> : <>
         {readOnly ? <p className={mock.notice}>{t.essay.readOnly}</p>
