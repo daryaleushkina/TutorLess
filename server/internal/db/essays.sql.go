@@ -175,7 +175,8 @@ type DeleteTrainingEssayParams struct {
 	UserID uuid.UUID
 }
 
-// Эссе тренировки человека; оценки теряют ссылку на эссе (ON DELETE SET NULL), их тексты стёрты ScrubEssayEvaluations.
+// Эссе тренировки человека; оценки теряют ссылку на эссе (ON DELETE SET NULL), а их тексты стирает база в той же
+// строке (триггер essay_evaluations_forget_text, миграция 00022).
 func (q *Queries) DeleteTrainingEssay(ctx context.Context, arg DeleteTrainingEssayParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteTrainingEssay, arg.ID, arg.UserID)
 	if err != nil {
@@ -1015,24 +1016,6 @@ func (q *Queries) SaveEssayBodyIfMatch(ctx context.Context, arg SaveEssayBodyIfM
 	var i SaveEssayBodyIfMatchRow
 	err := row.Scan(&i.Revision, &i.SavedAt)
 	return i, err
-}
-
-const scrubEssayEvaluations = `-- name: ScrubEssayEvaluations :exec
-UPDATE essay_evaluations
-SET essay_body = '', details = NULL, tips = CASE WHEN tips IS NULL THEN NULL ELSE '[]'::jsonb END,
-    before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
-    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END,
-    comment = CASE WHEN comment IS NULL THEN NULL ELSE '' END,
-    ignored_fragments = '{}', error = NULL
-WHERE essay_id = $1::uuid
-`
-
-// Перед удалением эссе (#78): у его оценок стираются все тексты — эссе, советы, абзацы, комментарий, ответ модели и
-// вырезанные фрагменты. Остаются человек, вид, статус, время и цена: на них держатся лимит периода и потолок трат.
-// Пустые значения вместо NULL там, где их требуют проверки таблицы (готовая оценка — советы, проверка абзаца — абзацы).
-func (q *Queries) ScrubEssayEvaluations(ctx context.Context, essayID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, scrubEssayEvaluations, essayID)
-	return err
 }
 
 const setEssayBody = `-- name: SetEssayBody :one

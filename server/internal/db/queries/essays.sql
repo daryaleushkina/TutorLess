@@ -210,18 +210,7 @@ SET exam_id = excluded.exam_id, claim = excluded.claim, instructions = excluded.
 WHERE (essay_topics.exam_id, essay_topics.claim, essay_topics.instructions, essay_topics.position, essay_topics.status)
       IS DISTINCT FROM (excluded.exam_id, excluded.claim, excluded.instructions, excluded.position, excluded.status);
 
--- name: ScrubEssayEvaluations :exec
--- Перед удалением эссе (#78): у его оценок стираются все тексты — эссе, советы, абзацы, комментарий, ответ модели и
--- вырезанные фрагменты. Остаются человек, вид, статус, время и цена: на них держатся лимит периода и потолок трат.
--- Пустые значения вместо NULL там, где их требуют проверки таблицы (готовая оценка — советы, проверка абзаца — абзацы).
-UPDATE essay_evaluations
-SET essay_body = '', details = NULL, tips = CASE WHEN tips IS NULL THEN NULL ELSE '[]'::jsonb END,
-    before_text = CASE WHEN before_text IS NULL THEN NULL ELSE '' END,
-    after_text = CASE WHEN after_text IS NULL THEN NULL ELSE '' END,
-    comment = CASE WHEN comment IS NULL THEN NULL ELSE '' END,
-    ignored_fragments = '{}', error = NULL
-WHERE essay_id = @essay_id::uuid;
-
 -- name: DeleteTrainingEssay :execrows
--- Эссе тренировки человека; оценки теряют ссылку на эссе (ON DELETE SET NULL), их тексты стёрты ScrubEssayEvaluations.
+-- Эссе тренировки человека; оценки теряют ссылку на эссе (ON DELETE SET NULL), а их тексты стирает база в той же
+-- строке (триггер essay_evaluations_forget_text, миграция 00022).
 DELETE FROM essays WHERE id = @id AND user_id = @user_id AND kind = 'training';
