@@ -297,3 +297,32 @@ func TestTableConstraints(t *testing.T) {
 		t.Fatal("seen_on_exam must follow origin")
 	}
 }
+
+// Адрес источника — не длиннее maxSourceURLSize байт: ровно предел проходит, на байт больше — нет.
+func TestSourceURLLimit(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("testdata/recalls.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(size int) error {
+		var set []map[string]any
+		if err := json.Unmarshal(raw, &set); err != nil {
+			t.Fatal(err)
+		}
+		prefix := "https://e.test/"
+		set[0]["sources"] = []any{map[string]string{"url": prefix + strings.Repeat("a", size-len(prefix))}}
+		data, err := json.Marshal(set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = ReadJSON(bytes.NewReader(data), "gre")
+		return err
+	}
+	if err := read(maxSourceURLSize); err != nil {
+		t.Fatalf("url of exactly %d bytes: %v", maxSourceURLSize, err)
+	}
+	if err := read(maxSourceURLSize + 1); err == nil {
+		t.Fatalf("url of %d bytes accepted", maxSourceURLSize+1)
+	}
+}

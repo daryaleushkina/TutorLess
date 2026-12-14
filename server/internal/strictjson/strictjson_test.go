@@ -56,6 +56,7 @@ func TestDecodeRefuses(t *testing.T) {
 		{"unknown field", `{"id":"a","extra":1}`, "unknown field"},
 		{"case of a field", `{"ID":"a"}`, `"ID"`},
 		{"case inside a slice", `{"sources":[{"URL":"u"}]}`, `sources: [0]: field "URL"`},
+		{"case in a later element", `{"sources":[{"url":"u"},{"url":"v"},{"Url":"w"}]}`, `sources: [2]: field "Url"`},
 		{"case inside a map", `{"byLang":{"ru":{"Url":"r"}}}`, `byLang: ru: field "Url"`},
 		{"case behind a pointer", `{"main":{"NAME":"n","url":"u"}}`, `main: field "NAME"`},
 		{"case of an embedded field", `{"Kind":"k"}`, `"Kind"`},

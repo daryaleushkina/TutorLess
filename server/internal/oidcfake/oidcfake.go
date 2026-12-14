@@ -301,7 +301,7 @@ func oauthError(w http.ResponseWriter, code string) {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
+	if err := json.NewEncoder(w).Encode(v); err != nil { //nomutant:conditionals-negation logging: только журнал, ответ уже ушёл
 		// Статус уже отправлен; оборванный ответ сервер API увидит как ошибку обмена кода.
 		fmt.Fprintln(os.Stderr, "oidcfake: write response:", err)
 	}

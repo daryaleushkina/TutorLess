@@ -149,3 +149,20 @@ func TestNumericKeyErrorIsDistinctFromResponseError(t *testing.T) {
 		})
 	}
 }
+
+// Предел подписи оси — как в договоре (DataFigure.xLabel, yLabel ≤ 200): ровно предел проходит, на знак больше — нет.
+func TestFigureLabelLimit(t *testing.T) {
+	t.Parallel()
+	f := Figure{ID: "f", Kind: FigureBar, Title: "Data", Description: "One value.", Categories: []string{"A"}, Series: []Series{{ID: "v", Label: "Value", Values: []float64{1}}}}
+	for _, set := range []func(*Figure, string){func(f *Figure, s string) { f.XLabel = s }, func(f *Figure, s string) { f.YLabel = s }} {
+		at := f
+		set(&at, strings.Repeat("я", maxFigureLabel))
+		if err := ValidateFigure(at); err != nil {
+			t.Fatalf("label of exactly %d characters: %v", maxFigureLabel, err)
+		}
+		set(&at, strings.Repeat("я", maxFigureLabel+1))
+		if err := ValidateFigure(at); err == nil {
+			t.Fatalf("label of %d characters accepted", maxFigureLabel+1)
+		}
+	}
+}

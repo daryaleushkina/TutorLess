@@ -113,3 +113,36 @@ func TestLegacyLocksQueueWithTheOldServer(t *testing.T) {
 		}
 	}
 }
+
+// Новый двухключевой замок берётся и после прежнего: процесс, взявший только новый ключ (после #119 — все), держит
+// очередь сам, и Lock и Share его ждут.
+func TestNewKeyHoldsTheQueueAlone(t *testing.T) {
+	t.Parallel()
+	pool := testdb.New(t)
+	ctx := t.Context()
+	for _, c := range []struct {
+		name string
+		hold string
+		take func(context.Context, *db.Queries) error
+	}{
+		{"lock", `SELECT pg_advisory_xact_lock(6, hashtext('user-1'))`, func(c context.Context, q *db.Queries) error { return Lock(c, q, Essays, "user-1") }},
+		{"share", `SELECT pg_advisory_xact_lock(1, hashtext(''))`, func(c context.Context, q *db.Queries) error { return Share(c, q, QuestionContent, "") }},
+	} {
+		holder, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := holder.Exec(ctx, c.hold); err != nil {
+			t.Fatal(err)
+		}
+		tctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		err = pgx.BeginFunc(tctx, pool, func(tx pgx.Tx) error { return c.take(tctx, db.New(tx)) })
+		cancel()
+		if err == nil {
+			t.Errorf("%s: took a lock another transaction holds under the new key", c.name)
+		}
+		if err := holder.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
