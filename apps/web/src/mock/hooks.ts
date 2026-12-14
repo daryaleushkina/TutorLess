@@ -44,30 +44,39 @@ export function useStoredMock(id: string) {
  * Сверка сделана, только если чтение дошло до сервера. Иначе (нет сети, 5xx, очередь не ушла) — повтор по событию
  * online и при возврате на вкладку, как у очереди: при холодном старте без сети onlineManager всё равно считает,
  * что сеть есть, и его значение при её возврате не меняется — эффект сам не перезапустится.
+ * Событие, пришедшее во время сверки, не теряется: если та не дошла, следующая идёт сразу (#105).
  */
 export function useMockRefresh(id: string): void {
   const storage = useMockStorage();
   const online = useOnline();
   const done = useRef<string | undefined>(undefined);
+  // Событие пришло, пока сверка шла: оно просило свою, и если идущая не дойдёт до сервера, эта сверка — его.
+  const askedDuring = useRef(false);
   useEffect(() => {
     // Без сети сверки нет, а после её возврата нужна новая: пока сети не было, сервер мог уйти вперёд.
     if (!online) { done.current = undefined; return; }
     if (storage !== 'ready') return;
+    let live = true;
     const refresh = () => {
-      // Сверка идёт или уже сделана — второй не нужно.
-      if (done.current === id) return;
+      // Сверка идёт или уже сделана — второй разом не нужно; идущая, если не дойдёт, запустит следующую.
+      if (done.current === id) { askedDuring.current = true; return; }
       done.current = id;
-      const again = () => { if (done.current === id) done.current = undefined; };
+      askedDuring.current = false;
+      const settle = (reached: boolean) => {
+        if (reached || done.current !== id) return;
+        done.current = undefined;
+        if (live && askedDuring.current) refresh();
+      };
       // Сначала очередь, потом чтение, и обе под замком очереди (refresh): чтение после дедлайна закрывает часть на
       // сервере, а снимок не должен лечь поверх ответа, подтверждённого во время чтения. Отказы сервера уже
       // обработаны в refresh (401 — вход, сбой — отчёт); не дошло — повтор по событию.
-      void mockRepository.refresh(id).then((reached) => { if (!reached) again(); }, again);
+      void mockRepository.refresh(id).then(settle, () => settle(false));
     };
     const visible = () => { if (document.visibilityState === 'visible') refresh(); };
     refresh();
     window.addEventListener('online', refresh);
     document.addEventListener('visibilitychange', visible);
-    return () => { window.removeEventListener('online', refresh); document.removeEventListener('visibilitychange', visible); };
+    return () => { live = false; window.removeEventListener('online', refresh); document.removeEventListener('visibilitychange', visible); };
   }, [storage, id, online]);
 }
 

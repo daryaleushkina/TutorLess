@@ -42,6 +42,29 @@ function held(handlers: Record<string, Handler>) {
   } } };
 }
 
+/**
+ * Незаконченная попытка открыта, а первая сверка (GET попытки) ждёт answerFirst() и получает 502; следующие — ответ
+ * сервера, где Verbal 1 уже закрыта по времени. reads() — сколько раз читали попытку, refreshes — вызовы сверки.
+ */
+async function openWithHeldFailingRead() {
+  const attempt = mockAttempt({ scope: 'verbal', parts: [activePart('verbal1'), pendingPart('verbal2')] });
+  const server = mockServer(mockAttempt({ scope: 'verbal', parts: [finishedPart('verbal1', { timedOut: true }), pendingPart('verbal2')] }));
+  const key = `GET /api/mocks/attempts/${ATTEMPT_ID}`;
+  let reads = 0;
+  let answerFirst!: () => void;
+  const first = new Promise<void>((resolve) => { answerFirst = resolve; });
+  const refreshes = vi.spyOn(mockRepository, 'refresh');
+  const app = await boot({ path: '/exam', stored: local(attempt), handlers: { ...server.handlers, [key]: async (req) => {
+    if (++reads > 1) return server.handlers[key]!(req);
+    await first;
+    return apiError(502, 'bad_gateway');
+  } } });
+  await app.router.navigate({ href: `/exam/mock/${ATTEMPT_ID}` });
+  await expect.element(app.screen.getByRole('heading', { name: 'Question 1 of 12' })).toBeVisible();
+  await expect.poll(() => reads).toBe(1);
+  return { ...app, reads: () => reads, answerFirst, refreshes };
+}
+
 describe('X1 — вкладка «Экзамен»', () => {
   test('формы по порядку, прошлые попытки с баллом и без, POWERPREP, «Начать весь»', async () => {
     const attempts = [
@@ -449,6 +472,30 @@ describe('X4–X5 — секция', () => {
     // Первая сверка не дошла до сервера — значит, не сделана: событие запускает её снова.
     await expect.poll(() => reads).toBe(2);
     await expect.element(screen.getByRole('heading', { name: 'Time’s up: Verbal 1' })).toBeVisible();
+  });
+  // #105: событие пришло, пока первая сверка ещё шла, а она потом не дошла до сервера (502) — событие просило свою сверку,
+  // и она идёт сразу, а не ждёт следующего события. В Actions медленный раннер так и ронял случай «502» выше.
+  test.each([
+    ['online', () => window.dispatchEvent(new Event('online'))],
+    ['visibilitychange', () => document.dispatchEvent(new Event('visibilitychange'))],
+  ] as const)('%s во время сверки, которая не дошла, — следующая сверка сразу', async (_event, fire) => {
+    const { screen, router, reads, answerFirst } = await openWithHeldFailingRead();
+    fire();
+    answerFirst();
+    await expect.poll(reads).toBe(2);
+    await expect.element(screen.getByRole('heading', { name: 'Time’s up: Verbal 1' })).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/exam/mock/${ATTEMPT_ID}`);
+  });
+  test('ушли с экрана, пока шла сверка, которая не дошла, — событие не сверяет закрытый экран', async () => {
+    const { screen, router, reads, answerFirst, refreshes } = await openWithHeldFailingRead();
+    document.dispatchEvent(new Event('visibilitychange'));
+    await router.navigate({ to: '/exam' });
+    await expect.element(screen.getByRole('heading', { name: 'Пробный экзамен 1' })).toBeVisible();
+    answerFirst();
+    // Экран подписался на исход сверки раньше теста: когда её промис здесь разрешился, решение о повторе уже принято.
+    await refreshes.mock.results[0]!.value;
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(reads()).toBe(1);
   });
   test('продолжение на другом устройстве: время вопроса — от elapsedMs ответа сервера, а не с нуля', async () => {
     // Иначе Mark через секунду перезаписал бы 60 с одной секундой — и честная попытка вышла бы небрежной.
