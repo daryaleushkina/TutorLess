@@ -1,6 +1,8 @@
 package dev.greprepapp.app.flow
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -12,19 +14,23 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import dev.greprepapp.api.models.Question
+import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.api.models.TrainingMode
 import dev.greprepapp.app.MainActivity
 import dev.greprepapp.app.feature.training.TrainingRepository
@@ -437,10 +443,202 @@ class NewQuestionTypesFlowTest {
             .config[SemanticsProperties.VerticalScrollAxisRange]
             .value()
 
+    // Рисунок — часть условия (R12): до и после ответа, за окном «Сообщить об ошибке», над строкой в списке ответов и в
+    // разборе вопроса, как у веба (e2e/figures.ts). Диктор узнаёт рисунок по описанию задания, таблицу — таблицей.
+    @Test fun figuresGoWhereverTheConditionGoes() {
+        start(Q.figureBar, Q.figureLine, Q.figureTable)
+        assertFigure(Q.figureBar)
+        click("question.report")
+        waitFor("report.sheet")
+        compose.onNodeWithTag("figure").assertExists()
+        Espresso.pressBack()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("report.sheet")).fetchSemanticsNodes().isEmpty() }
+        pick("option.A")
+        click("question.check")
+        waitFor("explanation")
+        assertFigure(Q.figureBar)
+        click("question.next")
+        assertFigure(Q.figureLine)
+        pick("option.D")
+        checkAndNext()
+        assertFigure(Q.figureTable)
+        val table = compose.onNodeWithTag("figure.table").fetchSemanticsNode().config[SemanticsProperties.CollectionInfo]
+        assertEquals(4 to 3, table.rowCount to table.columnCount)
+        pick("option.A")
+        checkAndNext()
+        waitFor("summary")
+        compose.onNodeWithTag("summary.correct").assertTextEquals("3")
+        click("summary.review")
+        listOf(Q.figureBar, Q.figureLine, Q.figureTable).forEachIndexed { position, question ->
+            waitFor("review.list")
+            compose.onNodeWithTag("review.list").performScrollToNode(hasTestTag("review.item.$position"))
+            assertFigure(question)
+        }
+        click("review.item.1")
+        assertFigure(Q.figureLine)
+        assertCapabilities()
+    }
+
+    // Кривые данные (ряд короче категорий) не рисуются: вместо рисунка — «не удалось» и описание задания.
+    @Test fun aMalformedFigureFallsBackToItsDescription() {
+        val broken = Q.figureBar.copy(figure = Q.parcels.copy(series = listOf(Q.parcels.series[0].copy(propertyValues = listOf(1.0)))))
+        start(broken)
+        waitFor("figure.unavailable")
+        compose.onNodeWithTag("figure.chart").assertDoesNotExist()
+        compose.onNodeWithText(Q.parcels.description).assertExists()
+    }
+
+    // Сквозная сессия всех форм GRE (как у веба, e2e/figures.ts, allTypesSession): каждый выбор переживает пересоздание
+    // экрана, и каждый ответ уходит на сервер своей формой.
+    @Test fun aPracticeSessionWalksThroughEveryGreFormat() = allTypes(check = false)
+
+    @Test fun aCheckSessionWalksThroughEveryGreFormat() = allTypes(check = true)
+
+    private fun allTypes(check: Boolean) {
+        val questions =
+            listOf(
+                Fixtures.tc3,
+                Fixtures.se,
+                Fixtures.qc,
+                Fixtures.mc,
+                Q.multi,
+                Q.number,
+                Q.fraction,
+                Q.sentence,
+                Q.rc,
+                Q.figureBar,
+                Q.figureLine,
+            )
+        start(*questions.toTypedArray(), check = check)
+        questions.forEachIndexed { position, question ->
+            // Номер вопроса — у точек «Практики» или у таймера «Проверки».
+            compose.waitUntilAtLeastOneExists(
+                (hasTestTag("session.progress") or hasTestTag("session.timer")) and
+                    hasContentDescription("${position + 1} из ${questions.size}", substring = true),
+                10_000,
+            )
+            if (question.figure != null) assertFigure(question)
+            if (position == 4) {
+                // «Несколько ответов» пропускаем: в «Практике» — «Не знаю», в «Проверке» — без ответа.
+                if (check) click("question.next") else click("question.dontKnow")
+                if (!check) click("question.next")
+                return@forEachIndexed
+            }
+            if (question.passage != null && question.questionType != QuestionType.SELECT_IN_PASSAGE) click("reading.question")
+            answer(question)
+            scenario!!.recreate()
+            if (question.passage != null && question.questionType != QuestionType.SELECT_IN_PASSAGE) click("reading.question")
+            assertAnswered(question)
+            if (check) click("question.next") else checkAndNext()
+        }
+        if (check) {
+            // Один вопрос без ответа — «Проверка» спрашивает, завершать ли.
+            click("overview.finish")
+            click("overview.confirm.finish")
+        }
+        waitFor("summary")
+        compose.onNodeWithTag("summary.correct").assertTextEquals("10")
+        compose.waitUntil(10_000) {
+            server.finishes.size == 1 &&
+                server.answers
+                    .flatMap { it.answers }
+                    .map { it.position }
+                    .toSet()
+                    .size >= 10
+        }
+        val answers = server.answers.flatMap { it.answers }.associateBy { it.position }
+        questions.forEachIndexed { position, question ->
+            val given = answers[position] ?: return@forEachIndexed
+            when {
+                position == 4 -> {
+                    assertTrue(given.dontKnow == true || given.optionIds.isEmpty())
+                }
+
+                question.questionType == QuestionType.NUMERIC_ENTRY -> {
+                    assertTrue(given.numericAnswer != null && given.optionIds.isEmpty() && given.sentenceId == null)
+                }
+
+                question.questionType == QuestionType.SELECT_IN_PASSAGE -> {
+                    assertTrue(given.sentenceId != null && given.optionIds.isEmpty() && given.numericAnswer == null)
+                }
+
+                else -> {
+                    assertTrue(given.optionIds.isNotEmpty() && given.sentenceId == null && given.numericAnswer == null)
+                }
+            }
+        }
+        assertCapabilities()
+    }
+
+    private fun answer(question: Question) {
+        when (question.questionType) {
+            QuestionType.NUMERIC_ENTRY -> {
+                val key = checkNotNull(question.numericAnswer)
+                if (key.number != null) {
+                    compose.onNodeWithTag("numeric.number").performScrollTo().performTextInput(key.number!!)
+                } else {
+                    compose.onNodeWithTag("numeric.numerator").performScrollTo().performTextInput(key.numerator!!)
+                    compose.onNodeWithTag("numeric.denominator").performScrollTo().performTextInput(key.denominator!!)
+                }
+            }
+
+            QuestionType.SELECT_IN_PASSAGE -> {
+                pick("sentence.${question.answer.single()}")
+            }
+
+            else -> {
+                question.answer.forEach { pick("option.$it") }
+            }
+        }
+    }
+
+    private fun assertAnswered(question: Question) {
+        when (question.questionType) {
+            QuestionType.NUMERIC_ENTRY -> {
+                val key = checkNotNull(question.numericAnswer)
+                waitFor(if (key.number != null) "numeric.number" else "numeric.numerator")
+                if (key.number != null) {
+                    compose.onNodeWithTag("numeric.number").assertTextContains(key.number!!)
+                } else {
+                    compose.onNodeWithTag("numeric.denominator").assertTextContains(key.denominator!!)
+                }
+            }
+
+            QuestionType.SELECT_IN_PASSAGE -> {
+                waitFor("sentence.${question.answer.single()}")
+                compose.onNodeWithTag("sentence.${question.answer.single()}").assertIsSelected()
+            }
+
+            else -> {
+                question.answer.forEach {
+                    waitFor("option.$it")
+                    compose.onNodeWithTag("option.$it").assert(chosen)
+                }
+            }
+        }
+    }
+
+    private fun pick(tag: String) {
+        waitFor(tag)
+        compose.onNodeWithTag(tag).performScrollTo().performClick()
+    }
+
+    /** Выбор — у переключателей «Несколько ответов» и пропусков отмечен состоянием On, у обычного выбора — Selected. */
+    private val chosen =
+        SemanticsMatcher("chosen") {
+            it.config.getOrNull(SemanticsProperties.Selected) == true ||
+                it.config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.On
+        }
+
+    /** Рисунок этого задания на экране: диктор слышит его по описанию задания. */
+    private fun assertFigure(question: Question) {
+        val description = checkNotNull(question.figure).description
+        compose.waitUntilAtLeastOneExists(hasTestTag("figure") and hasContentDescription(description), 10_000)
+    }
+
     private fun assertCapabilities() {
         val expected = TrainingRepository.CAPABILITIES
-        assertTrue(expected.endsWith(",multiple_choice_multi,numeric_entry,select_in_passage,passage"))
-        assertTrue("figure" !in expected)
+        assertTrue(expected.endsWith(",multiple_choice_multi,numeric_entry,select_in_passage,passage,figure"))
         assertTrue(
             server.requests.filter { it.target.startsWith("/api/trainings") }.all { it.headers["X-Training-Capabilities"] == expected },
         )

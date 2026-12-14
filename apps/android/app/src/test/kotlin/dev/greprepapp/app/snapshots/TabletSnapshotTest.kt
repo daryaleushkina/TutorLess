@@ -491,6 +491,12 @@ class TabletSnapshotTest(
                 .ExamSheet(ShellFixtures.first, {}, {})
         }
 
+    @Test fun figureBar() = snap("tablet-b-figure-bar") { NewTrainingScreens.Screen("figure-bar") }
+
+    @Test fun figureLineAnswer() = snap("tablet-b-figure-line-answer") { NewTrainingScreens.Screen("figure-line-answer") }
+
+    @Test fun figureTableWide() = snap("tablet-b-figure-table-wide") { NewTrainingScreens.Screen("figure-table-wide") }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

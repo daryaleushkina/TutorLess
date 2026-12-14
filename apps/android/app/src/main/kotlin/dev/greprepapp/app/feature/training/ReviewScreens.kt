@@ -35,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -345,16 +346,20 @@ private fun ReviewList(
                 }
             }
             items(shown, key = { it.position }) { item ->
-                ReviewRow(
-                    selected = wide && item.position == selected,
-                    number = item.position + 1,
-                    type = item.question.questionType,
-                    topic = item.question.topicTitle.pick(english),
-                    elapsedMs = training.answer(item.position)?.elapsedMs ?: 0,
-                    flagged = training.answer(item.position)?.flagged == true,
-                    outcome = outcome(training, item.position),
-                    onClick = { onOpen(item.position) },
-                )
+                // Рисунок задания — над его строкой, как у веба: по списку видно, к какому графику вопрос.
+                Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
+                    item.question.figure?.let { DataFigureCard(it, Modifier.padding(top = GpSpace.s8)) }
+                    ReviewRow(
+                        selected = wide && item.position == selected,
+                        number = item.position + 1,
+                        type = item.question.questionType,
+                        topic = item.question.topicTitle.pick(english),
+                        elapsedMs = training.answer(item.position)?.elapsedMs ?: 0,
+                        flagged = training.answer(item.position)?.flagged == true,
+                        outcome = outcome(training, item.position),
+                        onClick = { onOpen(item.position) },
+                    )
+                }
             }
         }
     }
@@ -600,6 +605,7 @@ fun ReviewItemContent(
         val question = training.question(current)
         val answer = training.answer(current)
         val q: @Composable () -> Unit = {
+            question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } }
             AnswerVerdict(question, answer, english)
             if (training.isCheck) {
                 val elapsed = answer?.elapsedMs ?: 0
@@ -678,6 +684,7 @@ private fun ReviewQuestion(
                 Text(stringResource(R.string.question_report), style = Gp.type.caption, color = Gp.colors.text2)
             }
         }
+        question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } }
         AnswerVerdict(question, answer, english)
         Text(question.typeLabel(), style = Gp.type.meta, color = section.ink(Gp.colors))
         QuestionContent(question, answer?.response ?: emptyResponse(question), revealed = true)

@@ -501,7 +501,7 @@ class TrainingRepository
                     QuestionType.NUMERIC_ENTRY,
                     QuestionType.SELECT_IN_PASSAGE,
                 )
-            val CAPABILITIES: String = SUPPORTED.joinToString(",") { it.value } + ",passage"
+            val CAPABILITIES: String = SUPPORTED.joinToString(",") { it.value } + ",passage,figure"
             private const val NO_QUESTIONS = "no_questions"
             private const val KEEP_FINISHED = 3
             private const val MAX_ELAPSED_MS = 86_400_000

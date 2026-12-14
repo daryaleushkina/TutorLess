@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -463,6 +464,8 @@ private fun QuestionPane(
                     stringResource(R.string.question_past_notice, s.position + 1, s.frontier + 1),
                 )
             }
+            // Рисунок — часть условия: над вердиктом и вопросом, как у веба (FigureQuestion).
+            s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } }
             if (s.revealed) AnswerVerdict(s.question, s.training.answer(s.position), s.explanationInEnglish())
             QuestionHeading(s.question, section, onReport = { actions.onReport(s.position) })
             QuestionBody(s, actions)

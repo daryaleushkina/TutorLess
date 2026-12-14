@@ -91,6 +91,9 @@
     <string name="topics_done">Done · %1$s</string>
     <string name="question_of">%1$d of %2$d</string>
     <string name="question_report">Report a mistake</string>
+    <string name="figure_scroll">Figure data “%1$s”: scroll horizontally</string>
+    <string name="figure_category">Category</string>
+    <string name="figure_unavailable">The figure could not be drawn. Its data is described below.</string>
     <string name="question_close">Close practice</string>
     <string name="question_check">Check</string>
     <string name="question_dont_know">Don’t know</string>

@@ -5,9 +5,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -387,6 +389,32 @@ class ScreenSnapshotTest(
         snap("signin-expired-google-message") {
             SignIn(SignInViewModel.UiState(message = Message.NotConnectedYet(SignInViewModel.Method.Google)), SignOutReason.SessionExpired)
         }
+
+    // Рисунки Data Interpretation (R12) — тот же набор кадров, что у веба (e2e/figures.ts, figureScreens).
+    @Test fun figureBar() = snap("b-figure-bar") { NewTrainingScreens.Screen("figure-bar") }
+
+    @Test fun figureBarLarge() = snap("b-figure-bar-large", large = true) { NewTrainingScreens.Screen("figure-bar") }
+
+    @Test fun figureBarAnswer() = snap("b-figure-bar-answer") { NewTrainingScreens.Screen("figure-bar-answer") }
+
+    @Test fun figureLine() = snap("b-figure-line") { NewTrainingScreens.Screen("figure-line") }
+
+    @Test fun figureLineLarge() = snap("b-figure-line-large", large = true) { NewTrainingScreens.Screen("figure-line") }
+
+    @Test fun figureLineAnswer() = snap("b-figure-line-answer") { NewTrainingScreens.Screen("figure-line-answer") }
+
+    @Test fun figureTable() = snap("b-figure-table") { NewTrainingScreens.Screen("figure-table") }
+
+    @Test fun figureTableAnswer() = snap("b-figure-table-answer") { NewTrainingScreens.Screen("figure-table-answer") }
+
+    @Test fun figureTableWide() = snap("b-figure-table-wide") { NewTrainingScreens.Screen("figure-table-wide") }
+
+    @Test fun figureTableWideScrolled() =
+        snap("b-figure-table-wide-scrolled", beforeCapture = {
+            compose.onNodeWithTag("figure.scroll").performScrollToNode(hasText("Depot 6 — weekly parcels"))
+        }) { NewTrainingScreens.Screen("figure-table-wide") }
+
+    @Test fun figureTableWideLarge() = snap("b-figure-table-wide-large", large = true) { NewTrainingScreens.Screen("figure-table-wide") }
 
     companion object {
         @JvmStatic

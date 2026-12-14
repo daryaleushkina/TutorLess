@@ -1,0 +1,554 @@
+package dev.greprepapp.app.feature.training
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import dev.greprepapp.api.models.DataFigure
+import dev.greprepapp.app.R
+import dev.greprepapp.design.Gp
+import greprep.design.GpColors
+import greprep.design.GpRadius
+import greprep.design.GpSize
+import greprep.design.GpSpace
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/*
+ * Рисунок Data Interpretation (R12): столбцы, линии, таблица — как у веба (`apps/web/src/training/DataFigure.tsx`), без
+ * библиотеки графиков. Геометрия и подписи — общие для трёх клиентов (FigureGeometry, api/conformance/figure-geometry.json).
+ * Ряды различаются не только цветом, но и формой маркера и пунктиром: цвет не единственный признак. Данные задания — на
+ * английском (язык задания), подписи интерфейса — на языке приложения. Описание задания — доступное имя рисунка: сам
+ * график диктору не виден. Шире экрана — листается в своей рамке.
+ */
+
+// Цвета графики имеют ≥ 3:1 к поверхности в обеих темах; Quant остаётся первым по R12.
+private val SERIES_COLORS: List<(GpColors) -> Color> = listOf({ it.quant }, { it.verbal }, { it.exam }, { it.words }, { it.essayInk })
+
+// Пунктир — в единицах рисунка (dp), как у веба в px: сплошной, затем четыре вида для рядов 5–20.
+private val SERIES_DASHES: List<FloatArray?> =
+    listOf(null, floatArrayOf(6f, 3f), floatArrayOf(2f, 3f), floatArrayOf(8f, 3f, 2f, 3f), floatArrayOf(1f, 2f))
+private const val MARKER_SHAPES = 4
+
+// Координаты символов рисунка, а не отступы интерфейса; треугольник и ромб на четверть крупнее круга той же площади.
+private val MARKER_RADIUS = 4.dp
+private const val MARKER_POINT_SCALE = 1.25f
+
+// Множители геометрии — в размере шрифта подписи (токен caption, с «Крупнее»), как у веба: это геометрия рисунка, не
+// новые размеры интерфейса.
+private const val GLYPH_EM = 0.62f
+private const val CELL_PADDING_EM = 1.25f
+private const val MIN_CELL_EM = 3.1f
+private const val RIGHT_PADDING_EM = 1.25f
+private const val PLOT_HEIGHT_EM = 14f
+private const val SERIES_HEIGHT_EM = 1.7f
+private const val TOP_PADDING_EM = 2.15f
+private const val CATEGORY_OFFSET_EM = 3.2f
+private const val LABEL_LINE_EM = 1.45f
+private const val VALUE_ABOVE_EM = 0.8f
+private const val VALUE_BELOW_EM = 1.4f
+private const val TEXT_BASELINE_EM = 0.3f
+private const val TICK_GAP_EM = 0.62f
+private const val LABEL_TOP_EM = 1.1f
+
+// Ячейка таблицы: не уже двух --space-48 и не шире трёх --space-72, как у веба.
+private val CELL_MIN = GpSpace.s48 * 2
+private val CELL_MAX = GpSpace.s72 * 3
+
+private fun seriesColor(
+    colors: GpColors,
+    index: Int,
+): Color = SERIES_COLORS[index % SERIES_COLORS.size](colors)
+
+private fun seriesDash(
+    index: Int,
+    density: Float,
+): PathEffect? =
+    SERIES_DASHES.getOrNull(index / MARKER_SHAPES)?.let { dash -> PathEffect.dashPathEffect(FloatArray(dash.size) { dash[it] * density }) }
+
+/** Карточка рисунка: заголовок, подпись оси, легенда, сам рисунок и подпись оси X. Кривые данные — описание вместо рисунка. */
+@Composable
+internal fun DataFigureCard(
+    figure: DataFigure,
+    modifier: Modifier = Modifier,
+) {
+    val colors = Gp.colors
+    val valid = remember(figure) { FigureGeometry.valid(figure) }
+    val shape = RoundedCornerShape(GpRadius.m)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(GpSize.hairline, colors.line, shape)
+            .semantics { contentDescription = figure.description }
+            .padding(start = GpSpace.s14, end = GpSpace.s14, top = GpSpace.s16, bottom = GpSpace.s10)
+            .testTag("figure"),
+        verticalArrangement = Arrangement.spacedBy(GpSpace.s8),
+    ) {
+        Text(
+            figure.title,
+            style = Gp.type.meta.copy(fontWeight = FontWeight.W600, localeList = English),
+            color = colors.text2,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (!valid) {
+            Text(
+                stringResource(R.string.figure_unavailable),
+                style = Gp.type.body,
+                color = colors.text,
+                modifier = Modifier.testTag("figure.unavailable"),
+            )
+            Text(figure.description, style = Gp.type.body.copy(localeList = English), color = colors.text)
+            return@Column
+        }
+        val xLabel = figure.xLabel.trim()
+        val axisLabel =
+            listOf(figure.yLabel.trim(), figure.unit.trim())
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase() }
+                .joinToString(" · ")
+        if (axisLabel.isNotEmpty()) Text(axisLabel, style = Gp.type.caption.copy(localeList = English), color = colors.text3)
+        if (figure.kind != DataFigure.Kind.TABLE) FigureLegend(figure)
+        FigureFrame(figure)
+        if (figure.kind != DataFigure.Kind.TABLE && xLabel.isNotEmpty()) {
+            Text(
+                xLabel,
+                style = Gp.type.caption.copy(localeList = English, textAlign = TextAlign.Center),
+                color = colors.text3,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FigureLegend(figure: DataFigure) {
+    val colors = Gp.colors
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(GpSpace.s16),
+        verticalArrangement = Arrangement.spacedBy(GpSpace.s8),
+        modifier = Modifier.testTag("figure.legend"),
+    ) {
+        figure.series.forEachIndexed { index, series ->
+            Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s6), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(GpSpace.s32, GpSpace.s16)) {
+                    val color = seriesColor(colors, index)
+                    drawLine(
+                        color,
+                        Offset(0f, size.height / 2),
+                        Offset(size.width, size.height / 2),
+                        strokeWidth = (GpSize.hairline * 2).toPx(),
+                        pathEffect = seriesDash(index, density),
+                    )
+                    drawMarker(index, Offset(size.width / 2, size.height / 2), color, colors.surface)
+                }
+                Text(
+                    series.label,
+                    style = Gp.type.caption.copy(localeList = English),
+                    color = colors.text2,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+        }
+    }
+}
+
+/** Рамка рисунка: шире экрана — листается сама, с подписью для диктора (как у веба, role=region). */
+@Composable
+private fun FigureFrame(figure: DataFigure) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val frame = constraints.maxWidth
+        val scroll = rememberScrollState()
+        val scrollLabel = stringResource(R.string.figure_scroll, figure.title)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(GpRadius.s / 2))
+                .horizontalScroll(scroll)
+                .then(if (scroll.maxValue > 0) Modifier.semantics { contentDescription = scrollLabel } else Modifier)
+                .testTag("figure.scroll"),
+        ) {
+            if (figure.kind == DataFigure.Kind.TABLE) FigureTable(figure, frame) else FigureChart(figure, frame)
+        }
+    }
+}
+
+/** Геометрия графика в пикселях: та же, что у веба (DataFigure.tsx, Chart), с размером шрифта подписи. */
+private class ChartGeometry(
+    figure: DataFigure,
+    frameWidth: Int,
+    val fontSize: Float,
+) {
+    val scale = FigureGeometry.scale(figure.series)
+    val labels = figure.categories.map { FigureGeometry.label(it) }
+
+    private fun textWidth(text: String) = FigureGeometry.labelUnits(text).toFloat() * fontSize * GLYPH_EM
+
+    private val padding = fontSize * CELL_PADDING_EM
+    val valueWidth =
+        max(
+            fontSize * MIN_CELL_EM,
+            figure.series
+                .flatMap { s ->
+                    s.propertyValues.map { textWidth(FigureGeometry.value(it)) + padding }
+                }.max(),
+        )
+    private val labelWidth = labels.flatMap { lines -> lines.map { textWidth(it) + padding } }.maxOrNull() ?: 0f
+    private val step = max(labelWidth, if (figure.kind == DataFigure.Kind.BAR) valueWidth * figure.series.size else valueWidth)
+    val left = max(fontSize * MIN_CELL_EM, scale.ticks.maxOfOrNull { textWidth(FigureGeometry.value(it.value)) + padding } ?: 0f)
+    val right = fontSize * RIGHT_PADDING_EM
+    val width = max(frameWidth.toFloat(), left + figure.categories.size * step + right)
+    private val stride = (width - left - right) / figure.categories.size
+    val plotHeight = fontSize * max(PLOT_HEIGHT_EM, figure.series.size * SERIES_HEIGHT_EM)
+    val top = fontSize * TOP_PADDING_EM
+    val categoryY = top + plotHeight + fontSize * CATEGORY_OFFSET_EM
+    val labelGap = fontSize * LABEL_LINE_EM
+    val height = categoryY + (labels.maxOfOrNull { it.size } ?: 0) * labelGap
+
+    fun x(category: Int) = left + stride * (category + 0.5f)
+
+    fun y(value: Double) = top + scale.ratio(value).toFloat() * plotHeight
+
+    /** Подписи точек линии: по категории — разведённые по вертикали, у каждого ряда свой порядок. */
+    val positions: List<List<Double>> =
+        if (figure.kind == DataFigure.Kind.LINE) {
+            figure.categories.indices.map { category ->
+                FigureGeometry.labelPositions(
+                    figure.series.map { (y(it.propertyValues[category]) - fontSize * VALUE_ABOVE_EM).toDouble() },
+                    (fontSize * LABEL_TOP_EM).toDouble(),
+                    (top + plotHeight - fontSize * TICK_GAP_EM).toDouble(),
+                    labelGap.toDouble(),
+                )
+            }
+        } else {
+            emptyList()
+        }
+}
+
+@Composable
+private fun FigureChart(
+    figure: DataFigure,
+    frameWidth: Int,
+) {
+    val colors = Gp.colors
+    val density = LocalDensity.current
+    val caption = Gp.type.caption.copy(localeList = English)
+    val fontSize = with(density) { caption.fontSize.toPx() }
+    val geometry = remember(figure, frameWidth, fontSize) { ChartGeometry(figure, frameWidth, fontSize) }
+    val measurer = rememberTextMeasurer()
+    val tickStyle = caption.copy(color = colors.text3)
+    val valueStyle = caption.copy(color = colors.text2, fontWeight = FontWeight.W600, fontFeatureSettings = "tnum")
+    with(density) {
+        Canvas(Modifier.size(geometry.width.toDp(), geometry.height.toDp()).testTag("figure.chart")) {
+            drawChart(figure, geometry, colors, measurer, tickStyle, valueStyle)
+        }
+    }
+}
+
+private enum class Anchor { Start, Middle, End }
+
+/** Текст по базовой линии y, как text у SVG: Start — от x, Middle — по центру, End — до x. */
+private fun DrawScope.drawLabel(
+    measurer: TextMeasurer,
+    text: String,
+    style: TextStyle,
+    x: Float,
+    baseline: Float,
+    anchor: Anchor,
+) {
+    val layout = measurer.measure(text, style)
+    val left =
+        when (anchor) {
+            Anchor.Start -> x
+            Anchor.Middle -> x - layout.size.width / 2f
+            Anchor.End -> x - layout.size.width
+        }
+    drawText(layout, topLeft = Offset(left, baseline - layout.firstBaseline))
+}
+
+private fun DrawScope.drawChart(
+    figure: DataFigure,
+    g: ChartGeometry,
+    colors: GpColors,
+    measurer: TextMeasurer,
+    tickStyle: TextStyle,
+    valueStyle: TextStyle,
+) {
+    val hairline = GpSize.hairline.toPx()
+    val em = g.fontSize
+    for (tick in g.scale.ticks) {
+        val lineY = g.top + tick.ratio.toFloat() * g.plotHeight
+        drawLine(colors.line, Offset(g.left, lineY), Offset(g.width - g.right, lineY), strokeWidth = hairline)
+        drawLabel(
+            measurer,
+            FigureGeometry.value(tick.value),
+            tickStyle,
+            g.left - em * TICK_GAP_EM,
+            lineY + em * TEXT_BASELINE_EM,
+            Anchor.End,
+        )
+    }
+    val zero = g.y(0.0)
+    drawLine(colors.lineStrong, Offset(g.left, zero), Offset(g.width - g.right, zero), strokeWidth = hairline)
+    val count = figure.series.size
+    figure.series.forEachIndexed { index, series ->
+        val color = seriesColor(colors, index)
+        if (figure.kind == DataFigure.Kind.LINE) {
+            val path = Path()
+            series.propertyValues.forEachIndexed { category, value ->
+                if (category == 0) path.moveTo(g.x(category), g.y(value)) else path.lineTo(g.x(category), g.y(value))
+            }
+            drawPath(
+                path,
+                color,
+                style = Stroke(width = (GpSize.hairline * 2).toPx(), join = StrokeJoin.Round, pathEffect = seriesDash(index, density)),
+            )
+        }
+        series.propertyValues.forEachIndexed { category, value ->
+            val pointX =
+                if (figure.kind ==
+                    DataFigure.Kind.LINE
+                ) {
+                    g.x(category)
+                } else {
+                    g.x(category) + (index - (count - 1) / 2f) * g.valueWidth
+                }
+            val pointY = g.y(value)
+            val labelY =
+                if (figure.kind == DataFigure.Kind.LINE) {
+                    g.positions[category][index].toFloat()
+                } else {
+                    pointY + em * (if (value < 0) VALUE_BELOW_EM else -VALUE_ABOVE_EM)
+                }
+            if (figure.kind == DataFigure.Kind.BAR) {
+                val radius = (GpRadius.s / 3).toPx()
+                drawRoundRect(
+                    color,
+                    topLeft = Offset(pointX - g.valueWidth / 3, min(zero, pointY)),
+                    size = Size(g.valueWidth * 2 / 3, abs(zero - pointY)),
+                    cornerRadius = CornerRadius(radius, radius),
+                )
+            } else {
+                drawLine(colors.lineStrong, Offset(pointX, pointY), Offset(pointX, labelY + em * TEXT_BASELINE_EM), strokeWidth = hairline)
+            }
+            drawMarker(index, Offset(pointX, pointY), color, colors.surface)
+            drawLabel(measurer, FigureGeometry.value(value), valueStyle, pointX, labelY, Anchor.Middle)
+        }
+    }
+    g.labels.forEachIndexed { category, lines ->
+        lines.forEachIndexed { line, text ->
+            drawLabel(measurer, text, tickStyle, g.x(category), g.categoryY + line * g.labelGap, Anchor.Middle)
+        }
+    }
+}
+
+/** Маркер ряда: круг, квадрат, треугольник, ромб по кругу; контур сплошной, даже у пунктирного ряда. */
+private fun DrawScope.drawMarker(
+    index: Int,
+    center: Offset,
+    color: Color,
+    fill: Color,
+) {
+    val r = MARKER_RADIUS.toPx()
+    val p = r * MARKER_POINT_SCALE
+    val stroke = Stroke(width = (GpSize.hairline * 2).toPx())
+    when (index % MARKER_SHAPES) {
+        0 -> {
+            drawCircle(fill, r, center)
+            drawCircle(color, r, center, style = stroke)
+        }
+
+        1 -> {
+            val topLeft = Offset(center.x - r, center.y - r)
+            drawRect(fill, topLeft, Size(r * 2, r * 2))
+            drawRect(color, topLeft, Size(r * 2, r * 2), style = stroke)
+        }
+
+        else -> {
+            val path =
+                Path().apply {
+                    if (index % MARKER_SHAPES == 2) {
+                        moveTo(center.x, center.y - p)
+                        lineTo(center.x + p, center.y + r)
+                        lineTo(center.x - p, center.y + r)
+                    } else {
+                        moveTo(center.x, center.y - p)
+                        lineTo(center.x + p, center.y)
+                        lineTo(center.x, center.y + p)
+                        lineTo(center.x - p, center.y)
+                    }
+                    close()
+                }
+            drawPath(path, fill)
+            drawPath(path, color, style = stroke)
+        }
+    }
+}
+
+/**
+ * Таблица: первая колонка — категории, дальше по колонке на ряд; числа справа, моноширинными цифрами. Диктор слышит её
+ * таблицей (строка и столбец), заголовки — заголовками. Не уже рамки: лишнее место делится между колонками по ширине.
+ */
+@Composable
+private fun FigureTable(
+    figure: DataFigure,
+    frameWidth: Int,
+) {
+    val colors = Gp.colors
+    val appLocale = LocaleList(LocalConfiguration.current.locales[0].toLanguageTag())
+    val style = Gp.type.meta.copy(color = colors.text2, localeList = English)
+    val header = style.copy(fontWeight = FontWeight.W600)
+    val numbers = style.copy(fontFeatureSettings = "tnum", textAlign = TextAlign.End)
+    val xLabel = figure.xLabel.trim()
+    val rows = figure.categories.size + 1
+    val columns = figure.series.size + 1
+    Layout(
+        modifier = Modifier.semantics { collectionInfo = CollectionInfo(rows, columns) }.testTag("figure.table"),
+        content = {
+            TableCell(0, 0, rows, header = true) {
+                Text(
+                    xLabel.ifEmpty { stringResource(R.string.figure_category) },
+                    style = if (xLabel.isEmpty()) header.copy(localeList = appLocale) else header,
+                )
+            }
+            figure.series.forEachIndexed { column, series ->
+                TableCell(
+                    0,
+                    column + 1,
+                    rows,
+                    header = true,
+                    end = true,
+                ) { Text(series.label, style = header.copy(textAlign = TextAlign.End)) }
+            }
+            figure.categories.forEachIndexed { row, category ->
+                TableCell(row + 1, 0, rows, header = true) { Text(category, style = header) }
+                figure.series.forEachIndexed { column, series ->
+                    TableCell(row + 1, column + 1, rows, end = true) {
+                        Text(FigureGeometry.value(series.propertyValues[row]), style = numbers)
+                    }
+                }
+            }
+        },
+    ) { measurables, _ ->
+        val min = CELL_MIN.roundToPx()
+        val max = CELL_MAX.roundToPx()
+        val widths =
+            IntArray(columns) { column ->
+                (0 until rows)
+                    .maxOf { row ->
+                        measurables[row * columns + column].maxIntrinsicWidth(Constraints.Infinity)
+                    }.coerceIn(min, max)
+            }
+        val natural = widths.sum()
+        if (natural < frameWidth) {
+            // Как авто-раскладка таблицы в браузере: лишнее — пропорционально ширине колонок, остаток пикселей — последней.
+            val extra = frameWidth - natural
+            var given = 0
+            for (column in widths.indices) {
+                val share = if (column == widths.lastIndex) extra - given else (extra.toLong() * widths[column] / natural).toInt()
+                widths[column] += share
+                given += share
+            }
+        }
+        val heights =
+            IntArray(rows) { row ->
+                (0 until columns).maxOf { column -> measurables[row * columns + column].maxIntrinsicHeight(widths[column]) }
+            }
+        val placeables =
+            measurables.mapIndexed { index, measurable ->
+                measurable.measure(Constraints.fixed(widths[index % columns], heights[index / columns]))
+            }
+        layout(widths.sum(), heights.sum()) {
+            var y = 0
+            for (row in 0 until rows) {
+                var x = 0
+                for (column in 0 until columns) {
+                    placeables[row * columns + column].place(x, y)
+                    x += widths[column]
+                }
+                y += heights[row]
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableCell(
+    row: Int,
+    column: Int,
+    rows: Int,
+    header: Boolean = false,
+    end: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val line = Gp.colors.line
+    Box(
+        Modifier
+            .then(
+                if (row < rows - 1) {
+                    Modifier.drawBehind {
+                        val y = size.height - GpSize.hairline.toPx() / 2
+                        drawLine(line, Offset(0f, y), Offset(size.width, y), strokeWidth = GpSize.hairline.toPx())
+                    }
+                } else {
+                    Modifier
+                },
+            ).semantics {
+                collectionItemInfo = CollectionItemInfo(row, 1, column, 1)
+                if (header) heading()
+            }.padding(horizontal = GpSpace.s14, vertical = GpSpace.s10),
+        contentAlignment = if (end) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        content()
+    }
+}

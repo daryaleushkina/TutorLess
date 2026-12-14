@@ -1,5 +1,7 @@
 package dev.greprepapp.app.testing
 
+import dev.greprepapp.api.models.DataFigure
+import dev.greprepapp.api.models.DataSeries
 import dev.greprepapp.api.models.Explanation
 import dev.greprepapp.api.models.LocalizedText
 import dev.greprepapp.api.models.NumericAnswer
@@ -221,4 +223,100 @@ object NewQuestionFixtures {
             numericEntry = NumericEntry(NumericEntry.Format.NUMBER),
             numericAnswer = NumericAnswer(number = "3"),
         )
+
+    // Рисунки Data Interpretation (R12) — данные сида разработки, как на снимках веба (e2e/figures.ts, figureScreens).
+    val parcels =
+        DataFigure(
+            "weekly-parcels",
+            DataFigure.Kind.BAR,
+            "Parcels sent by two depots",
+            "Day",
+            "Parcels",
+            "parcels",
+            listOf("Monday", "Tuesday", "Wednesday"),
+            listOf(DataSeries("east", "East", listOf(18.0, 24.0, 30.0)), DataSeries("west", "West", listOf(12.0, 20.0, 28.0))),
+            "East sent 18, 24, and 30 parcels on Monday, Tuesday, and Wednesday. West sent 12, 20, and 28 parcels on those days.",
+        )
+    val orders =
+        DataFigure(
+            "daily-orders",
+            DataFigure.Kind.LINE,
+            "Orders received over four days",
+            "Day",
+            "Orders",
+            "orders",
+            listOf("1", "2", "3", "4"),
+            listOf(DataSeries("orders", "Orders", listOf(6.0, 10.0, 14.0, 18.0))),
+            "On days 1, 2, 3, and 4 the shop received 6, 10, 14, and 18 orders, respectively.",
+        )
+    val parcelsTable = parcels.copy(id = "synthetic-table", kind = DataFigure.Kind.TABLE, title = "Synthetic depot data table")
+    val wideTable =
+        parcelsTable.copy(
+            id = "synthetic-wide-table",
+            title = "Synthetic data from six depots",
+            series = (0 until 6).map { i -> DataSeries("s$i", "Depot ${i + 1} — weekly parcels", listOf(i * 5.0, 0.0, -i * 10.0)) },
+            description =
+                "Synthetic table with six depots; Monday values 0, 5, 10, 15, 20, 25; Tuesday all zero; " +
+                    "Wednesday 0, −10, −20, −30, −40, −50.",
+        )
+    val figureBar =
+        Fixtures.mc.copy(
+            id = "00000000-0000-4000-8000-000000000090",
+            questionType = QuestionType.MULTIPLE_CHOICE_MULTI,
+            topicId = "data-interpretation",
+            topicTitle = LocalizedText("Чтение графиков и таблиц", "Data interpretation"),
+            prompt = "Select all days on which East sent exactly 6 more parcels than West.",
+            groups =
+                listOf(
+                    OptionGroup(
+                        listOf("Monday", "Tuesday", "Wednesday").mapIndexed {
+                            i,
+                            t,
+                            ->
+                            QuestionOption(('A' + i).toString(), t)
+                        },
+                    ),
+                ),
+            selectCount = 0,
+            answer = listOf("A"),
+            figure = parcels,
+            explanation =
+                Explanation(
+                    LocalizedText(
+                        "Разности по дням: \\(18 - 12 = 6\\), \\(24 - 20 = 4\\), \\(30 - 28 = 2\\). Подходит только понедельник.",
+                        "The daily differences are \\(18 - 12 = 6\\), \\(24 - 20 = 4\\), and \\(30 - 28 = 2\\). Only Monday qualifies.",
+                    ),
+                    emptyList(),
+                ),
+        )
+    val figureLine =
+        Fixtures.mc.copy(
+            id = "00000000-0000-4000-8000-000000000091",
+            topicId = "data-interpretation",
+            topicTitle = figureBar.topicTitle,
+            prompt = "By what percent did daily orders increase from day 1 to day 4?",
+            groups =
+                listOf(
+                    OptionGroup(
+                        listOf("50%", "100%", "150%", "200%", "300%").mapIndexed {
+                            i,
+                            t,
+                            ->
+                            QuestionOption(('A' + i).toString(), t)
+                        },
+                    ),
+                ),
+            answer = listOf("D"),
+            figure = orders,
+            explanation =
+                Explanation(
+                    LocalizedText(
+                        "Заказов стало на \\(18 - 6 = 12\\) больше. Относительно исходных 6 это \\(\\frac{12}{6} \\times 100\\% = 200\\%\\).",
+                        "Orders increased by \\(18 - 6 = 12\\). Relative to the original 6, this is \\(\\frac{12}{6} \\times 100\\% = 200\\%\\).",
+                    ),
+                    emptyList(),
+                ),
+        )
+    val figureTable = figureBar.copy(id = "00000000-0000-4000-8000-000000000092", figure = parcelsTable)
+    val figureWide = figureBar.copy(id = "00000000-0000-4000-8000-000000000093", figure = wideTable)
 }

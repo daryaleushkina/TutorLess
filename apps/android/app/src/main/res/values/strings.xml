@@ -115,6 +115,9 @@
     <string name="topics_done">Готово · %1$s</string>
     <string name="question_of">%1$d из %2$d</string>
     <string name="question_report">Сообщить об ошибке</string>
+    <string name="figure_scroll">Данные рисунка «%1$s»: можно листать по горизонтали</string>
+    <string name="figure_category">Категория</string>
+    <string name="figure_unavailable">Не удалось построить рисунок. Данные приведены в\u00A0описании ниже.</string>
     <string name="question_close">Закрыть тренировку</string>
     <string name="question_check">Проверить</string>
     <string name="question_dont_know">Не знаю</string>

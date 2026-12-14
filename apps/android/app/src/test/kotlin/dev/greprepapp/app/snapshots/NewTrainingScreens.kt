@@ -32,13 +32,22 @@ object NewTrainingScreens {
                 "formula-qc-long" -> Q.formulaLongGroup to Response.Options()
                 "formula-choice" -> Q.formulaChoice to Response.Options()
                 "formula-number" -> Q.formulaNumber to Response.Numeric(NumericAnswer(number = "3"))
+                "figure-bar", "figure-bar-answer" -> Q.figureBar to Response.Options()
+                "figure-line", "figure-line-answer" -> Q.figureLine to Response.Options()
+                "figure-table", "figure-table-answer" -> Q.figureTable to Response.Options()
+                "figure-table-wide" -> Q.figureWide to Response.Options()
                 else -> error("Unknown training snapshot: $name")
             }
+        // Рисунки после ответа — как на снимках веба: после «Не знаю» (e2e/figures.ts).
+        val dontKnow = name.startsWith("figure-") && name.endsWith("-answer")
         SessionContent(
             state(
                 question,
                 response,
-                name in setOf("r7-review", "r7-multi-review", "r8-correct", "r8-wrong", "r10-checked", "r11-correct", "formula-qc-review"),
+                dontKnow ||
+                    name in
+                    setOf("r7-review", "r7-multi-review", "r8-correct", "r8-wrong", "r10-checked", "r11-correct", "formula-qc-review"),
+                dontKnow,
             ),
             SessionViewModel.RepeatState(),
             SessionActions(),
@@ -49,6 +58,7 @@ object NewTrainingScreens {
         question: Question,
         response: Response,
         revealed: Boolean,
+        dontKnow: Boolean = false,
     ): SessionViewModel.UiState {
         val training = TrainingScreens.stored(question)
         return SessionViewModel.UiState.Active(
@@ -56,7 +66,7 @@ object NewTrainingScreens {
                 training.copy(
                     answers =
                         if (revealed) {
-                            mapOf(0 to RecordedAnswer(0, response, false, false, "2026-10-06T09:02:00Z", 30_000))
+                            mapOf(0 to RecordedAnswer(0, response, dontKnow, false, "2026-10-06T09:02:00Z", 30_000))
                         } else {
                             emptyMap()
                         },
