@@ -69,18 +69,10 @@ func TestImportTheoryProduction(t *testing.T) {
 	if err := os.WriteFile(broken, []byte(`{"articles":[],"extra":1}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range [][]string{
-		{"--unknown"},
-		{},
-		{"--file", theoryFile, "extra"},
-		{"--file", "missing.json"},
-		{"--file", broken},
-		{"--file", "-"},
-		{"--file", theoryFile, "--status", "retired"},
-		{"--file", theoryFile, "--confirm-reviewed"},
-	} {
+	// Флаги и чтение файла — общие у команд импорта контента (TestParseContentImport); здесь — свой разбор файла.
+	for _, bad := range [][]string{{"--file", broken}, {"--file", "-"}} {
 		if err := importTheory(ctx, log, cfg, bad, strings.NewReader("")); err == nil {
-			t.Fatalf("invalid command accepted: %v", bad)
+			t.Fatalf("invalid file accepted: %v", bad)
 		}
 	}
 	// Ошибка о файле из stdin называет stdin, а не «-».

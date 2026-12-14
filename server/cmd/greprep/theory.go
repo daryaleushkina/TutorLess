@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
@@ -21,36 +18,13 @@ import (
 // на стенд и в бой одобренной сразу). «--file -» читает файл из stdin: так он идёт на сервер через ssh и не
 // остаётся на его диске.
 func importTheory(ctx context.Context, log *slog.Logger, cfg config.Config, args []string, stdin io.Reader) error {
-	flags := flag.NewFlagSet("import-theory", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	file := flags.String("file", "", "JSON path or - for stdin")
-	status := flags.String("status", "draft", "draft or approved")
-	reviewed := flags.Bool("confirm-reviewed", false, "the theory was reviewed on stage")
-	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("import-theory arguments: %w", err)
-	}
-	if flags.NArg() != 0 || *file == "" || (*status != "draft" && *status != "approved") || (*reviewed && *status != "approved") {
-		return errors.New("usage: import-theory --file <json|-> [--status draft|approved [--confirm-reviewed]]")
-	}
-	if cfg.Env == config.EnvProduction && *status == "approved" && !*reviewed {
-		return errors.New("import-theory: --status approved in production needs --confirm-reviewed: only theory reviewed on stage goes live as approved")
-	}
-	var data []byte
-	var err error
-	// В сообщениях об ошибке — «stdin», а не «-».
-	source := *file
-	if *file == "-" {
-		source = "stdin"
-		data, err = io.ReadAll(stdin)
-	} else {
-		data, err = os.ReadFile(*file)
-	}
+	in, err := parseContentImport(theoryImport, cfg.Env, args, stdin)
 	if err != nil {
-		return fmt.Errorf("read theory %s: %w", source, err)
+		return err
 	}
-	f, err := theory.Parse(data)
+	f, err := theory.Parse(in.data)
 	if err != nil {
-		return fmt.Errorf("theory %s: %w", source, err)
+		return fmt.Errorf("theory %s: %w", in.source, err)
 	}
 	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -59,10 +33,10 @@ func importTheory(ctx context.Context, log *slog.Logger, cfg config.Config, args
 		return err
 	}
 	defer pool.Close()
-	res, err := theory.Apply(ictx, pool, f, *status)
+	res, err := theory.Apply(ictx, pool, f, in.status)
 	if err != nil {
 		return err
 	}
-	log.Info("theory import", slog.Int("articles", len(f.Articles)), slog.Int64("changed", res.Changed), slog.String("status", *status))
+	log.Info("theory import", slog.Int("articles", len(f.Articles)), slog.Int64("changed", res.Changed), slog.String("status", in.status))
 	return nil
 }

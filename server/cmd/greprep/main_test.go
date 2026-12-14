@@ -174,18 +174,10 @@ func TestImportQuestionsProduction(t *testing.T) {
 	if err := os.WriteFile(broken, []byte(`{"topics":[],"questions":[],"extra":1}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range [][]string{
-		{"--unknown"},
-		{},
-		{"--file", file, "extra"},
-		{"--file", "missing.json"},
-		{"--file", broken},
-		{"--file", "-"},
-		{"--file", file, "--status", "retired"},
-		{"--file", file, "--confirm-reviewed"},
-	} {
+	// Флаги и чтение файла — общие у команд импорта контента (TestParseContentImport); здесь — свой разбор пакета.
+	for _, bad := range [][]string{{"--file", broken}, {"--file", "-"}} {
 		if err := importQuestions(ctx, log, cfg, bad, strings.NewReader("")); err == nil {
-			t.Fatalf("invalid command accepted: %v", bad)
+			t.Fatalf("invalid pack accepted: %v", bad)
 		}
 	}
 	// Ошибка о пакете из stdin называет stdin, а не «-».

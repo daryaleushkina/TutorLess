@@ -47,17 +47,7 @@ func TestImportEssayTopicsProduction(t *testing.T) {
 	if got := read(t, pool, statuses); got != "approved" {
 		t.Fatalf("approved: %s", got)
 	}
-	for _, args := range [][]string{
-		{},
-		{"--file", essayTopicsFile, "--status", "live"},
-		{"--file", essayTopicsFile, "--confirm-reviewed"},
-		{"--file", "missing.json"},
-		{"--bogus"},
-	} {
-		if err := importEssayTopics(ctx, log, cfg, args, nil); err == nil {
-			t.Errorf("%v: accepted", args)
-		}
-	}
+	// Флаги и чтение файла — общие у команд импорта контента (TestParseContentImport); здесь — свой разбор тем.
 	if err := importEssayTopics(ctx, log, cfg, []string{"--file", "-"}, strings.NewReader("{")); err == nil {
 		t.Error("broken file accepted")
 	}

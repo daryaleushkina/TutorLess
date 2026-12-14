@@ -197,46 +197,23 @@ func importRecalls(ctx context.Context, log *slog.Logger, cfg config.Config, arg
 // проверила на стенде, — поэтому там approved требует явного --confirm-reviewed.
 // «--file -» читает пакет из stdin: так он идёт на сервер через ssh и не остаётся на его диске.
 func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, args []string, stdin io.Reader) error {
-	flags := flag.NewFlagSet("import-questions", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	file := flags.String("file", "", "JSON path or - for stdin")
-	status := flags.String("status", "draft", "draft or approved")
-	reviewed := flags.Bool("confirm-reviewed", false, "the pack was reviewed on stage")
-	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("import-questions arguments: %w", err)
-	}
-	if flags.NArg() != 0 || *file == "" || (*status != "draft" && *status != "approved") || (*reviewed && *status != "approved") {
-		return errors.New("usage: import-questions --file <json|-> [--status draft|approved [--confirm-reviewed]]")
-	}
-	if cfg.Env == config.EnvProduction && *status == "approved" && !*reviewed {
-		return errors.New("import-questions: --status approved in production needs --confirm-reviewed: only a pack reviewed on stage goes live as approved")
-	}
-	var data []byte
-	var err error
-	// В сообщениях об ошибке — «stdin», а не «-».
-	source := *file
-	if *file == "-" {
-		source = "stdin"
-		data, err = io.ReadAll(stdin)
-	} else {
-		data, err = os.ReadFile(*file)
-	}
+	in, err := parseContentImport(questionSetImport, cfg.Env, args, stdin)
 	if err != nil {
-		return fmt.Errorf("read question set %s: %w", source, err)
+		return err
 	}
-	set, err := questionset.Parse(data)
+	set, err := questionset.Parse(in.data)
 	if err != nil {
-		return fmt.Errorf("question set %s: %w", source, err)
+		return fmt.Errorf("question set %s: %w", in.source, err)
 	}
 	dev, err := devseed.Load()
 	if err != nil {
 		return err
 	}
 	if shared := questionset.SharedIDs(set, dev); len(shared) > 0 {
-		return fmt.Errorf("question set %s reuses dev seed ids (%s): seed-dev on stage would overwrite them", source, strings.Join(shared[:min(len(shared), 5)], ", "))
+		return fmt.Errorf("question set %s reuses dev seed ids (%s): seed-dev on stage would overwrite them", in.source, strings.Join(shared[:min(len(shared), 5)], ", "))
 	}
 	if moved := questionset.MovedTopics(set, dev); len(moved) > 0 {
-		return fmt.Errorf("question set %s puts dev seed topics in another section (pack / dev seed — %s): a topic never changes its section, give the pack topic its own id", source, strings.Join(moved, "; "))
+		return fmt.Errorf("question set %s puts dev seed topics in another section (pack / dev seed — %s): a topic never changes its section, give the pack topic its own id", in.source, strings.Join(moved, "; "))
 	}
 	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -245,7 +222,7 @@ func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 		return err
 	}
 	defer pool.Close()
-	res, err := questionset.Apply(ictx, pool, set, *status)
+	res, err := questionset.Apply(ictx, pool, set, in.status)
 	if err != nil {
 		return err
 	}
@@ -254,7 +231,7 @@ func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 	}
 	log.Info("question import", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)),
 		slog.Int64("changed", res.Changed), slog.Int64("topics_changed", res.Topics), slog.Int64("materials_changed", res.Materials),
-		slog.String("status", *status))
+		slog.String("status", in.status))
 	return nil
 }
 
@@ -262,35 +239,13 @@ func importQuestions(ctx context.Context, log *slog.Logger, cfg config.Config, a
 // не попадают) и раскладка секций одной транзакцией. Правила статуса — как у import-questions: по умолчанию
 // черновик, в бою одобренной идёт только форма, проверенная на стенде (--confirm-reviewed).
 func importMockForm(ctx context.Context, log *slog.Logger, cfg config.Config, args []string, stdin io.Reader) error {
-	flags := flag.NewFlagSet("import-mock-form", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	file := flags.String("file", "", "JSON path or - for stdin")
-	status := flags.String("status", "draft", "draft or approved")
-	reviewed := flags.Bool("confirm-reviewed", false, "the form was reviewed on stage")
-	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("import-mock-form arguments: %w", err)
-	}
-	if flags.NArg() != 0 || *file == "" || (*status != "draft" && *status != "approved") || (*reviewed && *status != "approved") {
-		return errors.New("usage: import-mock-form --file <json|-> [--status draft|approved [--confirm-reviewed]]")
-	}
-	if cfg.Env == config.EnvProduction && *status == "approved" && !*reviewed {
-		return errors.New("import-mock-form: --status approved in production needs --confirm-reviewed: only a form reviewed on stage goes live as approved")
-	}
-	source := *file
-	var data []byte
-	var err error
-	if *file == "-" {
-		source = "stdin"
-		data, err = io.ReadAll(stdin)
-	} else {
-		data, err = os.ReadFile(*file)
-	}
+	in, err := parseContentImport(mockFormImport, cfg.Env, args, stdin)
 	if err != nil {
-		return fmt.Errorf("read mock form %s: %w", source, err)
+		return err
 	}
-	form, err := mockform.Parse(data)
+	form, err := mockform.Parse(in.data)
 	if err != nil {
-		return fmt.Errorf("mock form %s: %w", source, err)
+		return fmt.Errorf("mock form %s: %w", in.source, err)
 	}
 	dev, err := devseed.Load()
 	if err != nil {
@@ -307,10 +262,10 @@ func importMockForm(ctx context.Context, log *slog.Logger, cfg config.Config, ar
 		shared = append(shared, form.Layout.Form)
 	}
 	if len(shared) > 0 {
-		return fmt.Errorf("mock form %s reuses dev seed ids (%s)", source, strings.Join(shared[:min(len(shared), 5)], ", "))
+		return fmt.Errorf("mock form %s reuses dev seed ids (%s)", in.source, strings.Join(shared[:min(len(shared), 5)], ", "))
 	}
 	if moved := questionset.MovedTopics(form.Set, dev); len(moved) > 0 {
-		return fmt.Errorf("mock form %s puts dev seed topics in another section (%s)", source, strings.Join(moved, "; "))
+		return fmt.Errorf("mock form %s puts dev seed topics in another section (%s)", in.source, strings.Join(moved, "; "))
 	}
 	ictx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -319,7 +274,7 @@ func importMockForm(ctx context.Context, log *slog.Logger, cfg config.Config, ar
 		return err
 	}
 	defer pool.Close()
-	res, err := mockform.Apply(ictx, pool, form, *status)
+	res, err := mockform.Apply(ictx, pool, form, in.status)
 	if err != nil {
 		return err
 	}
@@ -328,13 +283,12 @@ func importMockForm(ctx context.Context, log *slog.Logger, cfg config.Config, ar
 	}
 	log.Info("mock form import", slog.String("form", form.Layout.Form), slog.Int("questions", len(form.Set.Questions)),
 		slog.Int64("changed", res.Changed), slog.Int64("topics_changed", res.Topics), slog.Int64("materials_changed", res.Materials),
-		slog.String("status", *status))
+		slog.String("status", in.status))
 	return nil
 }
 
-// importPool — небольшой пул для разовой команды: Postgres на том же сервере обслуживает бой и стенд.
-// importPool — пул команд импорта: два соединения, без предела запроса (импорт пакета идёт минутами), срок задаёт
-// контекст команды.
+// importPool — пул разовой команды: два соединения (Postgres на том же сервере обслуживает бой и стенд), без предела
+// запроса — импорт пакета идёт минутами, срок задаёт контекст команды.
 func importPool(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
 	pool, err := pgpool.Open(ctx, cfg.DatabaseURL, pgpool.Options{Name: "greprep import", MaxConns: 2})
 	if err != nil {
@@ -343,7 +297,8 @@ func importPool(ctx context.Context, cfg config.Config) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-func openSQL(cfg config.Config) (*pgx.ConnConfig, error) {
+// databaseConfig — адрес базы, разобранный для database/sql (goose): соединение открывает вызывающий.
+func databaseConfig(cfg config.Config) (*pgx.ConnConfig, error) {
 	cc, err := pgx.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
@@ -352,7 +307,7 @@ func openSQL(cfg config.Config) (*pgx.ConnConfig, error) {
 }
 
 func migrateUp(ctx context.Context, log *slog.Logger, cfg config.Config) error {
-	cc, err := openSQL(cfg)
+	cc, err := databaseConfig(cfg)
 	if err != nil {
 		return err
 	}
@@ -368,7 +323,7 @@ func migrateUp(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 }
 
 func migrateStatus(ctx context.Context, log *slog.Logger, cfg config.Config) error {
-	cc, err := openSQL(cfg)
+	cc, err := databaseConfig(cfg)
 	if err != nil {
 		return err
 	}
