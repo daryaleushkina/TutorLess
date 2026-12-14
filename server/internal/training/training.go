@@ -443,7 +443,7 @@ type Result struct {
 	Position int
 	TopicID  string
 	Title    Text
-	Answered bool // выбран хоть один вариант
+	Answered bool // есть ответ любой формы — варианты, число, предложение (Response.Answered)
 	DontKnow bool
 	Correct  bool
 }

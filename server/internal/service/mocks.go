@@ -689,10 +689,16 @@ func (s *Service) mockMeasures(ctx context.Context, q *db.Queries, a mockAttempt
 			continue
 		}
 		measure, _ := mock.MeasureOf(pair[0])
-		firstSection := mockSection(a, first)
+		firstSection, err := mockSection(a, first)
+		if err != nil {
+			return nil, err
+		}
 		var secondSection *mock.Section
 		if second, ok := a.part(pair[1]); ok && second.StartedAt != nil {
-			sec := mockSection(a, second)
+			sec, err := mockSection(a, second)
+			if err != nil {
+				return nil, err
+			}
 			secondSection = &sec
 		}
 		res, err := mock.Measure(measure, firstSection, secondSection, scale)
@@ -704,20 +710,24 @@ func (s *Service) mockMeasures(ctx context.Context, q *db.Queries, a mockAttempt
 	return out, nil
 }
 
-func mockSection(a mockAttempt, mp db.MockPart) mock.Section {
+func mockSection(a mockAttempt, mp db.MockPart) (mock.Section, error) {
 	sec := mock.Section{Finished: mp.FinishedAt != nil}
 	if mp.Stage != nil {
 		sec.Stage = mock.Stage(*mp.Stage)
 	}
 	for _, r := range a.answersOf(mock.Part(mp.Part)) {
+		given, err := storedResponse(r.OptionIds, r.NumericAnswer, r.SentenceID)
+		if err != nil {
+			return mock.Section{}, fmt.Errorf("%s position %d: %w", mp.Part, r.Position, err)
+		}
 		sec.Responses = append(sec.Responses, mock.Response{
-			Answered:  len(r.OptionIds) > 0 || len(r.NumericAnswer) > 0 || r.SentenceID != nil,
+			Answered:  given.Answered(),
 			Correct:   r.Correct != nil && *r.Correct,
 			OptionIDs: r.OptionIds,
 			ElapsedMs: r.ElapsedMs,
 		})
 	}
-	return sec
+	return sec, nil
 }
 
 func loadScale(ctx context.Context, q *db.Queries, id string) (mock.Scale, error) {

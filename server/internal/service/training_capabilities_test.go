@@ -168,3 +168,31 @@ func TestStoredNumericIsDomainJSON(t *testing.T) {
 		t.Error("a bare string decoded as a numeric answer")
 	}
 }
+
+// «Ответил ли» по сохранённой позиции — правило домена (Response.Answered) для любой формы ответа: итог тренировки и
+// итог пробника не держат своих копий условия по столбцам.
+func TestStoredResponseAnswered(t *testing.T) {
+	t.Parallel()
+	sentence := "s2"
+	for _, c := range []struct {
+		name     string
+		options  []string
+		numeric  []byte
+		sentence *string
+		want     bool
+	}{
+		{"nothing", []string{}, nil, nil, false},
+		{"options", []string{"b"}, nil, nil, true},
+		{"number", []string{}, []byte(`{"number":"12"}`), nil, true},
+		{"fraction", nil, []byte(`{"numerator":"1","denominator":"2"}`), nil, true},
+		{"sentence", []string{}, nil, &sentence, true},
+	} {
+		r, err := storedResponse(c.options, c.numeric, c.sentence)
+		if err != nil || r.Answered() != c.want {
+			t.Errorf("%s: answered = %v, %v; want %v", c.name, r.Answered(), err, c.want)
+		}
+	}
+	if _, err := storedResponse(nil, []byte(`[`), nil); err == nil {
+		t.Error("a broken stored number was read as an answer")
+	}
+}

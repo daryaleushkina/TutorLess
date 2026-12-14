@@ -514,8 +514,8 @@ func (s *Service) FinishTraining(ctx context.Context, req *api.TrainingFinish, p
 		if err := caps.checkSession(tr, formsOfItems(rows)); err != nil {
 			return err
 		}
-		summary = summaryOf(tr, rows)
-		return nil
+		summary, err = summaryOf(tr, rows)
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("finish training: %w", err)
@@ -533,16 +533,20 @@ func clampTime(t, lo, hi time.Time) time.Time {
 	return t
 }
 
-func summaryOf(tr db.Training, rows []db.ListTrainingItemsRow) *api.TrainingSummary {
+func summaryOf(tr db.Training, rows []db.ListTrainingItemsRow) (*api.TrainingSummary, error) {
 	results := make([]training.Result, 0, len(rows))
 	theory := map[string]int{}
 	for _, r := range rows {
 		theory[r.Topic.ID] = r.TheoryMinutes
+		given, err := storedResponse(r.OptionIds, r.NumericAnswer, r.SentenceID)
+		if err != nil {
+			return nil, fmt.Errorf("position %d: %w", r.Position, err)
+		}
 		results = append(results, training.Result{
 			Position: r.Position,
 			TopicID:  r.Topic.ID,
 			Title:    training.Text{Ru: r.Topic.TitleRu, En: r.Topic.TitleEn},
-			Answered: len(r.OptionIds) > 0 || len(r.NumericAnswer) > 0 || r.SentenceID != nil,
+			Answered: given.Answered(),
 			DontKnow: r.DontKnow,
 			Correct:  r.Correct != nil && *r.Correct,
 		})
@@ -558,7 +562,7 @@ func summaryOf(tr db.Training, rows []db.ListTrainingItemsRow) *api.TrainingSumm
 	return &api.TrainingSummary{
 		Correct: sum.Correct, Total: sum.Total, Unanswered: sum.Unanswered,
 		DurationSeconds: training.DurationSeconds(tr.StartedAt, *tr.FinishedAt, tr.TimeLimitSeconds), Review: review,
-	}
+	}, nil
 }
 
 // ReportQuestion — «Сообщить об ошибке» в задании.

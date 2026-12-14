@@ -174,6 +174,23 @@ func encodeStoredNumeric(n training.NumericResponse) ([]byte, error) {
 	return raw, nil
 }
 
+// storedResponse — сохранённый ответ позиции в виде training.Response. «Ответил ли» решает Response.Answered — одно
+// правило у проверки ответа, итога тренировки и итога пробника, а не копии условия по столбцам.
+func storedResponse(optionIDs []string, numeric []byte, sentenceID *string) (training.Response, error) {
+	r := training.Response{OptionIDs: optionIDs}
+	if sentenceID != nil {
+		r.SentenceID = *sentenceID
+	}
+	if len(numeric) > 0 {
+		n, err := decodeStoredNumeric(numeric)
+		if err != nil {
+			return training.Response{}, err
+		}
+		r.Numeric = &n
+	}
+	return r, nil
+}
+
 func decodeStoredNumeric(raw []byte) (training.NumericResponse, error) {
 	var n training.NumericResponse
 	if err := json.Unmarshal(raw, &n); err != nil {
