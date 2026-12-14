@@ -14,6 +14,8 @@ struct PressScaleStyle: ButtonStyle {
 /// Единственное томатное действие на экране — главная кнопка, без тени (DESIGN.md, «Buttons»).
 struct PrimaryCapsuleStyle: ButtonStyle {
     var isBusy = false
+    /// false — по ширине подписи: на широком окне кнопки сессии стоят справа, как на сайте.
+    var expands = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
 
@@ -22,7 +24,7 @@ struct PrimaryCapsuleStyle: ButtonStyle {
         return configuration.label
             .gpText(\.button)
             .foregroundStyle(active ? Color(.onAccent) : Color(.text3))
-            .frame(maxWidth: .infinity, minHeight: GPSize.button)
+            .frame(maxWidth: expands ? .infinity : nil, minHeight: GPSize.button)
             .padding(.horizontal, GPSpace.s24)
             .background(active ? Color(.accent) : Color(.surface2), in: Capsule())
             .contentShape(Capsule())

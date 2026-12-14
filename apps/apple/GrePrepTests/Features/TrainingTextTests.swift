@@ -26,7 +26,7 @@ struct TrainingTextTests {
         let screen = SessionModel.Screen(training: t, position: 0, selection: [], remaining: nil)
         #expect(
             SessionQuestion(screen: screen, onSelect: { _ in }).spokenPrompt
-                == " Пропуск 1  /  Пропуск 2  /  Пропуск 3  / ___ / ______")
+                == " пропуск (i)  /  пропуск (ii)  /  пропуск (iii)  / ___ / ______")
         #expect(
             String(SessionQuestion(screen: screen, onSelect: { _ in }).prompt(scale: 1).characters).hasSuffix(
                 " / ___ / ______"))
@@ -34,7 +34,8 @@ struct TrainingTextTests {
         t.session.items[0].question = q
         let long = SessionModel.Screen(training: t, position: 0, selection: q.answer, remaining: nil)
         let expected = q.groups.enumerated().map { index, group in
-            " " + group.options.first { q.answer.contains($0.id) }!.text + " "
+            " пропуск \(TrainingText.blankLabel(index)): " + group.options.first { q.answer.contains($0.id) }!.text
+                + " "
         }.joined(separator: " / ")
         #expect(SessionQuestion(screen: long, onSelect: { _ in }).spokenPrompt == expected)
         #expect(

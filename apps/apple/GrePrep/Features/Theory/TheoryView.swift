@@ -535,12 +535,11 @@ private struct TheoryCheckView: View {
                         .accessibilityIdentifier("theory.check.instruction")
                 }
                 SessionQuestion(
-                    screen: screen, onSelect: model.select, showsHeading: false,
-                    language: Locale(identifier: english ? "en" : "ru"))
+                    screen: screen, onSelect: model.select, language: Locale(identifier: english ? "en" : "ru"))
             }
             if model.checked {
                 // Язык разбора — язык страницы: второй переключатель RU/EN здесь не нужен.
-                SessionExplanation(model: model, screen: screen, showsLanguage: false, showsVerdict: false)
+                SessionExplanation(model: model, screen: screen, nested: true)
             } else {
                 Button(action: model.check) {
                     Text(verbatim: copy("Проверить", "Check answer")).fixedSize(horizontal: false, vertical: true)

@@ -329,7 +329,8 @@ struct ScreenSnapshotTests {
             // Та же проверка выполняется в regular-окне хоста, а на iPad — на настоящем устройстве.
             if UIDevice.current.userInterfaceIdiom == .phone,
                 [
-                    "training-question-tc", "training-overview", "training-summary", "training-summary-perfect",
+                    "training-question-tc", "training-explanation", "training-past", "training-summary",
+                    "training-summary-perfect",
                     "training-summary-timed-out",
                 ].contains(name)
             {
@@ -341,7 +342,8 @@ struct ScreenSnapshotTests {
             // Эти состояния должны проверить и широкую панель iPad: книжные 834 pt не пересекают breakpointWide.
             if UIDevice.current.userInterfaceIdiom == .pad,
                 [
-                    "training-question-tc", "training-overview", "training-summary", "training-summary-perfect",
+                    "training-question-tc", "training-explanation", "training-past", "training-summary",
+                    "training-summary-perfect",
                     "training-summary-timed-out",
                 ].contains(name)
             {
@@ -414,36 +416,48 @@ struct ScreenSnapshotTests {
         model.next()
         model.select("A")
         await assertSession(model, name: "training-check")
+        // Список вопросов, подтверждения и выход — листы (R14, `TrainingSheet` веба): снимается само содержимое листа.
         model.openOverview()
-        await assertSession(model, name: "training-overview")
-        #if os(iOS)
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                let q = TrainingFixture.sample(.textCompletion, blanks: 3)
-                let partial = try await sessionModel(q, check: true)
-                partial.select(q.answer[0])
-                partial.openOverview()
-                for larger in [false, true] {
-                    let view = NavigationStack {
-                        TrainingSessionView(model: partial, keyboardAvailable: Self.snapshotHasKeyboard)
-                    }
+        await assertScreens(overviewSheet(model), named: "training-overview")
+        await assertScreens(
+            overviewSheet(model).environment(\.textScale, GPType.textScaleLarge), named: "training-overview-larger")
+        await assertScreens(
+            confirmationSheet(.finish, unanswered: 2), named: "training-finish-confirm", devices: [.phone])
+        await assertScreens(confirmationSheet(.exit, unanswered: 2), named: "training-exit", devices: [.phone])
+        let q = TrainingFixture.sample(.textCompletion, blanks: 3)
+        let partial = try await sessionModel(q, check: true)
+        partial.select(q.answer[0])
+        partial.openOverview()
+        await assertScreens(overviewSheet(partial), named: "training-overview-partial", devices: [.pad])
+    }
 
-                    .environment(\.textScale, larger ? GPType.textScaleLarge : 1)
-                    for dark in [false, true] {
-                        assertSnapshot(
-                            of: view.gpDesignTokens().environment(\.colorScheme, dark ? .dark : .light),
-                            as: .image(
-                                drawHierarchyInKeyWindow: true,
-                                precision: Self.precision, perceptualPrecision: Self.perceptual,
-                                layout: .device(config: Self.padLandscape),
-                                traits: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
-                            ),
-                            named:
-                                "training-overview-partial\(larger ? "-larger" : "")-ipad-landscape-\(dark ? "dark" : "light")"
-                        )
-                    }
-                }
-            }
-        #endif
+    private func overviewSheet(_ model: SessionModel) -> some View {
+        SessionOverviewSheet(model: model, screen: model.screen!)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Color(.bg))
+    }
+
+    private func confirmationSheet(_ kind: SessionConfirmation, unanswered: Int) -> some View {
+        SessionConfirmationSheet(kind: kind, unanswered: unanswered, onContinue: {}, onConfirm: {})
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Color(.bg))
+    }
+
+    @Test("«Практика» вернулась к прошлому вопросу и «Время вышло» «Проверки»")
+    func trainingPastAndTimeout() async throws {
+        let model = try await sessionModel(TrainingFixture.sample(.textCompletion))
+        model.select("A")
+        model.check()
+        model.next()
+        model.select("C")
+        model.previous()
+        await assertSession(model, name: "training-past")
+        let clock = TrainingTestClock()
+        let check = try await sessionModel(TrainingFixture.sample(.textCompletion), check: true, clock: clock)
+        check.select("A")
+        clock.advance(271)
+        check.tick()
+        await assertScreens(
+            NavigationStack { TrainingSessionView(model: check, keyboardAvailable: Self.snapshotHasKeyboard) },
+            named: "training-timeout")
     }
 
     @Test("итог: ошибки и без ошибок")
@@ -539,10 +553,12 @@ struct ScreenSnapshotTests {
                     named: "training-review-regular", devices: [.phone], regularWidth: true)
             }
         #endif
-        review.onlyMistakes = true
+        review.filter = .mistakes
         await assertScreens(view, named: "training-review-mistakes")
-        let screen = try #require(review.screen(1))
-        let item = NavigationStack { TrainingReviewItemView(screen: screen, trainings: session.trainings) }
+        review.filter = .flagged
+        await assertScreens(view, named: "training-review-flagged", devices: [.phone])
+        review.filter = .mistakes
+        let item = NavigationStack { TrainingReviewItemView(model: review, position: 1) }
         await assertScreens(item, named: "training-review-question")
         await assertScreens(
             item.environment(\.textScale, GPType.textScaleLarge), named: "training-review-question-larger")
@@ -556,7 +572,7 @@ struct ScreenSnapshotTests {
         }
         await eventually { perfect.trainings.trainings[perfect.id]?.isFinished == true }
         let noMistakes = ReviewModel(id: perfect.id, trainings: perfect.trainings)
-        noMistakes.onlyMistakes = true
+        noMistakes.filter = .mistakes
         await assertScreens(
             NavigationStack { TrainingReviewView(model: noMistakes, keyboardAvailable: Self.snapshotHasKeyboard) },
             named: "training-review-perfect")

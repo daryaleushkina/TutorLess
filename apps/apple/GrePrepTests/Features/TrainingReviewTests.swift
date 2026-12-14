@@ -93,7 +93,7 @@ struct TrainingReviewTests {
         #expect(ReviewModel.outcome(review.training!, position: 2) == .unanswered)
         review.moveSelection(1)
         #expect(review.selectedPosition == 1)
-        review.onlyMistakes = true
+        review.filter = .mistakes
         review.moveSelection(10)
         #expect(review.selectedPosition == 2)
         review.moveSelection(-10)
@@ -391,15 +391,15 @@ struct TrainingReviewTests {
         await eventually { trainings.trainings[perfect.id] != nil }
         let review = ReviewModel(id: id, trainings: trainings)
         #expect(!review.filterIsEmpty)
-        review.onlyMistakes = true
+        review.filter = .mistakes
         #expect(!review.filterIsEmpty, "ошибки есть — фильтр не пуст")
         let clean = ReviewModel(id: perfect.id, trainings: trainings)
-        clean.onlyMistakes = true
+        clean.filter = .mistakes
         #expect(clean.filterIsEmpty && clean.selectedPosition == nil)
         clean.showAll()
-        #expect(!clean.onlyMistakes && !clean.filterIsEmpty && clean.selectedPosition == 0)
+        #expect(clean.filter == .all && !clean.filterIsEmpty && clean.selectedPosition == 0)
         trainings.disconnect(clear: false)
-        clean.onlyMistakes = true
+        clean.filter = .mistakes
         #expect(!clean.filterIsEmpty, "тренировки нет — показывать «Ошибок нет» не о чем")
     }
 }

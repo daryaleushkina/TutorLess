@@ -1,25 +1,39 @@
+import GPAPI
 import SwiftUI
 
 #if os(iOS)
     import UIKit
 #endif
 
+/// Разбор тренировки (R16 и R19, `ReviewScreens` веба). Узко — список, вопрос открывается своей страницей со стрелками,
+/// свайпом и «Следующий» / «К итогу»; широко (iPad, Mac) — список слева и вопрос справа, ↑/↓ меняют вопрос.
 struct TrainingReviewView: View {
     @State private var lifetime: TrainingViewModelState<ReviewModel>
     private let keyboardAvailable: Bool?
     let onClose: () -> Void
-    init(id: String, trainings: TrainingModel, keyboardAvailable: Bool? = nil, onClose: @escaping () -> Void = {}) {
+    /// «К итогу» с вопроса разбора: к итогу сессии под разбором.
+    let onSummary: () -> Void
+    init(
+        id: String, trainings: TrainingModel, keyboardAvailable: Bool? = nil, onClose: @escaping () -> Void = {},
+        onSummary: @escaping () -> Void = {}
+    ) {
         _lifetime = State(wrappedValue: TrainingViewModelState { ReviewModel(id: id, trainings: trainings) })
         self.keyboardAvailable = keyboardAvailable
         self.onClose = onClose
+        self.onSummary = onSummary
     }
-    init(model: ReviewModel, keyboardAvailable: Bool? = nil, onClose: @escaping () -> Void = {}) {
+    init(
+        model: ReviewModel, keyboardAvailable: Bool? = nil, onClose: @escaping () -> Void = {},
+        onSummary: @escaping () -> Void = {}
+    ) {
         _lifetime = State(wrappedValue: TrainingViewModelState { model })
         self.keyboardAvailable = keyboardAvailable
         self.onClose = onClose
+        self.onSummary = onSummary
     }
     var body: some View {
-        TrainingReviewContent(model: lifetime.value, onClose: onClose).hardwareKeyboard(override: keyboardAvailable)
+        TrainingReviewContent(model: lifetime.value, onClose: onClose, onSummary: onSummary)
+            .hardwareKeyboard(override: keyboardAvailable)
     }
 }
 
@@ -32,6 +46,7 @@ private struct TrainingReviewContent: View {
     @Environment(\.hasHardwareKeyboard) private var hasKeyboard
     @State private var wideWindow = false
     let onClose: () -> Void
+    let onSummary: () -> Void
     private var usesSwiftUIKeyboard: Bool {
         #if os(macOS)
             hasKeyboard
@@ -48,13 +63,14 @@ private struct TrainingReviewContent: View {
                     ScrollView {
                         Group {
                             if wide {
-                                HStack(alignment: .top, spacing: GPSpace.s32) {
+                                HStack(alignment: .top, spacing: GPSpace.s48) {
                                     list(t, wide: true)
                                         // временно: роли нет, вопрос техлиду (11.10.2026)
                                         .frame(maxWidth: GPLayout.contentMax / 2)
                                     if let p = model.selectedPosition, let screen = model.screen(p) {
                                         ReviewQuestionView(
-                                            screen: screen, trainings: model.trainings, onReport: { reportPosition = p }
+                                            screen: screen, trainings: model.trainings, slow: model.isSlow(p),
+                                            onReport: { reportPosition = p }
                                         )
                                         .id(p).frame(maxWidth: GPLayout.contentMax)
                                     } else if model.filterIsEmpty {
@@ -75,8 +91,9 @@ private struct TrainingReviewContent: View {
             }
             .environment(\.gpWideLayout, wide)
             .navigationDestination(isPresented: Binding(get: { opened != nil }, set: { if !$0 { opened = nil } })) {
-                if let p = opened, let screen = model.screen(p) {
-                    TrainingReviewItemView(screen: screen, trainings: model.trainings, onReport: { reportPosition = p })
+                if let p = opened {
+                    TrainingReviewItemView(
+                        model: model, position: p, onClose: { opened = nil }, onSummary: onSummary)
                 }
             }
             .onChange(of: wide, initial: true) { _, value in wideWindow = value }
@@ -130,11 +147,11 @@ private struct TrainingReviewContent: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("review")
     }
 
-    /// «Ошибки · 0»: причина и выход к полному списку, как на вебе (#96).
+    /// Пустой фильтр: причина и выход к полному списку, как на вебе (#96).
     private var emptyFilter: some View {
         VStack(alignment: .leading, spacing: GPSpace.s4) {
-            Text("Ошибок нет.").gpText(\.body).foregroundStyle(Color(.text)).accessibilityIdentifier(
-                "review.noMistakes")
+            Text(model.filter == .flagged ? "Отмеченных вопросов нет." : "Ошибок нет.").gpText(\.body)
+                .foregroundStyle(Color(.text)).accessibilityIdentifier("review.noMistakes")
             Button("Показать все", action: model.showAll).buttonStyle(TextActionStyle())
                 .accessibilityIdentifier("review.showAll")
         }
@@ -142,54 +159,133 @@ private struct TrainingReviewContent: View {
 
     private func list(_ t: StoredTraining, wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: GPSpace.s16) {
-            let selectedPosition = model.selectedPosition
-            Text("\(model.correctCount) \(TrainingCopy.correctOf(t.total))").gpText(\.meta)
-                .foregroundStyle(Color(.text2))
-            Picker("Показать", selection: $model.onlyMistakes) {
-                Text("Все · \(t.total)").tag(false).accessibilityIdentifier("review.filter.all")
-                Text("Ошибки · \(model.mistakes.count)").tag(true).accessibilityIdentifier("review.filter.mistakes")
-            }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("review.filter")
+            Text("Все ответы и разборы").gpText(\.meta).foregroundStyle(Color(.text2))
+            miniSummary(t)
+            ReviewFilters(model: model, total: t.total)
             // В двух колонках пустой фильтр объясняет правая — слева повторять нечего.
-            if model.filterIsEmpty, !wide { emptyFilter }
-            LazyVStack(spacing: GPSpace.s4) {
-                ForEach(model.positions, id: \.self) { p in
-                    let q = t.session.items[p].question
-                    let outcome = model.outcome(p) ?? .unanswered
-                    Button {
-                        model.selected = p
-                        if !wide { opened = p }
-                    } label: {
-                        HStack(spacing: GPSpace.s14) {
-                            Text(p + 1, format: .number).gpText(\.meta).monospacedDigit()
-                                .frame(minWidth: GPSize.icon, minHeight: GPSize.icon)
-                                .background(
-                                    outcome == .wrong
-                                        ? Color(.wrongSoft)
-                                        : outcome == .correct ? Color(.rightSoft) : Color(.surface2), in: Circle())
-                            VStack(alignment: .leading, spacing: GPSpace.s4) {
-                                Text(verbatim: TrainingText.typeLabel(q)).gpText(\.body)
-                                Text(verbatim: q.topicTitle.localized).gpText(\.meta).foregroundStyle(
-                                    Color(.text2))
-                                Text(outcome.label).gpText(\.meta)
-                                    .foregroundStyle(
-                                        outcome == .wrong
-                                            ? Color(.wrong) : outcome == .correct ? Color(.right) : Color(.text2))
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.right").accessibilityHidden(true)
-                        }.foregroundStyle(Color(.text)).padding(GPSpace.s12).frame(minHeight: GPSize.tapTarget)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                wide && selectedPosition == p ? Color(.surface2) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: GPRadius.m))
-                    }.buttonStyle(PressScaleStyle()).accessibilityElement(children: .combine)
-                        .accessibilityLabel(
-                            "Вопрос \(p + 1), \(String(interface: outcome.label)), \(TrainingText.typeLabel(q)), \(q.topicTitle.localized)"
-                        )
-                        .accessibilityAddTraits(wide && selectedPosition == p ? .isSelected : [])
-                        .accessibilityIdentifier("review.item.\(p)")
-                }
+            if model.filterIsEmpty {
+                if !wide { emptyFilter }
+            } else {
+                rows(t, wide: wide)
             }
         }.foregroundStyle(Color(.text)).accessibilityElement(children: .contain).accessibilityIdentifier("review.list")
+    }
+
+    /// «Verbal · Практика · 3 минуты» и «2 из 3 верно» над списком (`miniSummary` веба).
+    private func miniSummary(_ t: StoredTraining) -> some View {
+        let result = TrainingRules.result(t)
+        let time = TrainingRules.summaryMinutes(
+            result.durationSeconds, limit: t.isCheck ? t.session.timeLimitSeconds : nil)
+        let duration = String(interface: "\(time.minutes) минут").replacingOccurrences(of: " ", with: "\u{00A0}")
+        let mode = String(interface: t.session.mode.label)
+        let line = [
+            TrainingText.sectionLabel(t.session.section), mode,
+            time.limit.map { String(interface: "\(duration) из \($0)") } ?? duration,
+        ].joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: GPSpace.s12) {
+            Text(verbatim: line).gpText(\.meta).foregroundStyle(Color(.text3))
+            HStack(alignment: .firstTextBaseline, spacing: GPSpace.s8) {
+                Text(model.correctCount, format: .number).gpText(\.numCompact)
+                    .foregroundStyle(StudySection(t.session.section).ink)
+                Text(verbatim: TrainingCopy.correctOf(t.total)).gpText(\.meta).foregroundStyle(Color(.text2))
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .padding(GPSpace.s20).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
+        .overlay(RoundedRectangle(cornerRadius: GPRadius.l).stroke(Color(.line), lineWidth: GPSize.hairline))
+    }
+
+    private func rows(_ t: StoredTraining, wide: Bool) -> some View {
+        let selectedPosition = model.selectedPosition
+        return LazyVStack(spacing: 0) {
+            ForEach(Array(model.positions.enumerated()), id: \.element) { index, p in
+                if index > 0 { Rectangle().fill(Color(.line)).frame(height: GPSize.hairline) }
+                let q = t.session.items[p].question
+                let outcome = model.outcome(p) ?? .unanswered
+                let flagged = t.answers[p]?.flagged == true
+                let selected = wide && selectedPosition == p
+                Button {
+                    model.selected = p
+                    if !wide { opened = p }
+                } label: {
+                    HStack(spacing: GPSpace.s12) {
+                        Text(p + 1, format: .number).gpText(\.meta).fontWeight(.semibold).monospacedDigit()
+                            .frame(width: GPSpace.s32, height: GPSpace.s32)
+                            .background(Color(.surface2), in: RoundedRectangle(cornerRadius: GPRadius.s / 2))
+                        VStack(alignment: .leading, spacing: GPSpace.s2) {
+                            Text(verbatim: q.questionType.label).gpText(\.body)
+                            (Text(outcome.label)
+                                + (flagged ? Text(verbatim: " · ") + Text("отмечен") : Text(verbatim: "")))
+                                .gpText(\.meta).foregroundStyle(Color(.text3))
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: outcome == .correct ? "checkmark" : outcome == .wrong ? "xmark" : "minus")
+                            .font(.system(size: GPSpace.s14, weight: .bold))
+                            .foregroundStyle(
+                                outcome == .correct ? Color(.right) : outcome == .wrong ? Color(.wrong) : Color(.text3)
+                            )
+                            .frame(width: GPSpace.s28, height: GPSpace.s28).accessibilityHidden(true)
+                        Text(verbatim: ReviewTime.format(t.answers[p]?.elapsedMs ?? 0)).gpText(\.meta).monospacedDigit()
+                            .foregroundStyle(Color(.text3))
+                        Image(systemName: "chevron.forward").font(.system(size: GPSpace.s14, weight: .semibold))
+                            .foregroundStyle(Color(.text3)).accessibilityHidden(true)
+                    }
+                    .foregroundStyle(Color(.text)).padding(.horizontal, GPSpace.s16).padding(.vertical, GPSpace.s12)
+                    .frame(minHeight: GPSize.opt).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(selected ? Color(.surface2) : Color.clear)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressScaleStyle()).accessibilityElement(children: .combine)
+                .accessibilityLabel(
+                    "Вопрос \(p + 1), \(String(interface: outcome.label)), \(q.questionType.label), \(q.topicTitle.localized)"
+                )
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("review.item.\(p)")
+            }
+        }
+        .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.l))
+        .clipShape(RoundedRectangle(cornerRadius: GPRadius.l))
+        .overlay(RoundedRectangle(cornerRadius: GPRadius.l).stroke(Color(.line), lineWidth: GPSize.hairline))
+    }
+}
+
+/// «Все · N / Ошибки · N / Отмеченные · N» — сегменты как `.segments` веба: выбранный — фон `text`.
+private struct ReviewFilters: View {
+    @Bindable var model: ReviewModel
+    let total: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            segment(.all, title: "Все · \(total)", id: "review.filter.all")
+            segment(.mistakes, title: "Ошибки · \(model.mistakes.count)", id: "review.filter.mistakes")
+            segment(.flagged, title: "Отмеченные · \(model.flagged.count)", id: "review.filter.flagged")
+        }
+        .padding(GPSpace.s4)
+        .background(Color(.surface2), in: Capsule())
+        .accessibilityElement(children: .contain).accessibilityLabel("Показать")
+        .accessibilityIdentifier("review.filter")
+    }
+
+    private func segment(_ filter: ReviewModel.Filter, title: LocalizedStringKey, id: String) -> some View {
+        let selected = model.filter == filter
+        return Button {
+            model.filter = filter
+        } label: {
+            Text(title).gpText(\.seg).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(selected ? Color(.bg) : Color(.text3))
+                .padding(.horizontal, GPSpace.s8).frame(maxWidth: .infinity, minHeight: GPSize.tapTarget)
+                .background(selected ? Color(.text) : Color.clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).accessibilityIdentifier(id)
+    }
+}
+
+enum ReviewTime {
+    /// «1:40» — время на вопрос в разборе, как `formatTime` веба.
+    static func format(_ milliseconds: Int) -> String {
+        let seconds = milliseconds / 1000
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }
 
@@ -254,44 +350,185 @@ extension ReviewModel.Outcome {
     }
 }
 
+/// Вопрос разбора своей страницей (R19): шапка «Разбор» со стрелками по вопросам фильтра, свайп на 60 pt и внизу
+/// «К итогу» / «Следующий». Вопрос меняется на месте, без новой страницы в стеке, как `replace` у веба.
 struct TrainingReviewItemView: View {
-    let screen: SessionModel.Screen
-    let trainings: TrainingModel
-    var onReport: () -> Void = {}
+    let model: ReviewModel
+    @State private var position: Int
+    let onClose: () -> Void
+    let onSummary: () -> Void
+    @State private var reportPosition: Int?
     @State private var theory: TheoryRoute?
+    @FocusState private var keyboardFocus: Bool
+    @Environment(\.hasHardwareKeyboard) private var hasKeyboard
+    private static let swipeDistance: CGFloat = 60
+
+    init(model: ReviewModel, position: Int, onClose: @escaping () -> Void = {}, onSummary: @escaping () -> Void = {}) {
+        self.model = model
+        _position = State(initialValue: position)
+        self.onClose = onClose
+        self.onSummary = onSummary
+    }
+
+    private var keyboardEnabled: Bool { hasKeyboard && reportPosition == nil && theory == nil }
+
     var body: some View {
-        ScrollView {
-            ReviewQuestionView(screen: screen, trainings: trainings, onReport: onReport)
-                .frame(maxWidth: GPLayout.contentMax).padding(GPLayout.gutter).frame(maxWidth: .infinity)
-        }.scrollBounceBehavior(.basedOnSize)
-            .background(Color(.bg).ignoresSafeArea())
-            .navigationTitle(Text("Вопрос \(screen.position + 1)"))
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .theoryNavigation(trainings, route: $theory)
+        GeometryReader { geometry in
+            let wide = geometry.size.width >= GPLayout.breakpointWide
+            let frame = wide ? GPLayout.sessionMax : GPLayout.contentMax
+            if let t = model.training, let screen = model.screen(position) {
+                let neighbors = model.neighbors(of: position)
+                VStack(spacing: 0) {
+                    SessionHeader(
+                        section: t.session.section, label: String(interface: "Разбор"), position: position,
+                        total: t.total, onClose: onClose,
+                        onPrevious: neighbors.previous.map { previous in { position = previous } },
+                        onNext: neighbors.next.map { next in { position = next } }
+                    )
+                    .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s8)
+                    .frame(maxWidth: frame).frame(maxWidth: .infinity)
+                    ScrollView {
+                        ReviewQuestionView(
+                            screen: screen, trainings: model.trainings, slow: model.isSlow(position), wide: wide,
+                            onReport: { reportPosition = position }
+                        )
+                        .id(position)
+                        .padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s20)
+                        .frame(maxWidth: frame).frame(maxWidth: .infinity, alignment: .top)
+                    }
+                    .scrollBounceBehavior(.basedOnSize).id("review-\(position)")
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: Self.swipeDistance).onEnded { value in
+                            let size = value.translation
+                            guard abs(size.height) <= Self.swipeDistance else { return }
+                            if size.width < -Self.swipeDistance, let next = neighbors.next { position = next }
+                            if size.width > Self.swipeDistance, let previous = neighbors.previous {
+                                position = previous
+                            }
+                        })
+                    HStack(spacing: GPSpace.s12) {
+                        if wide { Spacer(minLength: 0) }
+                        if let next = neighbors.next {
+                            Button("К итогу", action: onSummary).buttonStyle(SecondaryCapsuleStyle())
+                                .accessibilityIdentifier("reviewItem.summary")
+                            Button("Следующий") { position = next }.buttonStyle(PrimaryCapsuleStyle(expands: !wide))
+                                .accessibilityIdentifier("reviewItem.next")
+                        } else {
+                            Button("К итогу", action: onSummary).buttonStyle(PrimaryCapsuleStyle(expands: !wide))
+                                .accessibilityIdentifier("reviewItem.summary")
+                        }
+                    }
+                    .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s12).padding(.bottom, GPSpace.s16)
+                    .frame(maxWidth: frame).frame(maxWidth: .infinity)
+                    .overlay(alignment: .top) {
+                        if wide {
+                            Rectangle().fill(Color(.line)).frame(height: GPSize.hairline).accessibilityHidden(true)
+                        }
+                    }
+                }
+                .background(Color(.bg).ignoresSafeArea())
+                .environment(\.gpWideLayout, wide)
+            } else {
+                ContentUnavailableView("Тренировки нет на устройстве", systemImage: "tray").background(Color(.bg))
+            }
+        }
+        #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+        #else
+            .toolbar(.hidden, for: .windowToolbar)
+        #endif
+        .focusable(keyboardEnabled).focusEffectDisabled().focused($keyboardFocus)
+        .onKeyPress(keys: [.leftArrow, .rightArrow], phases: .down) { press in
+            guard keyboardEnabled, press.modifiers.isEmpty else { return .ignored }
+            let neighbors = model.neighbors(of: position)
+            if press.key == .leftArrow, let previous = neighbors.previous { position = previous }
+            if press.key == .rightArrow, let next = neighbors.next { position = next }
+            return .handled
+        }
+        .onAppear { keyboardFocus = keyboardEnabled }
+        .onChange(of: keyboardEnabled) { _, enabled in keyboardFocus = enabled }
+        .theoryNavigation(model.trainings, route: $theory)
+        .sheet(isPresented: Binding(get: { reportPosition != nil }, set: { if !$0 { reportPosition = nil } })) {
+            if let p = reportPosition {
+                QuestionReportView(model: QuestionReportModel(id: model.id, position: p, trainings: model.trainings))
+            }
+        }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("reviewItem.page")
     }
 }
 
+/// Вопрос в разборе: вердикт, время на вопрос «Проверки», условие с вписанным ответом и сжатые варианты, разбор и
+/// жалоба. wide — две колонки, как в сессии (#94): вопрос слева, разбор справа.
 struct ReviewQuestionView: View {
     let screen: SessionModel.Screen
     @State private var explanation: TrainingViewModelState<SessionModel>
+    var slow = false
+    var wide = false
     var onReport: () -> Void
-    init(screen: SessionModel.Screen, trainings: TrainingModel, onReport: @escaping () -> Void = {}) {
+    @Environment(\.locale) private var locale
+    init(
+        screen: SessionModel.Screen, trainings: TrainingModel, slow: Bool = false, wide: Bool = false,
+        onReport: @escaping () -> Void = {}
+    ) {
         self.screen = screen
         _explanation = State(
             wrappedValue: TrainingViewModelState { SessionModel(id: screen.training.id, trainings: trainings) })
+        self.slow = slow
+        self.wide = wide
         self.onReport = onReport
     }
+
+    private var english: Bool {
+        explanation.value.english ?? (locale.language.languageCode?.identifier == "en")
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: GPSpace.s24) {
-            Text("Вопрос \(screen.position + 1)").gpText(\.h2).accessibilityAddTraits(.isHeader)
-            if screen.selection.isEmpty {
-                Text("без ответа").gpText(\.meta).foregroundStyle(Color(.text2))
+        Group {
+            if wide {
+                HStack(alignment: .top, spacing: GPSpace.s48) {
+                    VStack(alignment: .leading, spacing: GPSpace.s28) {
+                        question
+                        report
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    SessionExplanation(model: explanation.value, screen: screen).frame(maxWidth: .infinity)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: GPSpace.s28) {
+                    question
+                    SessionExplanation(model: explanation.value, screen: screen)
+                    report
+                }
             }
-            SessionQuestion(screen: screen, onSelect: { _ in }, onReport: onReport)
-            SessionExplanation(model: explanation.value, screen: screen)
-        }.accessibilityElement(children: .contain).accessibilityIdentifier("reviewItem")
+        }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("reviewItem")
+    }
+
+    private var question: some View {
+        VStack(alignment: .leading, spacing: GPSpace.s20) {
+            SessionVerdict(screen: screen, english: english)
+            if screen.training.isCheck, let answer = screen.answer {
+                let time = ReviewTime.format(answer.elapsedMs)
+                Text(
+                    slow
+                        ? "Время на вопрос: \(time) — дольше среднего" : "Время на вопрос: \(time)"
+                )
+                .gpText(\.meta).foregroundStyle(Color(.text3)).accessibilityIdentifier("reviewItem.time")
+            }
+            SessionQuestion(screen: screen, onSelect: { _ in }, compact: true)
+        }
+        // Номер вопроса диктор слышит названием группы; глазами он виден в шапке («2 из 3»), как aria-label у веба.
+        .accessibilityElement(children: .contain).accessibilityLabel("Вопрос \(screen.position + 1)")
+    }
+
+    private var report: some View {
+        Button(action: onReport) {
+            Label {
+                Text("Сообщить об ошибке")
+            } icon: {
+                Image(systemName: "flag").frame(width: GPSize.iconSm).accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(TextActionStyle()).accessibilityIdentifier("question.report")
     }
 }
 

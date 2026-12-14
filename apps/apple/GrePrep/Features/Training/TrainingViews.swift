@@ -81,9 +81,12 @@ struct TrainingFlow: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(action: onClose) { Label("Тренировка", systemImage: "chevron.backward") }
-                        .accessibilityIdentifier("training.close")
+                // У сессии выход — ✕ в её шапке (стиль B, решение Даши 15.12.2026); у конструктора — пока здесь (#104).
+                if sessionID == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(action: onClose) { Label("Тренировка", systemImage: "chevron.backward") }
+                            .accessibilityIdentifier("training.close")
+                    }
                 }
             }
         }

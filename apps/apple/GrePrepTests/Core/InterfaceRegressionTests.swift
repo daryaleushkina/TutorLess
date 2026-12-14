@@ -77,7 +77,7 @@ struct InterfaceRegressionTests {
         model.check()
         let revealed = try #require(model.screen)
         #expect(revealed.revealed)
-        let image = try rendered(SessionQuestion(screen: revealed, onSelect: { _ in }, onReport: {}))
+        let image = try rendered(SessionQuestion(screen: revealed, onSelect: { _ in }))
         #expect(try matchingPixels(image, color: .wrong) == 0)
         #expect(try matchingPixels(image, color: .right) > 10)
     }
@@ -102,7 +102,9 @@ struct InterfaceRegressionTests {
         _ = await start.value
     }
 
-    @Test("действия одноколоночной сессии не выходят за contentMax", arguments: [false, true])
+    /// Низ сессии на широком окне — во всю рамку сессии, кнопки справа, одинаково до и после проверки и в итоге
+    /// (#94, раскладка сайта): главная кнопка не выходит за рамку и не прыгает к центру.
+    @Test("действия широкой сессии — справа в рамке sessionMax", arguments: [false, true])
     func sessionActionColumn(summary: Bool) async throws {
         let stored = TrainingFixture.stored()
         let store = temporaryTrainingStore()
@@ -126,10 +128,11 @@ struct InterfaceRegressionTests {
         }
         let width: CGFloat = 1100
         let image = try rendered(TrainingSessionView(model: model, keyboardAvailable: false), width: width)
-        let left = Int((width - GPLayout.contentMax) / 2)
-        let right = Int((width + GPLayout.contentMax) / 2)
+        let left = Int((width - GPLayout.sessionMax) / 2)
+        let right = Int((width + GPLayout.sessionMax) / 2)
         #expect(try matchingPixels(image, color: .accent, bottom: 90) > 100)
         #expect(try matchingPixels(image, color: .accent, bottom: 90, outside: left..<right) == 0)
+        #expect(try matchingPixels(image, color: .accent, bottom: 90, outside: Int(width / 2)..<Int(width)) == 0)
     }
 
     private func rendered(_ view: some View, width: CGFloat = 720) throws -> CGImage {
