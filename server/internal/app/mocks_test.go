@@ -517,6 +517,10 @@ func TestMockExpiredPartKeepsItsScore(t *testing.T) {
 			if m["withheld"] != nil || m["score"] == nil || m["correct"] != 16.0 {
 				t.Fatalf("result after %s: %s", how, res.raw)
 			}
+			// Время без пауз: минута Quant 1 и весь лимит Quant 2 (26 мин), закрытой по таймеру.
+			if res.body["durationSeconds"] != float64(27*60) {
+				t.Fatalf("duration after %s: %v, want %d", how, res.body["durationSeconds"], 27*60)
+			}
 		})
 	}
 }
