@@ -82,9 +82,15 @@ func (e *env) writeEssay(t *testing.T, token, id, text string, at time.Time) {
 	}
 }
 
+// quotaUsed — сколько оценок потрачено по ответу с квотой. Ответ без квоты (отказ, 401) — провал теста, а не ноль:
+// иначе протухшая сессия выглядела бы «новым периодом».
 func quotaUsed(t *testing.T, r resp) int {
 	t.Helper()
-	return num(obj(r.body["quota"])["used"])
+	used, ok := obj(r.body["quota"])["used"]
+	if r.status != http.StatusOK || !ok {
+		t.Fatalf("no quota in the answer: %d %s", r.status, r.raw)
+	}
+	return num(used)
 }
 
 func TestEssayTrainingFlow(t *testing.T) {
@@ -292,9 +298,11 @@ func TestEssayRefusalsDoNotSpendTheLimit(t *testing.T) {
 	e.writeEssay(t, token, id, essayText(300)+"\n\nAnother line.", clock.Now().Add(4*time.Second))
 	wantError(t, e.essayCall(t, token, "POST", base+"/evaluate", map[string]any{}), http.StatusForbidden, "essay_limit_reached")
 	wantError(t, e.essayCall(t, token, "POST", base+"/rewrites", map[string]any{"paragraph": 0, "text": "Better."}), http.StatusForbidden, "essay_limit_reached")
-	// Новый период — лимит снова полный.
+	// Новый период — лимит снова полный. Сессия за 32 дня простоя протухла (30 дней по часам сервиса) — тот же
+	// человек входит снова.
 	clock.advance(32 * 24 * time.Hour)
-	if r := e.essayCall(t, token, "GET", "/api/essays/topics", nil); quotaUsed(t, r) != 0 {
+	again, _ := e.devSignIn(t, "essay-refusals", "")
+	if r := e.essayCall(t, again, "GET", "/api/essays/topics", nil); quotaUsed(t, r) != 0 {
 		t.Fatalf("next period: %s", r.raw)
 	}
 }

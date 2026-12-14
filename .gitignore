@@ -39,3 +39,6 @@ e2e/_explore/
 
 # Кэш Python от скриптов скиллов
 __pycache__/
+# Бинарник сервера после go build ./cmd/greprep в server/ — собирается заново (deploy/release.sh), в git не идёт.
+/server/greprep
+/server/e2estack

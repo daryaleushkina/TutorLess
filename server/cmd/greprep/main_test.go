@@ -485,11 +485,33 @@ func TestSystemdWaitsForShutdown(t *testing.T) {
 func TestServeStopsWithCleanup(t *testing.T) {
 	t.Parallel()
 	cfg, _ := testConfig(t, config.EnvTest)
-	cfg.HTTPAddr = "127.0.0.1:0"
+	// Свободный порт: serve слушает адрес из настроек, а готовность видна по ответу /api/health.
+	free, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.HTTPAddr = free.Addr().String()
+	if err := free.Close(); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx, slog.New(slog.DiscardHandler), cfg) }()
-	time.Sleep(200 * time.Millisecond)
+	ready := false
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && !ready; time.Sleep(50 * time.Millisecond) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+cfg.HTTPAddr+"/api/health", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res, err := http.DefaultClient.Do(req); err == nil {
+			ready = res.StatusCode == http.StatusOK
+			_ = res.Body.Close()
+		}
+	}
+	if !ready {
+		cancel()
+		t.Fatalf("serve did not become ready: %v", <-done)
+	}
 	cancel()
 	select {
 	case err := <-done:
