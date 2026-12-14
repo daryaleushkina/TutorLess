@@ -1448,13 +1448,18 @@ struct EssayModelTests {
         let other = EssaySession(essay: otherEssay, essays: essays)
         let sameWindow = EssayScreenProbe(session: second, app: app)
         let otherWindow = EssayScreenProbe(session: other, app: app)
-        await sameWindow.render()
-        await otherWindow.render()
+        defer {
+            sameWindow.close()
+            otherWindow.close()
+        }
         #expect(sameWindow.closes == 0)
         #expect(await first.delete())
-        await sameWindow.render()
-        await otherWindow.render()
-        await eventually { sameWindow.closes == 1 }
+        await eventually {
+            sameWindow.update()
+            otherWindow.update()
+            return sameWindow.closes == 1
+        }
+        otherWindow.update()
         #expect(otherWindow.closes == 0)
     }
 
