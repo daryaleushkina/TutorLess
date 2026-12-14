@@ -106,7 +106,7 @@ func (q *Queries) GetWordSession(ctx context.Context, arg GetWordSessionParams) 
 const getWordsToday = `-- name: GetWordsToday :one
 
 WITH cards AS (
-  SELECT c.id FROM words c WHERE c.exam_id = $2 AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+  SELECT c.id FROM learnable_words c WHERE c.exam_id = $2
 )
 SELECT
   (SELECT count(*) FROM user_words uw
@@ -134,7 +134,7 @@ type GetWordsTodayRow struct {
 }
 
 // «Учить слова»: счётчики, состав занятия, ответы, расписание FSRS. Слово годится для занятия, только если оно
-// одобрено и у него есть карточка (хотя бы одно значение).
+// одобрено и у него есть карточка (хотя бы одно значение) — представление learnable_words (00025).
 // Срок — местный день человека (сутки с 04:00 по его часам): «на сегодня» — due_on не позже сегодняшнего местного
 // дня, его считает сервер по зоне клиента (ревью 10.12.2026, s2b п. 22). Счётчики — по частичным индексам
 // (00018): начатые слова человека и карточки словаря читаются без строк таблиц, а «новые» — это карточки словаря
@@ -169,9 +169,9 @@ func (q *Queries) IntroduceWords(ctx context.Context, arg IntroduceWordsParams) 
 
 const listDueWords = `-- name: ListDueWords :many
 SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
-FROM user_words uw JOIN words w ON w.id = uw.word_id
+FROM user_words uw JOIN learnable_words w ON w.id = uw.word_id
 WHERE uw.user_id = $1 AND uw.exam_id = $2 AND uw.state <> 'new'
-  AND uw.due_on <= $3::date AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
+  AND uw.due_on <= $3::date
 ORDER BY uw.due_on, w.rank, w.id
 LIMIT $4::integer
 `
@@ -229,9 +229,8 @@ func (q *Queries) ListDueWords(ctx context.Context, arg ListDueWordsParams) ([]L
 
 const listQueuedWords = `-- name: ListQueuedWords :many
 SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
-FROM user_words uw JOIN words w ON w.id = uw.word_id
+FROM user_words uw JOIN learnable_words w ON w.id = uw.word_id
 WHERE uw.user_id = $1 AND uw.exam_id = $2 AND uw.state = 'new' AND uw.queued_at IS NOT NULL
-  AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
 ORDER BY uw.queued_at, w.rank, w.id
 LIMIT $3::integer
 `
@@ -287,8 +286,8 @@ WITH started AS MATERIALIZED (
   SELECT d.word_id FROM user_words d
   WHERE d.user_id = $1 AND d.exam_id = $2 AND (d.state <> 'new' OR d.known_at IS NOT NULL)
 ), pick AS (
-  SELECT c.id, c.rank FROM words c
-  WHERE c.exam_id = $2 AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+  SELECT c.id, c.rank FROM learnable_words c
+  WHERE c.exam_id = $2
     AND NOT EXISTS (SELECT 1 FROM started s WHERE s.word_id = c.id)
   ORDER BY c.rank, c.id
   LIMIT $3::integer
@@ -349,8 +348,8 @@ const listWordPool = `-- name: ListWordPool :many
 SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
 FROM words w
 WHERE w.id IN (
-  SELECT c.id FROM words c
-  WHERE c.exam_id = $1 AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+  SELECT c.id FROM learnable_words c
+  WHERE c.exam_id = $1
   ORDER BY random()
   LIMIT $2::integer
 )

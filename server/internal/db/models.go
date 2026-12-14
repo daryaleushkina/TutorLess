@@ -156,6 +156,22 @@ type Identity struct {
 	CreatedAt time.Time
 }
 
+type LearnableWord struct {
+	ID           uuid.UUID
+	ExamID       string
+	Lemma        string
+	Rank         int
+	Status       string
+	PartOfSpeech *string
+	Ipa          *string
+	AudioKey     *string
+	Senses       []byte
+	Synonyms     []string
+	Antonyms     []string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type MockAnswer struct {
 	AttemptID     uuid.UUID
 	Part          string

@@ -1,5 +1,5 @@
 -- «Учить слова»: счётчики, состав занятия, ответы, расписание FSRS. Слово годится для занятия, только если оно
--- одобрено и у него есть карточка (хотя бы одно значение).
+-- одобрено и у него есть карточка (хотя бы одно значение) — представление learnable_words (00025).
 
 -- Срок — местный день человека (сутки с 04:00 по его часам): «на сегодня» — due_on не позже сегодняшнего местного
 -- дня, его считает сервер по зоне клиента (ревью 10.12.2026, s2b п. 22). Счётчики — по частичным индексам
@@ -7,7 +7,7 @@
 -- без начатых, а не анти-соединение всего словаря с каждым словом человека (s2b п. 24).
 -- name: GetWordsToday :one
 WITH cards AS (
-  SELECT c.id FROM words c WHERE c.exam_id = sqlc.arg(exam_id) AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+  SELECT c.id FROM learnable_words c WHERE c.exam_id = sqlc.arg(exam_id)
 )
 SELECT
   (SELECT count(*) FROM user_words uw
@@ -24,9 +24,9 @@ SELECT
 -- Знакомые на занятие: срок наступил, раньше срок — первыми.
 -- name: ListDueWords :many
 SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
-FROM user_words uw JOIN words w ON w.id = uw.word_id
+FROM user_words uw JOIN learnable_words w ON w.id = uw.word_id
 WHERE uw.user_id = sqlc.arg(user_id) AND uw.exam_id = sqlc.arg(exam_id) AND uw.state <> 'new'
-  AND uw.due_on <= sqlc.arg(today)::date AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
+  AND uw.due_on <= sqlc.arg(today)::date
 ORDER BY uw.due_on, w.rank, w.id
 LIMIT sqlc.arg(max_count)::integer;
 
@@ -34,9 +34,8 @@ LIMIT sqlc.arg(max_count)::integer;
 -- приходит (у него очереди нет — CHECK таблицы).
 -- name: ListQueuedWords :many
 SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
-FROM user_words uw JOIN words w ON w.id = uw.word_id
+FROM user_words uw JOIN learnable_words w ON w.id = uw.word_id
 WHERE uw.user_id = sqlc.arg(user_id) AND uw.exam_id = sqlc.arg(exam_id) AND uw.state = 'new' AND uw.queued_at IS NOT NULL
-  AND w.status = 'approved' AND jsonb_array_length(w.senses) > 0
 ORDER BY uw.queued_at, w.rank, w.id
 LIMIT sqlc.arg(max_count)::integer;
 
@@ -48,8 +47,8 @@ WITH started AS MATERIALIZED (
   SELECT d.word_id FROM user_words d
   WHERE d.user_id = sqlc.arg(user_id) AND d.exam_id = sqlc.arg(exam_id) AND (d.state <> 'new' OR d.known_at IS NOT NULL)
 ), pick AS (
-  SELECT c.id, c.rank FROM words c
-  WHERE c.exam_id = sqlc.arg(exam_id) AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+  SELECT c.id, c.rank FROM learnable_words c
+  WHERE c.exam_id = sqlc.arg(exam_id)
     AND NOT EXISTS (SELECT 1 FROM started s WHERE s.word_id = c.id)
   ORDER BY c.rank, c.id
   LIMIT sqlc.arg(max_count)::integer
@@ -64,8 +63,8 @@ ORDER BY p.rank, p.id;
 SELECT w.id, w.lemma, w.part_of_speech, w.ipa, w.senses, w.synonyms, w.antonyms
 FROM words w
 WHERE w.id IN (
-  SELECT c.id FROM words c
-  WHERE c.exam_id = sqlc.arg(exam_id) AND c.status = 'approved' AND jsonb_array_length(c.senses) > 0
+  SELECT c.id FROM learnable_words c
+  WHERE c.exam_id = sqlc.arg(exam_id)
   ORDER BY random()
   LIMIT sqlc.arg(pool_size)::integer
 );
