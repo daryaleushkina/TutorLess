@@ -33,24 +33,16 @@ WHERE a.topic_id = $1 AND a.status = 'approved';
 -- name: QuestionsWithIDs :many
 SELECT id FROM questions WHERE id = ANY (sqlc.arg(ids)::uuid[]) ORDER BY id;
 
--- Мини-проверки с теми же id в статьях других тем (статьи тем из файла импорт перепишет и не считаются).
--- name: TheoryChecksElsewhere :many
-SELECT a.topic_id, (b.block -> 'question' ->> 'id')::text AS check_id
-FROM theory_articles a
-CROSS JOIN LATERAL jsonb_array_elements(a.content -> 'sections') AS s (section)
-CROSS JOIN LATERAL jsonb_array_elements(s.section -> 'blocks') AS b (block)
-WHERE b.block ->> 'kind' = 'check'
-  AND a.topic_id <> ALL (sqlc.arg(topics)::text[])
-  AND b.block -> 'question' ->> 'id' = ANY (sqlc.arg(ids)::text[])
-ORDER BY a.topic_id, check_id;
-
--- Мини-проверки статей любого статуса с теми же id, что у заданий пакета (questionset.Apply): обратная сторона
--- QuestionsWithIDs. Импорт пакета берёт для неё и блокировку импорта теории (dblock.TheoryImport).
+-- Мини-проверки статей любого статуса с теми же id, кроме статей тем exclude_topics. Импорт теории исключает темы
+-- своего файла (их статьи он перепишет), импорт пакета заданий (questionset.Apply) — ничего (пустой массив: <> ALL
+-- ('{}') — истина); пакет берёт для неё и блокировку импорта теории (dblock.TheoryImport). Обратная сторона —
+-- QuestionsWithIDs.
 -- name: TheoryChecksWithIDs :many
 SELECT a.topic_id, (b.block -> 'question' ->> 'id')::text AS check_id
 FROM theory_articles a
 CROSS JOIN LATERAL jsonb_array_elements(a.content -> 'sections') AS s (section)
 CROSS JOIN LATERAL jsonb_array_elements(s.section -> 'blocks') AS b (block)
 WHERE b.block ->> 'kind' = 'check'
+  AND a.topic_id <> ALL (sqlc.arg(exclude_topics)::text[])
   AND b.block -> 'question' ->> 'id' = ANY (sqlc.arg(ids)::text[])
 ORDER BY a.topic_id, check_id;

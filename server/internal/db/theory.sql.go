@@ -101,7 +101,7 @@ func (q *Queries) QuestionsWithIDs(ctx context.Context, ids []uuid.UUID) ([]uuid
 	return items, nil
 }
 
-const theoryChecksElsewhere = `-- name: TheoryChecksElsewhere :many
+const theoryChecksWithIDs = `-- name: TheoryChecksWithIDs :many
 SELECT a.topic_id, (b.block -> 'question' ->> 'id')::text AS check_id
 FROM theory_articles a
 CROSS JOIN LATERAL jsonb_array_elements(a.content -> 'sections') AS s (section)
@@ -112,56 +112,22 @@ WHERE b.block ->> 'kind' = 'check'
 ORDER BY a.topic_id, check_id
 `
 
-type TheoryChecksElsewhereParams struct {
-	Topics []string
-	Ids    []string
+type TheoryChecksWithIDsParams struct {
+	ExcludeTopics []string
+	Ids           []string
 }
-
-type TheoryChecksElsewhereRow struct {
-	TopicID string
-	CheckID string
-}
-
-// Мини-проверки с теми же id в статьях других тем (статьи тем из файла импорт перепишет и не считаются).
-func (q *Queries) TheoryChecksElsewhere(ctx context.Context, arg TheoryChecksElsewhereParams) ([]TheoryChecksElsewhereRow, error) {
-	rows, err := q.db.Query(ctx, theoryChecksElsewhere, arg.Topics, arg.Ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TheoryChecksElsewhereRow{}
-	for rows.Next() {
-		var i TheoryChecksElsewhereRow
-		if err := rows.Scan(&i.TopicID, &i.CheckID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const theoryChecksWithIDs = `-- name: TheoryChecksWithIDs :many
-SELECT a.topic_id, (b.block -> 'question' ->> 'id')::text AS check_id
-FROM theory_articles a
-CROSS JOIN LATERAL jsonb_array_elements(a.content -> 'sections') AS s (section)
-CROSS JOIN LATERAL jsonb_array_elements(s.section -> 'blocks') AS b (block)
-WHERE b.block ->> 'kind' = 'check'
-  AND b.block -> 'question' ->> 'id' = ANY ($1::text[])
-ORDER BY a.topic_id, check_id
-`
 
 type TheoryChecksWithIDsRow struct {
 	TopicID string
 	CheckID string
 }
 
-// Мини-проверки статей любого статуса с теми же id, что у заданий пакета (questionset.Apply): обратная сторона
-// QuestionsWithIDs. Импорт пакета берёт для неё и блокировку импорта теории (dblock.TheoryImport).
-func (q *Queries) TheoryChecksWithIDs(ctx context.Context, ids []string) ([]TheoryChecksWithIDsRow, error) {
-	rows, err := q.db.Query(ctx, theoryChecksWithIDs, ids)
+// Мини-проверки статей любого статуса с теми же id, кроме статей тем exclude_topics. Импорт теории исключает темы
+// своего файла (их статьи он перепишет), импорт пакета заданий (questionset.Apply) — ничего (пустой массив: <> ALL
+// ('{}') — истина); пакет берёт для неё и блокировку импорта теории (dblock.TheoryImport). Обратная сторона —
+// QuestionsWithIDs.
+func (q *Queries) TheoryChecksWithIDs(ctx context.Context, arg TheoryChecksWithIDsParams) ([]TheoryChecksWithIDsRow, error) {
+	rows, err := q.db.Query(ctx, theoryChecksWithIDs, arg.ExcludeTopics, arg.Ids)
 	if err != nil {
 		return nil, err
 	}

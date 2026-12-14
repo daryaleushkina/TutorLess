@@ -124,7 +124,7 @@ func checkIDs(ctx context.Context, q *db.Queries, f File) error {
 		id := questions[0].String()
 		return fmt.Errorf("article %s: check %s has the id of a question: give the check its own id", owner[id], id)
 	}
-	elsewhere, err := q.TheoryChecksElsewhere(ctx, db.TheoryChecksElsewhereParams{Topics: topics, Ids: texts})
+	elsewhere, err := q.TheoryChecksWithIDs(ctx, db.TheoryChecksWithIDsParams{ExcludeTopics: topics, Ids: texts})
 	if err != nil {
 		return fmt.Errorf("read checks of other articles: %w", err)
 	}

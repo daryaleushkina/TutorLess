@@ -297,7 +297,7 @@ func theoryChecks(ctx context.Context, q *db.Queries, s Set) error {
 	for _, item := range s.Questions {
 		ids = append(ids, item.ID.String())
 	}
-	rows, err := q.TheoryChecksWithIDs(ctx, ids)
+	rows, err := q.TheoryChecksWithIDs(ctx, db.TheoryChecksWithIDsParams{ExcludeTopics: []string{}, Ids: ids})
 	if err != nil {
 		return fmt.Errorf("read theory checks with question ids: %w", err)
 	}
