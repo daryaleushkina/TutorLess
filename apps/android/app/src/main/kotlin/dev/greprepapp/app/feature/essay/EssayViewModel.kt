@@ -63,7 +63,10 @@ class EssayViewModel
         sealed interface Content {
             data object Loading : Content
 
-            /** Эссе не загрузилось: нет сети, сбой или его нет (404). */
+            /**
+             * Эссе не загрузилось: нет сети, сбой или его нет (404 not_found — тогда и черновик на устройстве уже стёрт,
+             * EssayRepository.essay).
+             */
             data class Unavailable(
                 val problem: EssayProblem,
             ) : Content
@@ -515,11 +518,15 @@ class EssayViewModel
             mutableTimer.value = null
         }
 
-        /** Раз в секунду: таймер и автосохранение примерно раз в две секунды, пока текст меняется (как веб, EssayPart). */
+        /**
+         * Раз в секунду: таймер и автосохранение примерно раз в две секунды, пока текст меняется (как веб, EssayPart). Пока
+         * эссе удаляется, автосохранение ждёт, как и остальные отправки (writes): сохранение рядом с DELETE могло бы прийти
+         * на сервер после него. Не удалилось — dirty цел, набранное уходит следующим тиком.
+         */
         private fun tick() {
             val now = clock.instant()
             startedAt?.let { mutableTimer.value = Timer(timeLeft(it, now)) }
-            if (dirty && !mutableState.value.evaluating && now.toEpochMilli() - lastSentAt >= SAVE_EVERY_MS) {
+            if (writes() && dirty && !mutableState.value.evaluating && now.toEpochMilli() - lastSentAt >= SAVE_EVERY_MS) {
                 lastSentAt = now.toEpochMilli()
                 dirty = false
                 repository.flush(essayId)
@@ -684,7 +691,7 @@ class EssayViewModel
             }
         }
 
-        /** «Удалить» в окне (и повтор после отказа). Удалено или уже не было (404) — экран закрывается. */
+        /** «Удалить» в окне (и повтор после отказа). Удалено или уже не было (404 not_found) — экран закрывается. */
         fun confirmDelete() {
             val s = mutableState.value
             if (!s.canDelete || s.deletion.busy) return

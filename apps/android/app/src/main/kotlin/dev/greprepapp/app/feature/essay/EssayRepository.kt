@@ -58,7 +58,10 @@ enum class EssayProblem {
     /** Сбой без своего текста: «не получилось», повторить. */
     Failed,
 
-    /** Эссе нет (404): чужое или удалено. */
+    /**
+     * Эссе нет: 404 с кодом договора not_found — чужое или удалено. 404 без кода (страница прокси, а не наш сервер) — это
+     * Failed: эссе могло остаться, и его текст не стирается (как у веба, removeEssay и EssayScreen).
+     */
     Missing,
 
     /** 409 no_essay_topics — «Темы скоро появятся». */
@@ -166,16 +169,26 @@ class EssayRepository
                 list
             }
 
-        /** Эссе с сервера — по часам устройства в момент получения (#79, essayOnDevice): по нему идёт таймер 30 минут. */
-        suspend fun essay(essayId: String): EssayResult<Essay> =
-            call("get", { api.getEssay(essayId) }) { _, essay -> essayOnDevice(essay, clock.instant()) }
+        /**
+         * Эссе с сервера — по часам устройства в момент получения (#79, essayOnDevice): по нему идёт таймер 30 минут. Эссе
+         * нет (404 not_found — удалено с другого устройства): черновик больше никуда не уйдёт, а это личный текст — он
+         * стирается с устройства, как у веба (EssayScreen, essayDrafts.remove). Так при открытии, при сверке перед оценкой
+         * и в ожидании оценки.
+         */
+        suspend fun essay(essayId: String): EssayResult<Essay> {
+            val sessionId = current() ?: return EssayResult.Failed(EssayProblem.Failed)
+            val result = call("get", { api.getEssay(essayId) }) { _, essay -> essayOnDevice(essay, clock.instant()) }
+            if (result == EssayResult.Failed(EssayProblem.Missing)) drop(sessionId, essayId)
+            return result
+        }
 
         suspend fun start(request: EssayStart): EssayResult<Essay> =
             call("start", { api.startEssay(request) }) { _, essay -> essayOnDevice(essay, clock.instant()) }
 
         /**
-         * Удалить эссе тренировки насовсем (#78, решение Даши 14.12.2026): на сервере, затем черновик на устройстве. 404 —
-         * эссе уже удалено (с другого устройства): тоже удалено. Отказ (нет сети, идёт оценка — Pending) — черновик на месте.
+         * Удалить эссе тренировки насовсем (#78, решение Даши 14.12.2026): на сервере, затем черновик на устройстве. 404
+         * not_found — эссе уже удалено (с другого устройства): тоже удалено. Отказ (нет сети, идёт оценка — Pending, 404 без
+         * кода договора) — черновик на месте.
          * Отправка черновика, которая в пути, после удаления получит 404 и черновик уже не вернёт (EssayDraftStore.markSent).
          * Запрос и уборка идут в области приложения: ушли с экрана, пока удаление в пути (пустой черновик удаляется без
          * окна), — черновик и «Мои эссе» всё равно узнают, чем кончилось.
@@ -191,8 +204,7 @@ class EssayRepository
             }
             // Поздний ответ прошлого входа ничего не трогает: черновики и список — уже другого человека.
             if (!session.isCurrent(sessionId)) return EssayResult.Failed(EssayProblem.Failed)
-            write(sessionId) { drafts.remove(essayId) }
-            forgetRisk(essayId)
+            drop(sessionId, essayId)
             deleted.update { it + essayId }
             return EssayResult.Ok(Unit)
         }
@@ -287,8 +299,7 @@ class EssayRepository
                         val problem = problem(sessionId, result.failure, "save")
                         // Эссе не правится или его нет: черновик больше никуда не уйдёт.
                         if (problem == EssayProblem.ReadOnly || problem == EssayProblem.Missing) {
-                            write(sessionId) { drafts.remove(essayId) }
-                            forgetRisk(essayId)
+                            drop(sessionId, essayId)
                         } else {
                             unreachable += essayId
                             updateUnsafe(essayId)
@@ -301,6 +312,14 @@ class EssayRepository
         /** Оценка пришла не ответом на evaluate, а при ожидании (ответ потерялся): черновик оценённого эссе не нужен. */
         suspend fun forgetDraft(essayId: String) {
             val sessionId = current() ?: return
+            drop(sessionId, essayId)
+        }
+
+        /** Черновик эссе, которое больше не пишется, — с устройства (только для входа, при котором ушёл запрос). */
+        private suspend fun drop(
+            sessionId: Long,
+            essayId: String,
+        ) {
             write(sessionId) { drafts.remove(essayId) }
             forgetRisk(essayId)
         }
@@ -385,9 +404,7 @@ class EssayRepository
                 }
 
                 is ApiFailure.Server -> {
-                    CODES[failure.code] ?: if (failure.status == NOT_FOUND) {
-                        EssayProblem.Missing
-                    } else {
+                    CODES[failure.code] ?: run {
                         report(what, failure)
                         EssayProblem.Failed
                     }
@@ -434,11 +451,10 @@ class EssayRepository
         private fun current(): Long? = (session.state.value as? SessionState.SignedIn)?.id
 
         private companion object {
-            const val NOT_FOUND = 404
-
             /** Коды договора с текстом на экране (api/openapi.yaml, Error.code). */
             val CODES =
                 mapOf(
+                    "not_found" to EssayProblem.Missing,
                     "no_essay_topics" to EssayProblem.NoTopics,
                     "essay_read_only" to EssayProblem.ReadOnly,
                     "essay_not_scored" to EssayProblem.NotScored,

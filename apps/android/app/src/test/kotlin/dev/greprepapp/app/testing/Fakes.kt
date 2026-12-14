@@ -39,6 +39,12 @@ sealed interface Reply<out T> {
         val requestId: String = "req-test",
     ) : Reply<Nothing>
 
+    /** Ответ не нашего сервера: страница прокси без JSON договора (клиент видит код http_<статус>). */
+    data class Page(
+        val status: Int,
+        val body: String = "<html><body>Not Found</body></html>",
+    ) : Reply<Nothing>
+
     data object NetworkDown : Reply<Nothing>
 }
 
@@ -53,6 +59,10 @@ fun <T> Reply<T>.toResponse(): Response<T> =
                 status,
                 """{"code":"$code","message":"test","requestId":"$requestId"}""".toResponseBody(),
             )
+        }
+
+        is Reply.Page -> {
+            Response.error(status, body.toResponseBody())
         }
 
         Reply.NetworkDown -> {

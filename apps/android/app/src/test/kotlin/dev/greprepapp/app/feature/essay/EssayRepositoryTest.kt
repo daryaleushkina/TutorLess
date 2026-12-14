@@ -53,6 +53,8 @@ class EssayRepositoryTest {
                     // Две оценки других эссе (#80) — свой отказ, не «оценка идёт» и не сбой для отчёта.
                     Reply.Error(409, "essay_evaluations_busy") to EssayProblem.Busy,
                     Reply.Error(404, "not_found") to EssayProblem.Missing,
+                    // 404 без кода договора (страница прокси, не наш сервер) — не «эссе нет», а сбой с повтором, как у веба.
+                    Reply.Page(404) to EssayProblem.Failed,
                     // Прокси без сервера (502–504 без нашего кода) и обрыв — «нет сети».
                     Reply.Error(503, "internal") to EssayProblem.Offline,
                     Reply.NetworkDown to EssayProblem.Offline,
@@ -229,8 +231,8 @@ class EssayRepositoryTest {
             assertEquals(EssayResult.Ok(EssayFixtures.writing), g.essays.essay(id))
         }
 
-    // Удаление (#78): на сервере, потом черновик на устройстве и «Мои эссе»; 404 — уже удалено с другого устройства, тоже
-    // удалено; отказ (нет сети, идёт оценка, сбой) — черновик на месте.
+    // Удаление (#78): на сервере, потом черновик на устройстве и «Мои эссе»; 404 not_found — уже удалено с другого
+    // устройства, тоже удалено; отказ (нет сети, идёт оценка, сбой, 404 без кода договора) — черновик на месте.
     @Test fun deleteRemovesTheDraftAndANotFoundCountsAsDeleted() =
         runTest(main.dispatcher) {
             val g = graph()
@@ -241,6 +243,8 @@ class EssayRepositoryTest {
                     Reply.NetworkDown to EssayProblem.Offline,
                     Reply.Error(409, "essay_evaluation_pending") to EssayProblem.Pending,
                     Reply.Error(500, "internal") to EssayProblem.Failed,
+                    // Страница прокси с 404 — не ответ сервера: эссе могло остаться, текст не стирается.
+                    Reply.Page(404) to EssayProblem.Failed,
                 )
             for ((reply, problem) in refusals) {
                 g.essaysApi.delete = reply
@@ -256,7 +260,7 @@ class EssayRepositoryTest {
             g.essaysApi.delete = Reply.Error(404, "not_found")
             assertEquals(EssayResult.Ok(Unit), g.essays.delete("other"))
             assertEquals(setOf(id, "other"), g.essays.deletedEssays.value)
-            assertEquals(listOf(id, id, id, id, "other"), g.essaysApi.deletes)
+            assertEquals(listOf(id, id, id, id, id, "other"), g.essaysApi.deletes)
             advanceUntilIdle()
             // В отчёт — только сбой без своего текста (500); 404 и 409 — ответы договора.
             assertEquals(1, g.publicApi.reports.size)
@@ -276,9 +280,34 @@ class EssayRepositoryTest {
             assertEquals(EssayResult.Failed(EssayProblem.Offline), g.essays.sendDraft(id))
             // Без сети черновик ждёт следующей отправки.
             assertTrue(g.essays.draft(id)!!.unsent)
+            // 404 без кода договора (страница прокси) — эссе могло остаться: черновик ждёт, как без сети.
+            g.essaysApi.save = Reply.Page(404)
+            assertEquals(EssayResult.Failed(EssayProblem.Failed), g.essays.sendDraft(id))
+            assertTrue(g.essays.draft(id)!!.unsent)
             g.essaysApi.save = Reply.Error(409, "essay_read_only")
             assertEquals(EssayResult.Failed(EssayProblem.ReadOnly), g.essays.sendDraft(id))
             assertNull(g.essays.draft(id))
+            g.essays.keepDraft(id, "Text again.", 2_000)
+            g.essaysApi.save = Reply.Error(404, "not_found")
+            assertEquals(EssayResult.Failed(EssayProblem.Missing), g.essays.sendDraft(id))
+            assertNull(g.essays.draft(id))
+        }
+
+    // Эссе удалили с другого устройства (getEssay — 404 not_found): черновик на устройстве больше никуда не уйдёт и
+    // стирается вместе с файлом, как у веба (EssayScreen, essayDrafts.remove). 404 без кода договора — не довод: черновик
+    // на месте.
+    @Test fun anEssayThatIsGoneTakesItsDraftWithIt() =
+        runTest(main.dispatcher) {
+            val g = graph()
+            g.essays.keepDraft(id, "Typed offline.", 1_000)
+            advanceUntilIdle()
+            g.essaysApi.essays[id] = Reply.Page(404)
+            assertEquals(EssayResult.Failed(EssayProblem.Failed), g.essays.essay(id))
+            assertEquals("Typed offline.", g.essays.draft(id)?.body)
+            g.essaysApi.essays[id] = Reply.Error(404, "not_found")
+            assertEquals(EssayResult.Failed(EssayProblem.Missing), g.essays.essay(id))
+            assertNull(g.essays.draft(id))
+            assertNull(EssayDraftStore(folder.root, g.reporter).get(id))
         }
 
     @Test fun scoringDropsTheDraftAndSignOutWipesDrafts() =

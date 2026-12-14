@@ -1053,6 +1053,75 @@ class EssayViewModelTest {
             )
         }
 
+    // 404 без кода договора на DELETE (страница прокси, а не наш сервер) — не «уже удалено», как у веба (removeEssay):
+    // эссе, набранное и черновик на месте, в окне — «не получилось», «Мои эссе» его не прячут.
+    @Test fun aNotFoundPageWithoutTheContractCodeDoesNotCountAsDeleted() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(body = "Server text.")))
+            val vm = model()
+            advanceUntilIdle()
+            vm.edit("Server text. More.")
+            advanceUntilIdle()
+            graph.essaysApi.delete = Reply.Page(404)
+            vm.requestDelete()
+            vm.confirmDelete()
+            advanceUntilIdle()
+            assertEquals(EssayViewModel.Deletion(asking = true, problem = EssayProblem.Failed), vm.state.value.deletion)
+            assertTrue(vm.state.value.content is Content.Writing)
+            assertEquals("Server text. More.", vm.body)
+            assertEquals("Server text. More.", graph.essays.draft(id)?.body)
+            assertTrue(
+                graph.essays.deletedEssays.value
+                    .isEmpty(),
+            )
+        }
+
+    // Пока удаление в пути, автосохранение молчит, как и остальные отправки: сохранение рядом с DELETE могло бы прийти
+    // на сервер после него. Не удалилось — набранное уходит следующим тиком, а не теряется.
+    @Test fun autosaveWaitsWhileTheEssayIsBeingDeleted() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(body = "Server text.")))
+            val vm = model()
+            advanceUntilIdle()
+            vm.edit("Server text. More.")
+            val gate = CompletableDeferred<Unit>()
+            graph.essaysApi.deleteGate = gate
+            graph.essaysApi.delete = Reply.NetworkDown
+            vm.requestDelete()
+            vm.confirmDelete()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.deletion.busy)
+            later(3)
+            assertTrue(graph.essaysApi.saves.isEmpty())
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(EssayViewModel.Deletion(asking = true, problem = EssayProblem.Offline), vm.state.value.deletion)
+            later(3)
+            assertEquals(listOf("Server text. More."), graph.essaysApi.saves.map { it.second.body })
+        }
+
+    // Эссе удалили с другого устройства: открытие отвечает 404 not_found — «Эссе нет», и черновик на устройстве (здесь уже
+    // отправленный, файл с отметкой sentAt) стирается, как у веба (EssayScreen, essayDrafts.remove). 404 без кода договора
+    // (страница прокси) — сбой с повтором, черновик на месте.
+    @Test fun anEssayDeletedElsewhereTakesItsDraftWithIt() =
+        runTest(main.dispatcher) {
+            setup(Reply.Page(404))
+            graph.essays.keepDraft(id, "Typed here.", Instant.parse("2026-12-10T11:25:00Z").toEpochMilli())
+            assertEquals(EssayResult.Ok(Unit), graph.essays.sendDraft(id))
+            advanceUntilIdle()
+            assertFalse(graph.essays.draft(id)!!.unsent)
+            val vm = model()
+            advanceUntilIdle()
+            assertEquals(Content.Unavailable(EssayProblem.Failed), vm.state.value.content)
+            assertEquals("Typed here.", graph.essays.draft(id)?.body)
+            graph.essaysApi.essays[id] = Reply.Error(404, "not_found")
+            vm.load()
+            advanceUntilIdle()
+            assertEquals(Content.Unavailable(EssayProblem.Missing), vm.state.value.content)
+            assertNull(graph.essays.draft(id))
+            assertNull(EssayDraftStore(folder.root, graph.reporter).get(id))
+        }
+
     // Эссе пробника не удаляется (оно принадлежит попытке): ни без оценки, ни с ней; во время оценки — тоже нельзя.
     @Test fun mockEssaysAndEssaysBeingScoredCannotBeDeleted() =
         runTest(main.dispatcher) {
