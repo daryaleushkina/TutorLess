@@ -88,6 +88,12 @@ import greprep.design.GpSpace
 /** Текст задания и вариантов — английский: TalkBack читает его английским голосом. */
 internal val English = LocaleList("en")
 
+/**
+ * Английский текст с языком в самом тексте: язык из TextStyle до TalkBack не доходит (семантика Text(String) — строка без
+ * языка), а SpanStyle становится LocaleSpan доступного текста (обзор интерфейса 15.12.2026; остальной текст задания — #117).
+ */
+internal fun english(text: String): AnnotatedString = AnnotatedString(text, SpanStyle(localeList = English))
+
 /** Пропуск в тексте задания (договор, Question.prompt). */
 internal const val BLANK = "___"
 

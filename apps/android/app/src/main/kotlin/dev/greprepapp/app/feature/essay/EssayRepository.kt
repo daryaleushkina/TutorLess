@@ -182,6 +182,26 @@ class EssayRepository
             return result
         }
 
+        /** Эссе с сервера и черновик устройства, прочитанные вместе (open). */
+        data class Opened(
+            val essay: Essay,
+            val draft: EssayDraft?,
+        )
+
+        /**
+         * Открыть эссе для письма: текст сервера и черновик устройства одним снимком, после отправки, которая уже в пути
+         * (тот же замок, что у sendDraft). Ушли с эссе посреди сохранения и сразу открыли снова — иначе сервер отдал бы
+         * прошлый текст, а ответ на сохранение тем временем стёр бы принятый черновик (#107): экран показал бы прошлое,
+         * и следующая правка затёрла бы на сервере продолжение (внешнее ревью).
+         */
+        suspend fun open(essayId: String): EssayResult<Opened> =
+            sending.withLock {
+                when (val result = essay(essayId)) {
+                    is EssayResult.Ok -> EssayResult.Ok(Opened(result.value, draft(essayId)))
+                    is EssayResult.Failed -> result
+                }
+            }
+
         suspend fun start(request: EssayStart): EssayResult<Essay> =
             call("start", { api.startEssay(request) }) { _, essay -> essayOnDevice(essay, clock.instant()) }
 

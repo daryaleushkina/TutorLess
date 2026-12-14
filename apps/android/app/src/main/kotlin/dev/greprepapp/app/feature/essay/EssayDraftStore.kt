@@ -62,16 +62,21 @@ class EssayDraftStore(
         loaded = true
         owner = readOwner()
         folder.listFiles { file -> file.name.endsWith(SUFFIX) }?.forEach { file ->
+            // Пустой — затёртый erase, когда удалить не вышло: текста в нём нет, отчёт не нужен.
+            if (file.length() == 0L) {
+                erase(file)
+                return@forEach
+            }
             try {
                 val draft = ApiJson.decodeFromString(EssayDraft.serializer(), file.readText())
                 // Принятый сервером текст прежние выпуски хранили с отметкой «дошло»: он уже на сервере (#107).
-                if (file.name == fileName(draft.essayId) && draft.unsent) drafts[draft.essayId] = draft else file.delete()
+                if (file.name == fileName(draft.essayId) && draft.unsent) drafts[draft.essayId] = draft else erase(file)
             } catch (failure: IOException) {
                 reporter.report("essay draft read failed: ${failure.javaClass.simpleName}", route = ROUTE)
             } catch (failure: IllegalArgumentException) {
                 // SerializationException — его подкласс: порча или старый формат. Удаляется с отчётом: сервер получал текст
                 // каждые две секунды, потеряться могли только последние.
-                file.delete()
+                erase(file)
                 reporter.report("essay draft unreadable: ${failure.javaClass.simpleName}", route = ROUTE)
             }
         }
@@ -158,11 +163,24 @@ class EssayDraftStore(
         forget(essayId)
     }
 
-    /** Стереть черновик из памяти и с диска; не стёрся файл — затереть пустым (пустой при чтении удаляется). */
+    /** Стереть черновик из памяти и с диска. */
     private fun forget(essayId: String) {
         drafts.remove(essayId)
         unwritten -= essayId
-        File(folder, fileName(essayId)).let { if (it.exists() && !it.delete()) it.writeText("") }
+        File(folder, fileName(essayId)).let { if (it.exists()) erase(it) }
+    }
+
+    /**
+     * Личный текст — с диска. delete() отказывает без исключения: тогда файл затирается пустым (пустой при чтении
+     * удаляется), а не удалось и это — отчёт без текста: молча оставить эссе на диске нельзя (внешнее ревью #107).
+     */
+    private fun erase(file: File) {
+        if (file.delete()) return
+        try {
+            file.writeText("")
+        } catch (failure: IOException) {
+            reporter.report("essay draft erase failed: ${failure.javaClass.simpleName}", route = ROUTE)
+        }
     }
 
     /** Черновики — того, кто вошёл этим токеном: можно показывать и отправлять без запроса /me. */
@@ -202,8 +220,7 @@ class EssayDraftStore(
         sending.clear()
         owner = null
         loaded = true
-        // Не стёрся файл — затереть пустым: пустой черновик не читается и при следующем чтении удаляется.
-        folder.listFiles()?.forEach { if (!it.delete()) it.writeText("") }
+        folder.listFiles()?.forEach(::erase)
     }
 
     private fun write(draft: EssayDraft) {
@@ -219,7 +236,7 @@ class EssayDraftStore(
         val tmp = File(folder, target.name + ".tmp")
         tmp.writeText(text)
         if (!tmp.renameTo(target)) {
-            tmp.delete()
+            erase(tmp)
             throw IOException("essay draft rename failed")
         }
     }

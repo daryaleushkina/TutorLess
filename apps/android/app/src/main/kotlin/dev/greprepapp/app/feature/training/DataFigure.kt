@@ -3,13 +3,18 @@ package dev.greprepapp.app.feature.training
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,7 +22,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,7 +38,13 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -43,6 +56,9 @@ import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -59,9 +75,11 @@ import greprep.design.GpColors
 import greprep.design.GpRadius
 import greprep.design.GpSize
 import greprep.design.GpSpace
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /*
  * Рисунок Data Interpretation (R12): столбцы, линии, таблица — как у веба (`apps/web/src/training/DataFigure.tsx`), без
@@ -130,13 +148,12 @@ internal fun DataFigureCard(
             .clip(shape)
             .background(colors.surface)
             .border(GpSize.hairline, colors.line, shape)
-            .semantics { contentDescription = figure.description }
             .padding(start = GpSpace.s14, end = GpSpace.s14, top = GpSpace.s16, bottom = GpSpace.s10)
             .testTag("figure"),
         verticalArrangement = Arrangement.spacedBy(GpSpace.s8),
     ) {
         Text(
-            figure.title,
+            english(figure.title),
             style = Gp.type.meta.copy(fontWeight = FontWeight.W600, localeList = English),
             color = colors.text2,
             modifier = Modifier.semantics { heading() },
@@ -148,7 +165,7 @@ internal fun DataFigureCard(
                 color = colors.text,
                 modifier = Modifier.testTag("figure.unavailable"),
             )
-            Text(figure.description, style = Gp.type.body.copy(localeList = English), color = colors.text)
+            Text(english(figure.description), style = Gp.type.body.copy(localeList = English), color = colors.text)
             return@Column
         }
         val xLabel = figure.xLabel.trim()
@@ -157,12 +174,12 @@ internal fun DataFigureCard(
                 .filter { it.isNotEmpty() }
                 .distinctBy { it.lowercase() }
                 .joinToString(" · ")
-        if (axisLabel.isNotEmpty()) Text(axisLabel, style = Gp.type.caption.copy(localeList = English), color = colors.text3)
+        if (axisLabel.isNotEmpty()) Text(english(axisLabel), style = Gp.type.caption.copy(localeList = English), color = colors.text3)
         if (figure.kind != DataFigure.Kind.TABLE) FigureLegend(figure)
         FigureFrame(figure)
         if (figure.kind != DataFigure.Kind.TABLE && xLabel.isNotEmpty()) {
             Text(
-                xLabel,
+                english(xLabel),
                 style = Gp.type.caption.copy(localeList = English, textAlign = TextAlign.Center),
                 color = colors.text3,
                 modifier = Modifier.fillMaxWidth(),
@@ -193,7 +210,7 @@ private fun FigureLegend(figure: DataFigure) {
                     drawMarker(index, Offset(size.width / 2, size.height / 2), color, colors.surface)
                 }
                 Text(
-                    series.label,
+                    english(series.label),
                     style = Gp.type.caption.copy(localeList = English),
                     color = colors.text2,
                     modifier = Modifier.weight(1f, fill = false),
@@ -203,22 +220,49 @@ private fun FigureLegend(figure: DataFigure) {
     }
 }
 
-/** Рамка рисунка: шире экрана — листается сама, с подписью для диктора (как у веба, role=region). */
+/**
+ * Рамка рисунка: шире экрана — листается сама, как у веба (role=region, tabindex): получает фокус с клавиатуры и листается
+ * стрелками ← и →, с подписью для диктора и видимой рамкой фокуса (обзор интерфейса 15.12.2026). Стрелки рамка забирает
+ * себе и на нажатии, и на отпускании: иначе TrainingKeyboard экрана перелистнул бы вопрос.
+ */
 @Composable
 private fun FigureFrame(figure: DataFigure) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val frame = constraints.maxWidth
         val scroll = rememberScrollState()
+        val overflow = scroll.maxValue > 0
         val scrollLabel = stringResource(R.string.figure_scroll, figure.title)
+        val scope = rememberCoroutineScope()
+        val step = with(LocalDensity.current) { GpSpace.s40.toPx() }
+        val interaction = remember { MutableInteractionSource() }
+        val focused by interaction.collectIsFocusedAsState()
+        val shape = RoundedCornerShape(GpRadius.s / 2)
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(GpRadius.s / 2))
+                .then(
+                    if (overflow) {
+                        Modifier
+                            .semantics { contentDescription = scrollLabel }
+                            .onKeyEvent { event ->
+                                val direction =
+                                    when (event.key) {
+                                        Key.DirectionLeft -> -1
+                                        Key.DirectionRight -> 1
+                                        else -> return@onKeyEvent false
+                                    }
+                                if (event.type == KeyEventType.KeyDown) scope.launch { scroll.animateScrollBy(direction * step) }
+                                true
+                            }.focusable(interactionSource = interaction)
+                            .border(GpSize.hairline * 2, if (focused) Gp.colors.focus else Color.Transparent, shape)
+                    } else {
+                        Modifier
+                    },
+                ).clip(shape)
                 .horizontalScroll(scroll)
-                .then(if (scroll.maxValue > 0) Modifier.semantics { contentDescription = scrollLabel } else Modifier)
                 .testTag("figure.scroll"),
         ) {
-            if (figure.kind == DataFigure.Kind.TABLE) FigureTable(figure, frame) else FigureChart(figure, frame)
+            if (figure.kind == DataFigure.Kind.TABLE) FigureTable(figure, frame) else FigureChart(figure, frame, overflow, scrollLabel)
         }
     }
 }
@@ -275,10 +319,16 @@ private class ChartGeometry(
         }
 }
 
+/**
+ * График диктору не виден — его имя описание задания, как aria-label у веба. Узел графика — лист с этим текстом (у
+ * контейнера с детьми Compose не делает остановку диктора); листается — ещё и подпись об этом.
+ */
 @Composable
 private fun FigureChart(
     figure: DataFigure,
     frameWidth: Int,
+    overflow: Boolean,
+    scrollLabel: String,
 ) {
     val colors = Gp.colors
     val density = LocalDensity.current
@@ -288,25 +338,48 @@ private fun FigureChart(
     val measurer = rememberTextMeasurer()
     val tickStyle = caption.copy(color = colors.text3)
     val valueStyle = caption.copy(color = colors.text2, fontWeight = FontWeight.W600, fontFeatureSettings = "tnum")
-    with(density) {
-        Canvas(Modifier.size(geometry.width.toDp(), geometry.height.toDp()).testTag("figure.chart")) {
-            drawChart(figure, geometry, colors, measurer, tickStyle, valueStyle)
-        }
-    }
+    // Подписи меряются один раз на рисунок и стиль: прокрутка рамки перерисовывает график, а подписей бывает до тысяч.
+    val labels = remember(geometry, tickStyle, valueStyle) { Labels(measurer, tickStyle, valueStyle) }
+    val width = geometry.width.roundToInt()
+    val height = geometry.height.roundToInt()
+    Spacer(
+        Modifier
+            .testTag("figure.chart")
+            .semantics {
+                text = english(figure.description)
+                if (overflow) stateDescription = scrollLabel
+            }.drawBehind { drawChart(figure, geometry, colors, labels) }
+            // Размер — самой раскладкой, без Constraints.fixed: график по договору (100 категорий × 20 рядов, «Крупнее»)
+            // бывает шире, чем умеют Constraints (около 262 тыс. px), а layout() держит до 16,7 млн (внешнее ревью).
+            .layout { measurable, _ ->
+                val placeable = measurable.measure(Constraints())
+                layout(width, height) { placeable.place(0, 0) }
+            },
+    )
+}
+
+/** Замеренные подписи графика: деления и категории — tick, значения — value. */
+private class Labels(
+    private val measurer: TextMeasurer,
+    private val tick: TextStyle,
+    private val value: TextStyle,
+) {
+    private val measured = HashMap<Pair<String, Boolean>, TextLayoutResult>()
+
+    fun tick(text: String): TextLayoutResult = measured.getOrPut(text to false) { measurer.measure(text, tick) }
+
+    fun value(text: String): TextLayoutResult = measured.getOrPut(text to true) { measurer.measure(text, value) }
 }
 
 private enum class Anchor { Start, Middle, End }
 
 /** Текст по базовой линии y, как text у SVG: Start — от x, Middle — по центру, End — до x. */
 private fun DrawScope.drawLabel(
-    measurer: TextMeasurer,
-    text: String,
-    style: TextStyle,
+    layout: TextLayoutResult,
     x: Float,
     baseline: Float,
     anchor: Anchor,
 ) {
-    val layout = measurer.measure(text, style)
     val left =
         when (anchor) {
             Anchor.Start -> x
@@ -320,9 +393,7 @@ private fun DrawScope.drawChart(
     figure: DataFigure,
     g: ChartGeometry,
     colors: GpColors,
-    measurer: TextMeasurer,
-    tickStyle: TextStyle,
-    valueStyle: TextStyle,
+    labels: Labels,
 ) {
     val hairline = GpSize.hairline.toPx()
     val em = g.fontSize
@@ -330,9 +401,7 @@ private fun DrawScope.drawChart(
         val lineY = g.top + tick.ratio.toFloat() * g.plotHeight
         drawLine(colors.line, Offset(g.left, lineY), Offset(g.width - g.right, lineY), strokeWidth = hairline)
         drawLabel(
-            measurer,
-            FigureGeometry.value(tick.value),
-            tickStyle,
+            labels.tick(FigureGeometry.value(tick.value)),
             g.left - em * TICK_GAP_EM,
             lineY + em * TEXT_BASELINE_EM,
             Anchor.End,
@@ -382,12 +451,12 @@ private fun DrawScope.drawChart(
                 drawLine(colors.lineStrong, Offset(pointX, pointY), Offset(pointX, labelY + em * TEXT_BASELINE_EM), strokeWidth = hairline)
             }
             drawMarker(index, Offset(pointX, pointY), color, colors.surface)
-            drawLabel(measurer, FigureGeometry.value(value), valueStyle, pointX, labelY, Anchor.Middle)
+            drawLabel(labels.value(FigureGeometry.value(value)), pointX, labelY, Anchor.Middle)
         }
     }
     g.labels.forEachIndexed { category, lines ->
         lines.forEachIndexed { line, text ->
-            drawLabel(measurer, text, tickStyle, g.x(category), g.categoryY + line * g.labelGap, Anchor.Middle)
+            drawLabel(labels.tick(text), g.x(category), g.categoryY + line * g.labelGap, Anchor.Middle)
         }
     }
 }
@@ -468,13 +537,13 @@ private fun FigureTable(
                     rows,
                     header = true,
                     end = true,
-                ) { Text(series.label, style = header.copy(textAlign = TextAlign.End)) }
+                ) { Text(english(series.label), style = header.copy(textAlign = TextAlign.End)) }
             }
             figure.categories.forEachIndexed { row, category ->
-                TableCell(row + 1, 0, rows, header = true) { Text(category, style = header) }
+                TableCell(row + 1, 0, rows, header = true) { Text(english(category), style = header) }
                 figure.series.forEachIndexed { column, series ->
                     TableCell(row + 1, column + 1, rows, end = true) {
-                        Text(FigureGeometry.value(series.propertyValues[row]), style = numbers)
+                        Text(english(FigureGeometry.value(series.propertyValues[row])), style = numbers)
                     }
                 }
             }
@@ -543,10 +612,12 @@ private fun TableCell(
                 } else {
                     Modifier
                 },
-            ).semantics {
+            ).semantics(mergeDescendants = true) {
+                // Ячейка — один узел с текстом: иначе диктор встаёт на текст без координат ячейки (внешнее ревью).
                 collectionItemInfo = CollectionItemInfo(row, 1, column, 1)
                 if (header) heading()
-            }.padding(horizontal = GpSpace.s14, vertical = GpSpace.s10),
+            }.testTag("figure.cell")
+            .padding(horizontal = GpSpace.s14, vertical = GpSpace.s10),
         contentAlignment = if (end) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         content()

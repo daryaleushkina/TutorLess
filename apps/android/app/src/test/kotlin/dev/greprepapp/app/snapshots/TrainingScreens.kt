@@ -157,11 +157,24 @@ object TrainingScreens {
 
     val review = ReviewViewModel.UiState.Ready(reviewTraining, TrainingRules.result(reviewTraining))
 
-    @Composable
-    fun Review() = ReviewContent(review, onBack = {}, onOpen = {})
+    /** Разбор тренировки с рисунками (R12): рисунок над строкой в списке и над вопросом в разборе. */
+    private val figureTraining =
+        stored(
+            dev.greprepapp.app.testing.NewQuestionFixtures.figureBar,
+            dev.greprepapp.app.testing.NewQuestionFixtures.figureLine,
+            answers = listOf(answer(0, "A"), answer(1, "B")),
+            finish = TrainingFinish("2026-10-06T09:04:00Z", false),
+        )
+    val figureReview = ReviewViewModel.UiState.Ready(figureTraining, TrainingRules.result(figureTraining))
 
     @Composable
-    fun ReviewItem() = ReviewItemContent(review, position = 0, onBack = {}, onReport = {})
+    fun Review(state: ReviewViewModel.UiState.Ready = review) = ReviewContent(state, onBack = {}, onOpen = {})
+
+    @Composable
+    fun ReviewItem(
+        state: ReviewViewModel.UiState.Ready = review,
+        position: Int = 0,
+    ) = ReviewItemContent(state, position = position, onBack = {}, onReport = {})
 
     @Composable
     fun Report(

@@ -183,7 +183,7 @@ class ShellFlowTest {
             calls.all {
                 it.headers["X-Training-Capabilities"] ==
                     "text_completion,sentence_equivalence,quantitative_comparison,multiple_choice," +
-                    "multiple_choice_multi,numeric_entry,select_in_passage,passage"
+                    "multiple_choice_multi,numeric_entry,select_in_passage,passage,figure"
             },
         )
     }

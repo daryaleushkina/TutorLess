@@ -100,6 +100,30 @@ class EssayDraftStoreTest {
             assertTrue(graph.publicApi.reports.isEmpty())
         }
 
+    // Удалить файл не вышло (delete() отказывает без исключения): личный текст затирается, а не остаётся на диске; пустой
+    // файл при следующем чтении удаляется без отчёта (внешнее ревью #107).
+    @Test fun aCopyThatCannotBeDeletedIsBlanked() =
+        runTest(main.dispatcher) {
+            val graph = TestGraph(this, main.dispatcher, folder.root)
+            val dir = File(folder.root, "essays").apply { mkdirs() }
+            val sent =
+                File(
+                    dir,
+                    fileName("e1"),
+                ).apply { writeText("""{"essayId":"e1","body":"Old.","savedAtMillis":1000,"sentAtMillis":1000}""") }
+            dir.setWritable(false)
+            try {
+                assertNull(EssayDraftStore(folder.root, graph.reporter).get("e1"))
+                assertEquals("", sent.readText())
+            } finally {
+                dir.setWritable(true)
+            }
+            assertNull(EssayDraftStore(folder.root, graph.reporter).get("e1"))
+            assertFalse(sent.exists())
+            advanceUntilIdle()
+            assertTrue(graph.publicApi.reports.isEmpty())
+        }
+
     private fun draftFiles(): List<File> = File(folder.root, "essays").listFiles { file -> file.name.endsWith(".json") }.orEmpty().toList()
 
     private fun fileName(essayId: String): String =

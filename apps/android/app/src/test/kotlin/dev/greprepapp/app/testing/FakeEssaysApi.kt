@@ -52,9 +52,14 @@ class FakeEssaysApi : EssaysApi {
 
     override suspend fun listEssays(): Response<EssayList> = list.toResponse()
 
+    /** Держит ответ чтения эссе, пока тест не отпустит; эссе — каким оно было на сервере в момент запроса. */
+    var getGate: CompletableDeferred<Unit>? = null
+
     override suspend fun getEssay(essayId: String): Response<Essay> {
         gets++
-        return (essays[essayId] ?: Reply.Error(404, "not_found")).toResponse()
+        val reply = essays[essayId] ?: Reply.Error(404, "not_found")
+        getGate?.await()
+        return reply.toResponse()
     }
 
     override suspend fun startEssay(

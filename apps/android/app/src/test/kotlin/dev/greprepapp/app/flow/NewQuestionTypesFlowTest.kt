@@ -14,9 +14,12 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,6 +32,7 @@ import androidx.test.espresso.Espresso
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
+import dev.greprepapp.api.models.DataFigure
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.api.models.TrainingMode
@@ -479,15 +483,6 @@ class NewQuestionTypesFlowTest {
         assertCapabilities()
     }
 
-    // Кривые данные (ряд короче категорий) не рисуются: вместо рисунка — «не удалось» и описание задания.
-    @Test fun aMalformedFigureFallsBackToItsDescription() {
-        val broken = Q.figureBar.copy(figure = Q.parcels.copy(series = listOf(Q.parcels.series[0].copy(propertyValues = listOf(1.0)))))
-        start(broken)
-        waitFor("figure.unavailable")
-        compose.onNodeWithTag("figure.chart").assertDoesNotExist()
-        compose.onNodeWithText(Q.parcels.description).assertExists()
-    }
-
     // Сквозная сессия всех форм GRE (как у веба, e2e/figures.ts, allTypesSession): каждый выбор переживает пересоздание
     // экрана, и каждый ответ уходит на сервер своей формой.
     @Test fun aPracticeSessionWalksThroughEveryGreFormat() = allTypes(check = false)
@@ -538,20 +533,26 @@ class NewQuestionTypesFlowTest {
         }
         waitFor("summary")
         compose.onNodeWithTag("summary.correct").assertTextEquals("10")
+        // На сервере — каждый ожидаемый ответ: в «Практике» все 11 («Не знаю» — тоже ответ), в «Проверке» — без пропущенного.
+        val expected = if (check) questions.indices.toSet() - 4 else questions.indices.toSet()
         compose.waitUntil(10_000) {
             server.finishes.size == 1 &&
                 server.answers
                     .flatMap { it.answers }
                     .map { it.position }
-                    .toSet()
-                    .size >= 10
+                    .containsAll(expected)
         }
         val answers = server.answers.flatMap { it.answers }.associateBy { it.position }
         questions.forEachIndexed { position, question ->
-            val given = answers[position] ?: return@forEachIndexed
+            val given = answers[position]
+            if (position !in expected) {
+                assertTrue(given == null || (given.optionIds.isEmpty() && given.numericAnswer == null && given.dontKnow != true))
+                return@forEachIndexed
+            }
+            checkNotNull(given) { "no answer at $position" }
             when {
                 position == 4 -> {
-                    assertTrue(given.dontKnow == true || given.optionIds.isEmpty())
+                    assertTrue(given.dontKnow == true)
                 }
 
                 question.questionType == QuestionType.NUMERIC_ENTRY -> {
@@ -630,10 +631,13 @@ class NewQuestionTypesFlowTest {
                 it.config.getOrNull(SemanticsProperties.ToggleableState) == ToggleableState.On
         }
 
-    /** Рисунок этого задания на экране: диктор слышит его по описанию задания. */
+    /** Рисунок этого задания на экране; график диктор слышит по описанию задания, таблицу — по ячейкам. */
     private fun assertFigure(question: Question) {
-        val description = checkNotNull(question.figure).description
-        compose.waitUntilAtLeastOneExists(hasTestTag("figure") and hasContentDescription(description), 10_000)
+        val figure = checkNotNull(question.figure)
+        compose.waitUntilAtLeastOneExists(hasTestTag("figure") and hasAnyDescendant(hasText(figure.title)), 10_000)
+        if (figure.kind != DataFigure.Kind.TABLE) {
+            compose.onAllNodes(hasTestTag("figure.chart") and hasText(figure.description)).onFirst().assertExists()
+        }
     }
 
     private fun assertCapabilities() {

@@ -4,12 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -409,12 +409,17 @@ class ScreenSnapshotTest(
 
     @Test fun figureTableWide() = snap("b-figure-table-wide") { NewTrainingScreens.Screen("figure-table-wide") }
 
+    // До самого края, как у веба (scrollLeft = scrollWidth).
     @Test fun figureTableWideScrolled() =
         snap("b-figure-table-wide-scrolled", beforeCapture = {
-            compose.onNodeWithTag("figure.scroll").performScrollToNode(hasText("Depot 6 — weekly parcels"))
+            compose.onNodeWithTag("figure.scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(Float.MAX_VALUE, 0f) }
         }) { NewTrainingScreens.Screen("figure-table-wide") }
 
     @Test fun figureTableWideLarge() = snap("b-figure-table-wide-large", large = true) { NewTrainingScreens.Screen("figure-table-wide") }
+
+    @Test fun figureReviewList() = snap("b-figure-review-list") { TrainingScreens.Review(TrainingScreens.figureReview) }
+
+    @Test fun figureReviewItem() = snap("b-figure-review-item") { TrainingScreens.ReviewItem(TrainingScreens.figureReview, position = 1) }
 
     companion object {
         @JvmStatic

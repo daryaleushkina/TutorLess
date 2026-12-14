@@ -271,6 +271,37 @@ class EssayViewModelTest {
             )
         }
 
+    // Ушли с эссе, пока последняя правка ещё сохраняется, и сразу открыли снова (внешнее ревью #107): открытие ждёт эту
+    // отправку и читает эссе после неё. Иначе сервер отдал бы прошлый текст, принятый черновик стёрся бы с устройства, и
+    // экран показал бы прошлое — а следующая правка затёрла бы на сервере продолжение.
+    @Test fun reopeningWhileTheLastEditIsSavingShowsTheSavedText() =
+        runTest(main.dispatcher) {
+            setup(Reply.Ok(blank.copy(body = "Server text.")))
+            val first = model()
+            advanceUntilIdle()
+            first.edit("Server text. More.")
+            val save = CompletableDeferred<Unit>()
+            graph.essaysApi.saveGate = save
+            first.flush()
+            advanceUntilIdle()
+            val saved =
+                graph.essaysApi.saves
+                    .single()
+                    .second
+            val read = CompletableDeferred<Unit>()
+            graph.essaysApi.getGate = read
+            val second = model()
+            advanceUntilIdle()
+            // Сервер записал правку, когда ответил на сохранение.
+            graph.essaysApi.essays[id] = Reply.Ok(blank.copy(body = saved.body, savedAt = saved.savedAt))
+            save.complete(Unit)
+            advanceUntilIdle()
+            read.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("Server text. More.", second.body)
+            assertNull(graph.essays.draft(id))
+        }
+
     @Test fun anOlderDraftLosesToTheServerText() =
         runTest(main.dispatcher) {
             setup(Reply.Ok(blank.copy(body = "From the other phone.", savedAt = "2026-12-10T11:29:00Z")))

@@ -497,6 +497,8 @@ class TabletSnapshotTest(
 
     @Test fun figureTableWide() = snap("tablet-b-figure-table-wide") { NewTrainingScreens.Screen("figure-table-wide") }
 
+    @Test fun figureReview() = snap("tablet-b-figure-review") { TrainingScreens.Review(TrainingScreens.figureReview) }
+
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

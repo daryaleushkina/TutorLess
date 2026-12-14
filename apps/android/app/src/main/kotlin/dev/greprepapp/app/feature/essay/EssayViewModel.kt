@@ -226,14 +226,18 @@ class EssayViewModel
             if (mutableState.value.content is Content.Unavailable) mutableState.update { it.copy(content = Content.Loading) }
             loading =
                 viewModelScope.launch {
-                    when (val result = repository.essay(essayId)) {
-                        is EssayResult.Ok -> adopt(result.value)
+                    when (val result = repository.open(essayId)) {
+                        is EssayResult.Ok -> adopt(result.value.essay, result.value.draft)
                         is EssayResult.Failed -> mutableState.update { it.copy(content = Content.Unavailable(result.problem)) }
                     }
                 }
         }
 
-        private suspend fun adopt(essay: Essay) {
+        /** draft — черновик, прочитанный вместе с essay (EssayRepository.open); оценённому эссе он не нужен. */
+        private suspend fun adopt(
+            essay: Essay,
+            draft: EssayDraft?,
+        ) {
             val evaluation = essay.evaluation
             val content =
                 when {
@@ -250,7 +254,6 @@ class EssayViewModel
                         // отправки) — на экран он и уходит со своей отметкой. Не новее (та же секунда или раньше) — на
                         // экране текст сервера, а черновик забыт: равную секунду сервер принял бы и затёр свой текст.
                         // Часы — устройства в обоих случаях: по ним сервер и хранит.
-                        val draft = repository.draft(essay.id)
                         val serverSaved = parseTime(essay.savedAt)?.toEpochMilli() ?: 0
                         val local = draft != null && draft.savedAtMillis > serverSaved
                         if (draft != null && !local) repository.forgetDraft(essay.id)
@@ -461,7 +464,7 @@ class EssayViewModel
                     if (essay.evaluation != null) {
                         repository.forgetDraft(essayId)
                         mutableState.update { it.copy(checking = false) }
-                        adopt(essay)
+                        adopt(essay, draft = null)
                     } else {
                         fail(EssayProblem.ScoringFailed)
                     }

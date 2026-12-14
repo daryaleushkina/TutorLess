@@ -128,19 +128,27 @@ internal object FigureGeometry {
     }
 
     /**
-     * Кратчайшие цифры, по которым Double читается обратно без потерь, и положение точки n: |value| = 0.digits × 10^n.
-     * Ближайшее p-значное десятичное к точному значению: если читается обратно хоть одно p-значное, то и оно — так
-     * выбирает и JS. Не Double.toString: на старых JVM и в ART он иногда даёт лишнюю цифру.
+     * Кратчайшие цифры, по которым Double читается обратно без потерь, и положение точки n: |value| = 0.digits × 10^n —
+     * как Number#toString в JS. На каждой длине p проверяются ближайшее p-значное десятичное и его соседи: у степеней
+     * двойки интервал обратного чтения несимметричен, и ближайшее может не читаться, а сосед — читаться (2⁻²⁴, внешнее
+     * ревью). Из читающихся выбирается ближайшее к точному значению, при равенстве — с чётной последней цифрой. Не
+     * Double.toString: на старых JVM и в ART он иногда даёт лишнюю цифру.
      */
     private fun shortest(value: Double): Pair<String, Int> {
-        val exact = BigDecimal(kotlin.math.abs(value))
+        val magnitude = kotlin.math.abs(value)
+        val exact = BigDecimal(magnitude)
         for (precision in 1..17) {
-            val rounded = exact.round(MathContext(precision, RoundingMode.HALF_EVEN))
-            if (rounded.toDouble() == kotlin.math.abs(value)) {
-                val stripped = rounded.stripTrailingZeros()
-                val digits = stripped.unscaledValue().toString()
-                return digits to digits.length - stripped.scale()
-            }
+            val nearest = exact.round(MathContext(precision, RoundingMode.HALF_EVEN))
+            val unit = BigDecimal.ONE.scaleByPowerOfTen(-nearest.scale())
+            val best =
+                listOf(nearest, nearest - unit, nearest + unit)
+                    .filter { it.signum() > 0 && it.precision() <= precision && it.toString().toDouble() == magnitude }
+                    .minWithOrNull(
+                        compareBy<BigDecimal> { (it - exact).abs() }.thenBy { it.unscaledValue().testBit(0) },
+                    ) ?: continue
+            val stripped = best.stripTrailingZeros()
+            val digits = stripped.unscaledValue().toString()
+            return digits to digits.length - stripped.scale()
         }
         error("No round-trip decimal for $value")
     }

@@ -1,0 +1,103 @@
+package dev.greprepapp.app.feature.training
+
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import dev.greprepapp.api.models.DataFigure
+import dev.greprepapp.api.models.DataSeries
+import dev.greprepapp.app.testing.createAppComposeRule
+import dev.greprepapp.design.GpTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import dev.greprepapp.app.testing.NewQuestionFixtures as Q
+
+/** Карточка рисунка вне экрана сессии: пределы договора и то, что слышит диктор. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "ru-w411dp-h914dp-420dpi")
+class DataFigureTest {
+    @get:Rule val compose = createAppComposeRule()
+
+    // Самый большой график по договору (100 категорий × 20 рядов, длинные числа, «Крупнее») шире, чем умеют Constraints
+    // (около 262 тыс. px): он рисуется и листается, а не роняет экран (внешнее ревью).
+    @Test fun theLargestContractChartIsDrawn() {
+        val figure =
+            Q.parcels.copy(
+                categories = List(100) { "Category $it" },
+                series = List(20) { s -> DataSeries("s$s", "Series $s", List(100) { -123456.789 - it - s }) },
+            )
+        compose.setContent { GpTheme(darkTheme = false, largeText = true) { DataFigureCard(figure) } }
+        val chart = compose.onNodeWithTag("figure.chart").fetchSemanticsNode()
+        assertTrue("ширина ${chart.size.width}", chart.size.width > 262_143)
+        val scroll = compose.onNodeWithTag("figure.scroll").fetchSemanticsNode().config
+        assertEquals(
+            listOf("Данные рисунка «${figure.title}»: можно листать по горизонтали"),
+            scroll.getOrNull(SemanticsProperties.ContentDescription),
+        )
+    }
+
+    // Ячейка таблицы — один узел с текстом и координатами, заголовки — заголовками; рамка по ширине — без подписи прокрутки.
+    @Test fun tableCellsCarryTheirPosition() {
+        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.parcelsTable) } }
+        val cell = compose.onNode(hasText("24") and hasTestTag("figure.cell")).fetchSemanticsNode().config
+        val position = cell[SemanticsProperties.CollectionItemInfo]
+        assertEquals(listOf(2, 1), listOf(position.rowIndex, position.columnIndex))
+        val header = compose.onNode(hasText("Tuesday") and hasTestTag("figure.cell")).fetchSemanticsNode().config
+        assertTrue(header.contains(SemanticsProperties.Heading))
+        val scroll = compose.onNodeWithTag("figure.scroll").fetchSemanticsNode().config
+        assertEquals(null, scroll.getOrNull(SemanticsProperties.ContentDescription))
+    }
+
+    // График диктору не виден: узел графика — лист с описанием задания по-английски (язык в самом тексте, LocaleSpan).
+    @Test fun theChartIsNamedByTheDescriptionInEnglish() {
+        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.parcels) } }
+        val chart = compose.onNodeWithTag("figure.chart").fetchSemanticsNode()
+        val text = chart.config[SemanticsProperties.Text].single()
+        assertEquals(Q.parcels.description, text.text)
+        assertEquals(
+            English,
+            text.spanStyles
+                .single()
+                .item.localeList,
+        )
+        assertTrue(chart.children.isEmpty())
+        assertEquals(null, chart.config.getOrNull(SemanticsProperties.StateDescription))
+    }
+
+    // Рамку, которую есть куда листать, можно выбрать с клавиатуры и листать стрелками, как region у веба; стрелки не
+    // уходят экрану (там они листают вопросы).
+    @Test fun arrowsScrollAFocusedFrame() {
+        compose.setContent { GpTheme(darkTheme = false, largeText = true) { DataFigureCard(Q.wideTable) } }
+        val frame = compose.onNodeWithTag("figure.scroll")
+        frame.performSemanticsAction(SemanticsActions.RequestFocus)
+        frame.assertIsFocused()
+        frame.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        val range = frame.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue("прокрутка ${range.value()}", range.value() > 0f)
+        frame.performKeyInput { pressKey(Key.DirectionLeft) }
+        compose.waitForIdle()
+        assertEquals(0f, frame.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value())
+    }
+
+    @Test fun malformedDataShowsTheDescription() {
+        val broken = Q.parcels.copy(kind = DataFigure.Kind.LINE, series = listOf(DataSeries("s", "S", listOf(1.0))))
+        compose.setContent { GpTheme(darkTheme = true) { DataFigureCard(broken) } }
+        compose.onNodeWithTag("figure.unavailable").assertExists()
+        compose.onNode(hasText(Q.parcels.description)).assertExists()
+    }
+}
