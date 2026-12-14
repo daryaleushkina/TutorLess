@@ -35,7 +35,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#38](https://github.com/daryaleushkina/TutorLess/issues/38) Агенты gp-explorer и gp-click-path: стенд под наш сервер вместо LifeCommit
 - [#48](https://github.com/daryaleushkina/TutorLess/issues/48) Android-гейт возвращает в src/test/snapshots 102 старых снимка удалённых тестов
 - [#102](https://github.com/daryaleushkina/TutorLess/issues/102) Убрать рудименты: архив дизайна, холст «Шагов», мёртвый код и устаревшие документы
-- [#105](https://github.com/daryaleushkina/TutorLess/issues/105) Нестабильные веб-тесты в CI: X6 «Try again» и возврат на главную без перезапроса
 
 ## Дизайн
 
@@ -79,5 +78,5 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#95](https://github.com/daryaleushkina/TutorLess/issues/95) Mac: подсказка клавиш на экране задания обещает не то
 - [#103](https://github.com/daryaleushkina/TutorLess/issues/103) setup-bot.mjs ставит веб-хук на путь Worker из LifeCommit, которого нет в сервере
 - [#107](https://github.com/daryaleushkina/TutorLess/issues/107) Эссе: черновик, целиком дошедший до сервера, остаётся на устройстве после удаления с другого устройства
-- [#108](https://github.com/daryaleushkina/TutorLess/issues/108) Веб: тест «незаконченная попытка: «Продолжить»» в Mock.test.tsx падает при одиночном запуске
 - [#109](https://github.com/daryaleushkina/TutorLess/issues/109) Apple: ошибки старта на главной тренировки не объявляются диктору
+- [#110](https://github.com/daryaleushkina/TutorLess/issues/110) Веб: экран ошибки без данных («Вся история», «Прогресс») мигает и пересоздаёт «Попробовать снова» при фоновом перезапросе
