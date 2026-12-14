@@ -31,6 +31,18 @@ import (
 // maxFileBytes ограничивает файл набора: весь TOEFL 2026 вместе с GRE занимает единицы мегабайт.
 const maxFileBytes = 256 << 20
 
+// Пределы задания — как CHECK таблицы exam_recalls в 00007_exam_recalls.sql: файл, который база не примет, отклоняется
+// с понятной ошибкой до записи.
+const (
+	maxTopic         = 300    // topic_ru
+	maxAnswerSource  = 1000   // answer_source
+	maxNote          = 4000   // note
+	maxExamDates     = 500    // exam_dates
+	maxReports       = 100000 // reports
+	maxSources       = 500    // sources
+	maxSourceURLSize = 2048   // байт адреса источника (своё правило, не CHECK)
+)
+
 // maxBodyBytes — предел задания в компактном JSON. Таблица держит запас (262144 байта нормализованного jsonb):
 // jsonb::text добавляет пробелы после «:» и «,».
 const maxBodyBytes = 65536
@@ -98,8 +110,8 @@ func date(name, value string) error {
 
 func validateSource(s Source) error {
 	u, err := url.Parse(s.URL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(s.URL) > 2048 || strings.ContainsFunc(s.URL, unicode.IsSpace) {
-		return errors.New("source url must be an absolute http(s) URL of at most 2048 bytes")
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(s.URL) > maxSourceURLSize || strings.ContainsFunc(s.URL, unicode.IsSpace) {
+		return fmt.Errorf("source url must be an absolute http(s) URL of at most %d bytes", maxSourceURLSize)
 	}
 	if err := text("source name", s.Name, 200, false); err != nil {
 		return err
@@ -138,13 +150,13 @@ func validate(r Recall, exam string) error {
 	if !slices.Contains([]string{"full", "partial", "topic"}, r.Completeness) {
 		return errors.New("completeness must be full, partial or topic")
 	}
-	if err := text("topic_ru", r.TopicRu, 300, false); err != nil {
+	if err := text("topic_ru", r.TopicRu, maxTopic, false); err != nil {
 		return err
 	}
-	if err := text("answer_source", r.AnswerSource, 1000, true); err != nil {
+	if err := text("answer_source", r.AnswerSource, maxAnswerSource, true); err != nil {
 		return err
 	}
-	if err := text("note", r.Note, 4000, true); err != nil {
+	if err := text("note", r.Note, maxNote, true); err != nil {
 		return err
 	}
 	var body any
@@ -161,8 +173,8 @@ func validate(r Recall, exam string) error {
 	if err := json.Compact(&compact, r.Body); err != nil || compact.Len() > maxBodyBytes {
 		return fmt.Errorf("body must be at most %d bytes of compact JSON", maxBodyBytes)
 	}
-	if len(r.ExamDates) > 500 {
-		return errors.New("at most 500 exam dates")
+	if len(r.ExamDates) > maxExamDates {
+		return fmt.Errorf("at most %d exam dates", maxExamDates)
 	}
 	for i, d := range r.ExamDates {
 		if err := date("exam date", d); err != nil {
@@ -172,11 +184,11 @@ func validate(r Recall, exam string) error {
 			return errors.New("exam dates must be sorted and unique")
 		}
 	}
-	if r.Reports < 1 || r.Reports > 100000 {
-		return errors.New("reports must be from 1 to 100000")
+	if r.Reports < 1 || r.Reports > maxReports {
+		return fmt.Errorf("reports must be from 1 to %d", maxReports)
 	}
-	if len(r.Sources) < 1 || len(r.Sources) > 500 {
-		return errors.New("from 1 to 500 sources")
+	if len(r.Sources) < 1 || len(r.Sources) > maxSources {
+		return fmt.Errorf("from 1 to %d sources", maxSources)
 	}
 	for _, s := range r.Sources {
 		if err := validateSource(s); err != nil {

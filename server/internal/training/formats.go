@@ -72,16 +72,16 @@ func hasSentence(p *Passage, id string) bool {
 }
 
 func ValidatePassage(p Passage) error {
-	if !bounded(p.ID, 64) || len(p.Paragraphs) == 0 || len(p.Paragraphs) > 20 {
+	if !bounded(p.ID, maxMaterialID) || len(p.Paragraphs) == 0 || len(p.Paragraphs) > maxParagraphs {
 		return invalid("passage id or paragraphs")
 	}
 	seen := map[string]bool{}
 	for _, paragraph := range p.Paragraphs {
-		if len(paragraph.Sentences) == 0 || len(paragraph.Sentences) > 50 {
+		if len(paragraph.Sentences) == 0 || len(paragraph.Sentences) > maxSentences {
 			return invalid("passage sentences")
 		}
 		for _, s := range paragraph.Sentences {
-			if !bounded(s.ID, 16) || !bounded(s.Text, 4000) || seen[s.ID] {
+			if !bounded(s.ID, maxPartID) || !bounded(s.Text, maxSentence) || seen[s.ID] {
 				return invalid("passage sentence %q", s.ID)
 			}
 			seen[s.ID] = true
@@ -91,8 +91,23 @@ func ValidatePassage(p Passage) error {
 }
 func bounded(s string, n int) bool { return s != "" && utf8.RuneCountInString(s) <= n }
 
-// maxUnit — как у NumericEntry.unitBefore и unitAfter в договоре.
-const maxUnit = 16
+// Пределы материалов и ввода числа — как в договоре (api/openapi.yaml: Passage, PassageParagraph, PassageSentence,
+// DataFigure, DataSeries, NumericEntry, NumericAnswer): задание, которое договор не пропустит, не попадёт в базу.
+const (
+	maxMaterialID    = 64   // Passage.id, DataFigure.id
+	maxParagraphs    = 20   // Passage.paragraphs
+	maxSentences     = 50   // PassageParagraph.sentences
+	maxPartID        = 16   // PassageSentence.id, DataSeries.id
+	maxSentence      = 4000 // PassageSentence.text
+	maxFigureLabel   = 200  // DataFigure.title, xLabel, yLabel, categories; DataSeries.label
+	maxFigureUnit    = 100  // DataFigure.unit
+	maxFigureText    = 8000 // DataFigure.description
+	maxCategories    = 100  // DataFigure.categories
+	maxSeries        = 20   // DataFigure.series
+	maxDecimalPlaces = 12   // NumericEntry.decimalPlaces
+	maxUnit          = 16   // NumericEntry.unitBefore, unitAfter
+	maxNumericAnswer = 128  // NumericAnswer.number, numerator, denominator
+)
 
 // validUnit — короткая видимая подпись: без пробелов по краям, переводов строки, управляющих и невидимых
 // символов, которые на экране не отличить от пустоты.
@@ -109,23 +124,23 @@ func validUnit(s string) bool {
 }
 
 func ValidateFigure(f Figure) error {
-	if !bounded(f.ID, 64) || !slices.Contains([]FigureKind{FigureBar, FigureLine, FigureTable}, f.Kind) || !bounded(f.Title, 200) || !bounded(f.Description, 8000) {
+	if !bounded(f.ID, maxMaterialID) || !slices.Contains([]FigureKind{FigureBar, FigureLine, FigureTable}, f.Kind) || !bounded(f.Title, maxFigureLabel) || !bounded(f.Description, maxFigureText) {
 		return invalid("figure metadata")
 	}
-	if utf8.RuneCountInString(f.XLabel) > 200 || utf8.RuneCountInString(f.YLabel) > 200 || utf8.RuneCountInString(f.Unit) > 100 {
+	if utf8.RuneCountInString(f.XLabel) > maxFigureLabel || utf8.RuneCountInString(f.YLabel) > maxFigureLabel || utf8.RuneCountInString(f.Unit) > maxFigureUnit {
 		return invalid("figure labels")
 	}
-	if len(f.Categories) == 0 || len(f.Categories) > 100 || len(f.Series) == 0 || len(f.Series) > 20 {
+	if len(f.Categories) == 0 || len(f.Categories) > maxCategories || len(f.Series) == 0 || len(f.Series) > maxSeries {
 		return invalid("figure dimensions")
 	}
 	for _, c := range f.Categories {
-		if !bounded(c, 200) {
+		if !bounded(c, maxFigureLabel) {
 			return invalid("figure category")
 		}
 	}
 	seen := map[string]bool{}
 	for _, s := range f.Series {
-		if !bounded(s.ID, 16) || !bounded(s.Label, 200) || seen[s.ID] || len(s.Values) != len(f.Categories) {
+		if !bounded(s.ID, maxPartID) || !bounded(s.Label, maxFigureLabel) || seen[s.ID] || len(s.Values) != len(f.Categories) {
 			return invalid("figure series %q", s.ID)
 		}
 		seen[s.ID] = true
@@ -159,7 +174,7 @@ func validateMaterials(q Question) error {
 		if q.Type != NumericEntry || !slices.Contains([]NumericFormat{FormatNumber, FormatFraction}, b.NumericEntry.Format) {
 			return invalid("numeric format")
 		}
-		if p := b.NumericEntry.DecimalPlaces; p != nil && (*p < 0 || *p > 12 || b.NumericEntry.Format != FormatNumber) {
+		if p := b.NumericEntry.DecimalPlaces; p != nil && (*p < 0 || *p > maxDecimalPlaces || b.NumericEntry.Format != FormatNumber) {
 			return invalid("rounding requires number format and 0..12 places")
 		}
 		for _, unit := range []string{b.NumericEntry.UnitBefore, b.NumericEntry.UnitAfter} {
@@ -196,7 +211,7 @@ func numericValue(a NumericResponse, format NumericFormat) (*big.Rat, error) {
 	bad := func() (*big.Rat, error) { return nil, fmt.Errorf("%w: numeric format", ErrBadAnswer) }
 	switch format {
 	case FormatNumber:
-		if a.Numerator != "" || a.Denominator != "" || len(a.Number) > 128 || !decimalPattern.MatchString(a.Number) {
+		if a.Numerator != "" || a.Denominator != "" || len(a.Number) > maxNumericAnswer || !decimalPattern.MatchString(a.Number) {
 			return bad()
 		}
 		r, ok := new(big.Rat).SetString(a.Number)
@@ -205,7 +220,7 @@ func numericValue(a NumericResponse, format NumericFormat) (*big.Rat, error) {
 		}
 		return r, nil
 	case FormatFraction:
-		if a.Number != "" || len(a.Numerator) > 128 || len(a.Denominator) > 128 || !integerPattern.MatchString(a.Numerator) || !integerPattern.MatchString(a.Denominator) {
+		if a.Number != "" || len(a.Numerator) > maxNumericAnswer || len(a.Denominator) > maxNumericAnswer || !integerPattern.MatchString(a.Numerator) || !integerPattern.MatchString(a.Denominator) {
 			return bad()
 		}
 		n, ok := new(big.Int).SetString(a.Numerator, 10)
