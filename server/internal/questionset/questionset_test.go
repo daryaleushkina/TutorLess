@@ -11,11 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/daryaleushkina/greprepapp/server/internal/content"
-
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"

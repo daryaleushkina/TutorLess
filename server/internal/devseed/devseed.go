@@ -9,10 +9,9 @@ import (
 	"context"
 	_ "embed"
 
-	"github.com/daryaleushkina/greprepapp/server/internal/content"
-
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/mockform"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 )

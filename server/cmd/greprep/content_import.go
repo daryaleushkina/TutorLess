@@ -6,9 +6,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/daryaleushkina/greprepapp/server/internal/content"
-
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
 )
 
 // contentKind — команда импорта контента и как называть её файл в сообщениях.

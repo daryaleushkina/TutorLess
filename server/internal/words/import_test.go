@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
-
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 

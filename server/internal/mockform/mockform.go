@@ -14,12 +14,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/daryaleushkina/greprepapp/server/internal/content"
-
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/mock"
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
