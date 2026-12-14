@@ -418,6 +418,8 @@
     <string name="essay_delete_offline">Нет сети\u00A0— удалить эссе можно, когда сеть вернётся</string>
     <string name="essay_delete_evaluating">Эссе сейчас оценивается\u00A0— удалить его можно после оценки</string>
     <string name="essay_delete_failed">Не\u00A0получилось удалить. Попробуйте ещё раз.</string>
+    <!-- Удаление в пути: состояние кнопки для TalkBack, на экране — индикатор на месте «Удалить» или корзины. -->
+    <string name="essay_delete_busy">Удаляем эссе…</string>
 
     <string name="essay_topics_title">Эссе</string>
     <string name="essay_topics_lead">Analyze an Issue · 30\u00A0минут</string>

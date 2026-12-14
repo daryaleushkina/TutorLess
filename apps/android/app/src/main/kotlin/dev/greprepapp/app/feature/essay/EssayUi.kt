@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,6 +52,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -223,15 +226,60 @@ internal fun EssayScaffold(
 
 /**
  * «Удалить эссе» в шапке эссе тренировки (#78): контурная корзина цвета второго текста, как остальные значки панели, —
- * потеря данных подтверждается окном, а не цветом кнопки. Занята, пока удаление в пути.
+ * потеря данных подтверждается окном, а не цветом кнопки. Занята, пока удаление в пути. Пустой черновик удаляется без
+ * окна: тогда индикатор крутится на месте корзины, а TalkBack слышит «Удаляем эссе…» — иначе нажатие выглядело бы
+ * пустым, а поле молча не принимало бы ввод. С окном индикатор — в его кнопке «Удалить», корзина под затемнением просто
+ * занята.
  */
 @Composable
 internal fun DeleteEssayButton(
-    busy: Boolean,
+    deletion: EssayViewModel.Deletion,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick = onClick, enabled = !busy, modifier = Modifier.testTag("essay.delete")) {
-        Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.essay_delete))
+    val progress = deletion.busy && !deletion.asking
+    IconButton(
+        onClick = onClick,
+        enabled = !deletion.busy,
+        modifier = Modifier.deletingState(progress, stringResource(R.string.essay_delete_busy)).testTag("essay.delete"),
+    ) {
+        BusyContent(progress, Gp.colors.text2, "essay.delete.progress") {
+            Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.essay_delete))
+        }
+    }
+}
+
+/**
+ * Удаление в пути (#78): кнопка, с которой оно начато, сообщает TalkBack «Удаляем эссе…» — состоянием (stateDescription),
+ * а живая область объявляет его сама, без перевода фокуса. Только пока запрос в пути: отказ объявит своя строка, а не
+ * кнопка ещё раз.
+ */
+internal fun Modifier.deletingState(
+    busy: Boolean,
+    text: String,
+): Modifier =
+    if (busy) {
+        semantics {
+            stateDescription = text
+            liveRegion = LiveRegionMode.Polite
+        }
+    } else {
+        this
+    }
+
+/**
+ * Индикатор прогресса на месте содержимого кнопки, пока действие в пути: содержимое остаётся прозрачным, поэтому кнопка
+ * не меняет размер, а её имя для TalkBack — на месте (как у GpPrimaryButton с busy).
+ */
+@Composable
+internal fun BusyContent(
+    busy: Boolean,
+    color: Color,
+    tag: String,
+    content: @Composable () -> Unit,
+) {
+    Box(contentAlignment = Alignment.Center) {
+        Box(Modifier.alpha(if (busy) 0f else 1f)) { content() }
+        if (busy) CircularProgressIndicator(color = color, modifier = Modifier.size(GpSpace.s20).testTag(tag))
     }
 }
 

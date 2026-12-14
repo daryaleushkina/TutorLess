@@ -172,7 +172,7 @@ internal fun ScoreStage(
         title = pluralStringResource(R.plurals.essay_header_words, evaluation.words, evaluation.words),
         onNavigate = actions.onClose,
         modifier = modifier,
-        action = if (state.canDelete) ({ DeleteEssayButton(state.deletion.busy, actions.onDelete) }) else null,
+        action = if (state.canDelete) ({ DeleteEssayButton(state.deletion, actions.onDelete) }) else null,
         bottomBar = {
             EssayBottomBar {
                 if (content.readOnly) {

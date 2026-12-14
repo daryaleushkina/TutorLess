@@ -187,7 +187,7 @@ fun EssayContent(
  * «Удалить эссе?» (#78, решение Даши 14.12.2026): у оценённого — что оценка и советы уйдут, а потраченная оценка не
  * вернётся. Не удалилось — причина в том же окне над кнопками (живая область — TalkBack её объявит), «Удалить» повторяет.
  * «Удалить» — словом цвета destructive, без заливки (DESIGN.md, «Опасное действие»); окно — Material, как выход из
- * «Проверки» (SessionScreen). Пока запрос в пути, кнопки заняты и окно не закрывается.
+ * «Проверки» (SessionScreen). Пока запрос в пути, кнопки заняты, на месте «Удалить» — индикатор, и окно не закрывается.
  */
 @Composable
 private fun DeleteEssayDialog(
@@ -220,12 +220,21 @@ private fun DeleteEssayDialog(
             }
         },
         confirmButton = {
+            // Пока запрос в пути — индикатор на месте слова «Удалить» и «Удаляем эссе…» для TalkBack: серые кнопки без
+            // этого выглядели бы зависшими. Цвет — destructive и у занятой кнопки: это то же действие, а не отключённое.
             TextButton(
                 onClick = actions.onConfirmDelete,
                 enabled = !deletion.busy,
                 colors = ButtonDefaults.textButtonColors(contentColor = Gp.colors.destructive),
-                modifier = Modifier.testTag("essay.delete.confirm"),
-            ) { Text(stringResource(R.string.essay_delete_confirm)) }
+                modifier =
+                    Modifier
+                        .deletingState(deletion.busy, stringResource(R.string.essay_delete_busy))
+                        .testTag("essay.delete.confirm"),
+            ) {
+                BusyContent(deletion.busy, Gp.colors.destructive, "essay.delete.confirm.progress") {
+                    Text(stringResource(R.string.essay_delete_confirm))
+                }
+            }
         },
         dismissButton = {
             TextButton(
@@ -304,7 +313,7 @@ private fun Writing(
                 modifier = Modifier.testTag("essay.words"),
             )
         },
-        action = if (state.canDelete) ({ DeleteEssayButton(state.deletion.busy, actions.onDelete) }) else null,
+        action = if (state.canDelete) ({ DeleteEssayButton(state.deletion, actions.onDelete) }) else null,
         bottomBar = {
             EssayBottomBar(
                 // Набранное нигде не сохранилось — это важнее прошлого отказа.
@@ -347,6 +356,9 @@ private fun Writing(
                 OutlinedTextField(
                     value = texts.body,
                     onValueChange = actions.onEdit,
+                    // Эссе удаляется — набранное некуда сохранить (EssayViewModel.edit его не примет): поле только для
+                    // чтения, и TalkBack слышит, что оно не правится, а не теряет буквы молча.
+                    readOnly = state.deletion.busy,
                     placeholder = { Text(stringResource(R.string.essay_field_placeholder), color = colors.text3) },
                     textStyle = style,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),

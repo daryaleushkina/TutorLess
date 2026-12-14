@@ -337,6 +337,7 @@
     <string name="essay_delete_offline">No connection\u00A0— you can delete the essay once you’re back online</string>
     <string name="essay_delete_evaluating">This essay is being scored\u00A0— you can delete it once that’s done</string>
     <string name="essay_delete_failed">Couldn’t delete it. Please try again.</string>
+    <string name="essay_delete_busy">Deleting the essay…</string>
 
     <string name="essay_topics_title">Essay</string>
     <string name="essay_topics_lead">Analyze an Issue · 30 minutes</string>

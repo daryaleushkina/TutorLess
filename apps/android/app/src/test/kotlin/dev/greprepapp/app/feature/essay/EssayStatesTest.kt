@@ -153,7 +153,9 @@ class EssayStatesTest {
     }
 
     // «Удалить эссе» (#78): корзина — у эссе тренировки на письме и на оценке; её нет у пробника, в ожидании оценки, в
-    // правке абзаца. Окно: текст — с оценкой или без, причина отказа — над кнопками, пока удаление в пути — кнопки заняты.
+    // правке абзаца. Окно: текст — с оценкой или без, причина отказа — над кнопками, пока удаление в пути — кнопки заняты,
+    // на месте «Удалить» индикатор, а TalkBack слышит «Удаляем эссе…». Пустой черновик удаляется без окна: индикатор — на
+    // месте корзины, поле только для чтения.
     @Test fun deleteButtonAndDialogStates() {
         var state by mutableStateOf(UiState(Content.Writing(EssayFixtures.writing)))
         val calls = mutableListOf<String>()
@@ -164,9 +166,12 @@ class EssayStatesTest {
                 onDismissDelete = { calls += "dismiss" },
             )
         compose.setContent { GpTheme { EssayContent(state, EssayTexts(), null, actions) } }
+        compose.onNodeWithTag("essay.body").assert(SemanticsMatcher.expectValue(SemanticsProperties.IsEditable, true))
+        compose.onAllNodesWithTag("essay.delete.progress", useUnmergedTree = true).assertCountEquals(0)
         compose
             .onNodeWithTag("essay.delete")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Удалить эссе")))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
             .performClick()
         compose.onAllNodesWithTag("essay.delete.dialog").assertCountEquals(0)
 
@@ -175,7 +180,13 @@ class EssayStatesTest {
         compose.onNodeWithTag("essay.delete.text").assertTextEquals("Текст эссе удалится насовсем.")
         compose.onAllNodesWithTag("essay.delete.error").assertCountEquals(0)
         compose.onNodeWithTag("essay.delete.cancel").assertTextEquals("Отмена").performClick()
-        compose.onNodeWithTag("essay.delete.confirm").assertTextEquals("Удалить").performClick()
+        compose
+            .onNodeWithTag("essay.delete.confirm")
+            .assertTextEquals("Удалить")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+            .performClick()
+        compose.onAllNodesWithTag("essay.delete.confirm.progress", useUnmergedTree = true).assertCountEquals(0)
         for ((problem, text) in listOf(
             EssayProblem.Offline to "Нет сети\u00A0— удалить эссе можно, когда сеть вернётся",
             EssayProblem.Pending to "Эссе сейчас оценивается\u00A0— удалить его можно после оценки",
@@ -188,9 +199,31 @@ class EssayStatesTest {
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         }
         state = state.copy(deletion = EssayViewModel.Deletion(asking = true, busy = true))
-        compose.onNodeWithTag("essay.delete.confirm").assertIsNotEnabled()
+        compose
+            .onNodeWithTag("essay.delete.confirm")
+            .assertIsNotEnabled()
+            // Имя кнопки — на месте (слово прозрачное), состояние — «Удаляем эссе…» в живой области.
+            .assertTextEquals("Удалить")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Удаляем эссе…"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNodeWithTag("essay.delete.confirm.progress", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("essay.delete.cancel").assertIsNotEnabled()
+        // Корзина под затемнением окна занята, но без второго индикатора: он — в кнопке окна.
         compose.onNodeWithTag("essay.delete").assertIsNotEnabled()
+        compose.onAllNodesWithTag("essay.delete.progress", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithTag("essay.body").assert(SemanticsMatcher.expectValue(SemanticsProperties.IsEditable, false))
+
+        // Пустой черновик — без окна: индикатор на месте корзины, «Удаляем эссе…» для TalkBack, поле только для чтения.
+        state = state.copy(deletion = EssayViewModel.Deletion(busy = true))
+        compose.onAllNodesWithTag("essay.delete.dialog").assertCountEquals(0)
+        compose
+            .onNodeWithTag("essay.delete")
+            .assertIsNotEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Удалить эссе")))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Удаляем эссе…"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNodeWithTag("essay.delete.progress", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("essay.body").assert(SemanticsMatcher.expectValue(SemanticsProperties.IsEditable, false))
 
         // Оценённое: окно говорит, что оценка и советы уйдут, а потраченная не вернётся.
         state = UiState(scored, deletion = EssayViewModel.Deletion(asking = true))

@@ -68,6 +68,17 @@ object EssayScreens {
     /** «Удалить эссе?» над оценкой: оценка не вернётся; удалить не вышло без сети — причина над кнопками. */
     val scoreDeleteOffline = score.copy(deletion = Deletion(asking = true, problem = EssayProblem.Offline))
 
+    /** Удаление в пути: индикатор на месте «Удалить», кнопки окна заняты. */
+    val writingDeleteBusy = writing.copy(deletion = Deletion(asking = true, busy = true))
+
+    /** Пустой черновик удаляется без окна: индикатор на месте корзины. */
+    val emptyDeleting =
+        UiState(
+            content = Content.Writing(writingEssay.copy(body = "", words = 0)),
+            quota = EssayFixtures.quota,
+            deletion = Deletion(busy = true),
+        )
+
     @Composable
     fun Topics(state: EssayTopicsViewModel.UiState = topics) = EssayTopicsContent(state, EssayTopicsActions())
 
@@ -126,6 +137,16 @@ class EssaySnapshotTest(
     @Test fun scoreDeleteOffline() =
         snap("essay-x10-delete-offline$suffix", large = large, dialog = true) {
             EssayScreens.Essay(EssayScreens.scoreDeleteOffline)
+        }
+
+    @Test fun writingDeleteBusy() =
+        snap("essay-x9-delete-busy$suffix", large = large, dialog = true) {
+            EssayScreens.Essay(EssayScreens.writingDeleteBusy, EssayScreens.writingTexts, EssayScreens.writingTimer)
+        }
+
+    @Test fun emptyDraftDeleting() =
+        snap("essay-x9-deleting$suffix", large = large) {
+            EssayScreens.Essay(EssayScreens.emptyDeleting, timer = EssayScreens.writingTimer)
         }
 
     companion object {
