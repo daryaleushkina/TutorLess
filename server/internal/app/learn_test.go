@@ -25,24 +25,6 @@ func (e *env) seedWords(t *testing.T) {
 	}
 }
 
-// testClock — часы сервера, которые тест двигает: сроки FSRS и время ответов проверяются на точных моментах.
-type testClock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *testClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *testClock) set(t time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.t = t
-}
-
 func (e *env) wordID(t *testing.T, lemma string) string {
 	t.Helper()
 	var id string
@@ -197,7 +179,7 @@ func TestLearnWordsFlow(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 	clock := &testClock{t: start}
-	e := newEnvWithClock(t, nil, clock.now)
+	e := newEnvWithClock(t, nil, clock.Now)
 	e.seedWords(t)
 	token, user := e.devSignIn(t, "learner", "")
 
@@ -581,7 +563,7 @@ func TestWordAnswerReplacedOnlyByLater(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 	clock := &testClock{t: start}
-	e := newEnvWithClock(t, nil, clock.now)
+	e := newEnvWithClock(t, nil, clock.Now)
 	e.seedWords(t)
 	token, _ := e.devSignIn(t, "learn-replace", "")
 	session := e.startWords(t, token)
@@ -687,7 +669,7 @@ func TestLearnWordsKnown(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 	clock := &testClock{t: start}
-	e := newEnvWithClock(t, nil, clock.now)
+	e := newEnvWithClock(t, nil, clock.Now)
 	e.seedWords(t)
 	token, user := e.devSignIn(t, "knower", "")
 	session := e.startWords(t, token)
@@ -852,7 +834,7 @@ func TestLearnWordsKnownInAnotherSession(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 	clock := &testClock{t: start}
-	e := newEnvWithClock(t, nil, clock.now)
+	e := newEnvWithClock(t, nil, clock.Now)
 	e.seedWords(t)
 	token, user := e.devSignIn(t, "two-sessions", "")
 	first := e.startWords(t, token)

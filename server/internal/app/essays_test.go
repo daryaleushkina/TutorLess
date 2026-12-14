@@ -32,10 +32,10 @@ func essayText(words int) string {
 }
 
 // newEssayEnv — сервер с оценщиком по mutate, набором разработки, формой пробника и четырьмя одобренными темами.
-func newEssayEnv(t *testing.T, mutate func(*config.Config), opts ...service.Option) (*env, *mockClock) {
+func newEssayEnv(t *testing.T, mutate func(*config.Config), opts ...service.Option) (*env, *testClock) {
 	t.Helper()
 	// Минутой вперёд: регистрация в тесте ставит created_at часами базы, и период лимита начинается с неё.
-	clock := &mockClock{now: time.Now().UTC().Add(time.Minute).Truncate(time.Second)}
+	clock := &testClock{t: time.Now().UTC().Add(time.Minute).Truncate(time.Second)}
 	e := newEnvWithClock(t, mutate, clock.Now, opts...)
 	e.seed(t)
 	form, err := devseed.LoadMockForm()
@@ -769,7 +769,7 @@ func TestEssayTopicMetaAndOverlongRewrite(t *testing.T) {
 // эссе с другого устройства, потом отпускает модель (close(api.release)) и читает ответ из done.
 type heldRewrite struct {
 	e     *env
-	clock *mockClock
+	clock *testClock
 	api   *fakeClaude
 	token string
 	id    string

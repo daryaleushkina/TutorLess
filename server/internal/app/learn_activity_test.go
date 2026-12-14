@@ -11,7 +11,7 @@ func TestLearnWordsActivity(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	clock := &testClock{t: start}
-	e := newEnvWithClock(t, nil, clock.now)
+	e := newEnvWithClock(t, nil, clock.Now)
 	e.seed(t)
 	e.seedWords(t)
 	token, user := e.devSignIn(t, "learn-activity", "")

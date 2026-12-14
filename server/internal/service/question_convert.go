@@ -79,14 +79,6 @@ type questionMeta struct {
 	TheoryMinutes int
 }
 
-// optMinutes — theoryMinutes в договоре: только у темы со статьёй.
-func optMinutes(minutes int) api.OptInt {
-	if minutes <= 0 {
-		return api.OptInt{}
-	}
-	return api.NewOptInt(minutes)
-}
-
 // apiQuestion — задание в виде договора. Одно преобразование на задания тренировки и мини-проверки теории: клиент
 // показывает и проверяет их одним экраном.
 func apiQuestion(m questionMeta, q training.Question) api.Question {

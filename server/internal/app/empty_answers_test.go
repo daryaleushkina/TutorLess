@@ -16,7 +16,7 @@ func TestEmptyCheckAnswerIsNotAMistake(t *testing.T) {
 	midnight := time.Date(wall.Year(), wall.Month(), wall.Day(), 0, 0, 0, 0, time.UTC)
 	monday := midnight.AddDate(0, 0, -(int(midnight.Weekday())+6)%7)
 	// Среда недели: вся фикстура — в этой неделе и в прошлом.
-	clock := &mockClock{now: monday.Add(57 * time.Hour)}
+	clock := &testClock{t: monday.Add(57 * time.Hour)}
 	e := newEnvWithClock(t, nil, clock.Now)
 	e.seed(t)
 	token, _ := e.devSignIn(t, "empty-answer", "")

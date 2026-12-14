@@ -126,7 +126,7 @@ func TestTelegramSessionIdle(t *testing.T) {
 // как сессия живёт простоем, продлевается работой и протухает (ревью s1 качество п. 3).
 func TestSessionLivesByServiceClock(t *testing.T) {
 	t.Parallel()
-	clock := &mockClock{now: time.Now().UTC().Add(-90 * 24 * time.Hour).Truncate(time.Second)}
+	clock := &testClock{t: time.Now().UTC().Add(-90 * 24 * time.Hour).Truncate(time.Second)}
 	e := newEnvWithClock(t, nil, clock.Now)
 	token, _ := e.devSignIn(t, "clock-session", "")
 	me := func() int { return e.do(t, call{method: "GET", path: "/api/me", bearer: token}).status }

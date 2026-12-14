@@ -16,7 +16,7 @@ func TestWordsDueByLocalDay(t *testing.T) {
 	}
 	start := time.Date(2026, 12, 7, 9, 5, 0, 0, moscow)
 	clock := &testClock{t: start}
-	e := newEnvWithClock(t, nil, clock.now)
+	e := newEnvWithClock(t, nil, clock.Now)
 	e.seedWords(t)
 	token, user := e.devSignIn(t, "local-day", "")
 	const tz = "?exam=gre&tz=Europe/Moscow"

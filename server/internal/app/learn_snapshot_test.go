@@ -15,7 +15,7 @@ func TestWordSnapshotTrimKeepsSummary(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 	clock := &testClock{t: start}
-	e := newEnvWithClock(t, nil, clock.now)
+	e := newEnvWithClock(t, nil, clock.Now)
 	e.seedWords(t)
 	token, user := e.devSignIn(t, "snapshot-trim", "")
 	session := e.startWords(t, token)
@@ -40,7 +40,7 @@ func TestWordSnapshotTrimKeepsSummary(t *testing.T) {
 
 	// Прошло 90 дней: уборщик стирает снимок, итог остаётся.
 	e.exec(t, `UPDATE word_sessions SET started_at = started_at - interval '91 days', finished_at = finished_at - interval '91 days' WHERE id = $1`, id)
-	n, err := db.New(e.pool).TrimOldWordSessions(t.Context(), clock.now().Add(-service.WordSnapshotRetention))
+	n, err := db.New(e.pool).TrimOldWordSessions(t.Context(), clock.Now().Add(-service.WordSnapshotRetention))
 	if err != nil || n != 1 {
 		t.Fatalf("trimmed %d: %v", n, err)
 	}
@@ -55,7 +55,7 @@ func TestWordSnapshotTrimKeepsSummary(t *testing.T) {
 	known := map[string]any{"answers": []any{}, "known": []any{map[string]any{"wordId": newWord, "markedAt": end.Format(time.RFC3339)}}}
 	wantError(t, e.do(t, call{method: "POST", path: "/api/words/sessions/" + id + "/answers", bearer: token, body: known}), http.StatusConflict, "word_session_finished")
 	// Повторный проход уборщика ничего не трогает.
-	if n, err := db.New(e.pool).TrimOldWordSessions(t.Context(), clock.now().Add(-service.WordSnapshotRetention)); err != nil || n != 0 {
+	if n, err := db.New(e.pool).TrimOldWordSessions(t.Context(), clock.Now().Add(-service.WordSnapshotRetention)); err != nil || n != 0 {
 		t.Fatalf("second trim %d: %v", n, err)
 	}
 }
@@ -66,7 +66,7 @@ func TestWordFinishOfOldCodeSession(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 	clock := &testClock{t: start}
-	e := newEnvWithClock(t, nil, clock.now)
+	e := newEnvWithClock(t, nil, clock.Now)
 	e.seedWords(t)
 	token, _ := e.devSignIn(t, "old-code-finish", "")
 	id := e.startWords(t, token)["id"].(string)
@@ -87,7 +87,7 @@ func TestWordFinishWithAnUnknownZone(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 	clock := &testClock{t: start}
-	e := newEnvWithClock(t, nil, clock.now)
+	e := newEnvWithClock(t, nil, clock.Now)
 	e.seedWords(t)
 	token, _ := e.devSignIn(t, "unknown-zone", "")
 	id := e.startWords(t, token)["id"].(string)

@@ -103,10 +103,3 @@ func (s *Service) ReportClientError(ctx context.Context, req *api.ClientError) e
 	}
 	return nil
 }
-
-func optPtr(o api.OptString) *string {
-	if v, ok := o.Get(); ok {
-		return &v
-	}
-	return nil
-}

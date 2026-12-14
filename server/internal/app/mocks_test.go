@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -20,27 +19,9 @@ import (
 // allCaps — веб объявляет все типы, тексты и рисунки; пробник без них не начинается.
 var allCaps = map[string]string{"X-Training-Capabilities": "text_completion,sentence_equivalence,quantitative_comparison,multiple_choice,multiple_choice_multi,numeric_entry,select_in_passage,passage,figure"}
 
-// mockClock — часы сервера, которые тест двигает сам: таймер пробника считается по ним.
-type mockClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *mockClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *mockClock) advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
-
-func newMockEnv(t *testing.T) (*env, *mockClock, mockform.Form) {
+func newMockEnv(t *testing.T) (*env, *testClock, mockform.Form) {
 	t.Helper()
-	clock := &mockClock{now: time.Now().UTC().Truncate(time.Second)}
+	clock := &testClock{t: time.Now().UTC().Truncate(time.Second)}
 	e := newEnvWithClock(t, nil, clock.Now)
 	e.seed(t)
 	form, err := devseed.LoadMockForm()
@@ -146,7 +127,7 @@ func (e *env) answerSection(t *testing.T, token, attempt string, form mockform.F
 	}
 }
 
-func (e *env) runSection(t *testing.T, token, attempt string, form mockform.Form, clock *mockClock, part string, correct int) map[string]any {
+func (e *env) runSection(t *testing.T, token, attempt string, form mockform.Form, clock *testClock, part string, correct int) map[string]any {
 	t.Helper()
 	a := e.mockPart(t, token, attempt, part, "start", nil)
 	e.answerSection(t, token, attempt, form, partOf(t, a, part), correct, clock.Now())
@@ -738,23 +719,23 @@ func failWrites(table, ops string) string {
 // Сбой базы на каждом шаге пробника — 500 internal, а не частичная запись или выдуманный ответ.
 func TestMockStorageFailures(t *testing.T) {
 	t.Parallel()
-	type step = func(t *testing.T, e *env, token, id string, form mockform.Form, clock *mockClock) resp
+	type step = func(t *testing.T, e *env, token, id string, form mockform.Form, clock *testClock) resp
 	get := func(path string) step {
-		return func(t *testing.T, e *env, token, id string, _ mockform.Form, _ *mockClock) resp {
+		return func(t *testing.T, e *env, token, id string, _ mockform.Form, _ *testClock) resp {
 			return e.mockCall(t, token, "GET", strings.ReplaceAll(path, "{id}", id), nil)
 		}
 	}
 	post := func(path string, body any) step {
-		return func(t *testing.T, e *env, token, id string, _ mockform.Form, _ *mockClock) resp {
+		return func(t *testing.T, e *env, token, id string, _ mockform.Form, _ *testClock) resp {
 			return e.mockCall(t, token, "POST", strings.ReplaceAll(path, "{id}", id), body)
 		}
 	}
 	finish := map[string]any{"finishedAt": time.Now().Format(time.RFC3339Nano), "timedOut": false}
-	answers := func(t *testing.T, e *env, token, id string, form mockform.Form, clock *mockClock) resp {
+	answers := func(t *testing.T, e *env, token, id string, form mockform.Form, clock *testClock) resp {
 		return e.mockCall(t, token, "POST", "/api/mocks/attempts/"+id+"/parts/verbal1/answers",
 			map[string]any{"answers": []any{keyAnswer(t, form, form.Layout.Verbal.S1[0].String(), 0, true, clock.Now())}})
 	}
-	essay := func(t *testing.T, e *env, token, id string, _ mockform.Form, clock *mockClock) resp {
+	essay := func(t *testing.T, e *env, token, id string, _ mockform.Form, clock *testClock) resp {
 		return e.do(t, call{
 			method: "PUT", path: "/api/mocks/attempts/" + id + "/essay", bearer: token,
 			body: map[string]any{"body": "text", "savedAt": clock.Now().Format(time.RFC3339Nano)},

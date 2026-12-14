@@ -85,10 +85,10 @@ func loadMockAttempt(ctx context.Context, q *db.Queries, row db.GetMockAttemptRo
 	if a.answers, err = q.ListMockAnswers(ctx, row.ID); err != nil {
 		return mockAttempt{}, fmt.Errorf("list mock answers: %w", err)
 	}
-	essay, err := q.GetMockEssay(ctx, row.ID)
+	stored, err := q.GetMockEssay(ctx, row.ID)
 	switch {
 	case err == nil:
-		a.essay = &essay
+		a.essay = &stored
 	case !errors.Is(err, pgx.ErrNoRows):
 		return mockAttempt{}, fmt.Errorf("get mock essay: %w", err)
 	}

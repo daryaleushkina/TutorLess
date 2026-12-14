@@ -814,20 +814,6 @@ func wordSummaryOf(ws db.WordSession, cards []wordlearn.Card, results map[uuid.U
 	return out
 }
 
-func optAudioKey(v string) api.OptAudioKey {
-	if v == "" {
-		return api.OptAudioKey{}
-	}
-	return api.NewOptAudioKey(api.AudioKey(v))
-}
-
-func optString(v string) api.OptString {
-	if v == "" {
-		return api.OptString{}
-	}
-	return api.NewOptString(v)
-}
-
 func nonNil(v []string) []string {
 	if v == nil {
 		return []string{}

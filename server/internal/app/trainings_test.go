@@ -639,7 +639,7 @@ func TestCheckTrainingTimesOut(t *testing.T) {
 // serverNow — момент ответа, а не начала, и на старте, и при чтении, и при повторе старта с тем же ключом.
 func TestTrainingSessionCarriesServerClock(t *testing.T) {
 	t.Parallel()
-	clock := &mockClock{now: time.Now().UTC().Truncate(time.Second)}
+	clock := &testClock{t: time.Now().UTC().Truncate(time.Second)}
 	e := newEnvWithClock(t, nil, clock.Now)
 	e.seed(t)
 	token, _ := e.devSignIn(t, "server-clock", "")

@@ -81,13 +81,6 @@ func apiTexts(list []training.Text) []api.LocalizedText {
 	return out
 }
 
-func optText(t *training.Text) api.OptLocalizedText {
-	if t == nil {
-		return api.OptLocalizedText{}
-	}
-	return api.NewOptLocalizedText(apiText(*t))
-}
-
 // apiTheoryBlock — блок в виде договора: у каждого вида только его поля (их проверил импорт).
 func apiTheoryBlock(b theory.Block, meta questionMeta) api.TheoryBlock {
 	out := api.TheoryBlock{
