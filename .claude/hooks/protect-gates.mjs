@@ -65,8 +65,10 @@ const BROAD_CODE = new RegExp(
     // from shutil import rmtree (обзор 13.12.2026). Не после точки: regex.exec() — не запуск. Пробел перед скобкой — тоже
     // вызов: rmSync ('scripts') (обзор 14.12.2026); слова текста сюда не доходят — строки и комментарии уже вырезаны.
     // chmod и chown папки над гейтом закрывают к нему доступ, как и удаление (обзор 14.12.2026).
-    // from os import system, popen; from subprocess import check_output — запуск оболочки (обзор 14.12.2026).
-    String.raw`(?:^|[^.\w])(?:exec\w*|system|popen\w*|getoutput|getstatusoutput|check_output|check_call|spawn\w*|fork|rm|rmdir|cp|readdir|opendir|rmSync|rmdirSync|renameSync|cpSync|readdirSync|opendirSync|rmtree|removedirs|copytree|move|rename|renames|chdir|walk|scandir|listdir|l?chmod|l?chown|l?chmodSync|l?chownSync)\s*\(`,
+    // from os import system, popen; from subprocess import check_output, system2 в R — запуск оболочки; unlink(…,
+    // recursive = TRUE) в R удаляет папку (обзор 14.12.2026).
+    String.raw`\bunlink\s*\([^)]*\brecursive\s*=`,
+    String.raw`(?:^|[^.\w])(?:exec\w*|system2?|popen\w*|getoutput|getstatusoutput|check_output|check_call|spawn\w*|fork|rm|rmdir|cp|readdir|opendir|rmSync|rmdirSync|renameSync|cpSync|readdirSync|opendirSync|rmtree|removedirs|copytree|move|rename|renames|chdir|walk|scandir|listdir|l?chmod|l?chown|l?chmodSync|l?chownSync)\s*\(`,
     // Метод: p.rename(…) у Path('scripts'), cp.execSync(…), dir.iterdir(), require('fs').rm(…) — те же операции, что и
     // вызовом без префикса (обзор 14.12.2026: require('fs').rm('scripts', …) шло как простая запись). str.replace() и
     // regex.exec() сюда не входят — это не перенос и не запуск.
@@ -654,6 +656,23 @@ function broadCode(text) {
 /** Слово кода похоже на маску пути: есть косая черта и хотя бы одна часть без * ? [ (scripts/*\/gate, а не * или *\/). */
 const codeGlob = (/** @type {string} */ token) => token.includes('/') && token.split('/').some((part) => part && !/[*?[]/.test(part));
 
+/**
+ * Что под папкой find (или шаблона xargs -I). Папка над деревьями (~/work/tutorless) — охраняемое каждого checkout ниже;
+ * обход упёрся в предел — не знаем (null).
+ * @param {string} start @param {Required<Deps>} deps
+ * @returns {string[] | null}
+ */
+function underFind(start, deps) {
+  const where = deps.locate(start);
+  if (where) return protectedUnder(start, lower(where.rel));
+  const below = dirsBelow(start, 2, (d) => fs.existsSync(path.join(d, '.claude/hooks/protect-gates.mjs')) && fs.existsSync(path.join(d, 'AGENTS.md')));
+  if (below.truncated) return null;
+  // Известные checkout глубже двух уровней (find ~ -name gate -delete из сессии в ~/work/tutorless) — тоже под ней.
+  const real = realDir(start);
+  const deeper = knownRoots(deps).filter((root) => root.startsWith(`${real}/`) && !below.found.includes(root));
+  return [...below.found, ...deeper].flatMap((root) => protectedUnder(root, ''));
+}
+
 function decideBash(command, deps) {
   if (typeof command !== 'string' || !command.trim()) return null;
   const ask = (/** @type {string} */ op, /** @type {string} */ shown, /** @type {string} */ why) => `Команда пишет в ${shown} (${op}) — ${why}`;
@@ -689,18 +708,6 @@ function decideBash(command, deps) {
     const value = text.toLowerCase();
     const found = markers.find((m) => value.includes(m));
     return found ? ask(op, shown, `путь не известен заранее, а в нём ${found}.`) : null;
-  };
-  // Что под папкой find (или шаблона xargs -I). Папка над деревьями (~/work/tutorless) — охраняемое каждого checkout
-  // ниже; обход упёрся в предел — не знаем (null), спрашиваем.
-  const underFind = (/** @type {string} */ start) => {
-    const where = deps.locate(start);
-    if (where) return protectedUnder(start, lower(where.rel));
-    const below = dirsBelow(start, 2, (d) => fs.existsSync(path.join(d, '.claude/hooks/protect-gates.mjs')) && fs.existsSync(path.join(d, 'AGENTS.md')));
-    if (below.truncated) return null;
-    // Известные checkout глубже двух уровней (find ~ -name gate -delete из сессии в ~/work/tutorless) — тоже под ней.
-    const real = realDir(start);
-    const deeper = knownRoots(deps).filter((root) => root.startsWith(`${real}/`) && !below.found.includes(root));
-    return [...below.found, ...deeper].flatMap((root) => protectedUnder(root, ''));
   };
   // Охраняемое известных checkout (папка команды и папка сессии): с ним сверяем пути из неизвестной папки (cd -, popd).
   /** @type {string[] | null} */
@@ -752,7 +759,7 @@ function decideBash(command, deps) {
     }
     if (target.under) {
       for (const start of paths) {
-        const found = underFind(start);
+        const found = underFind(start, deps);
         if (found === null) return ask(target.op, start, 'find по большой папке: что он найдёт, заранее не проверить.');
         for (const candidate of found) {
           const reason = check(candidate, target.op);
@@ -871,7 +878,10 @@ export function gateWrites(input, options) {
   for (const target of scan.targets) {
     if (target.role === 'read') continue;
     const follow = target.role === 'link' || !NO_FOLLOW.test(target.op);
-    for (const abs of expandTarget(target) ?? []) add(abs, ANCESTORS, follow);
+    // find .. -path '*/scripts/hooks/gate' -exec sed -i … {} +: правит гейт каждого дерева под папкой (обзор
+    // 14.12.2026) — строка каждому, как в decideBash.
+    const paths = expandTarget(target) ?? [];
+    for (const abs of target.under ? paths.flatMap((start) => underFind(start, deps) ?? []) : paths) add(abs, ANCESTORS, follow);
   }
   // Код интерпретатора и конвейер в оболочку — с теми же папками над гейтом, что у его уровня кода.
   for (const { text, dir, code } of scan.opaque) {

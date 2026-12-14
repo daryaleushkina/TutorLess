@@ -350,10 +350,14 @@ const READERS = /\b(?:read|mapfile|readarray|getopts)\b([^;&|\n]*)/g;
 function literalAssignments(text) {
   /** @type {Map<string, Assigned & { first: number }>} */
   const entries = new Map();
-  const entry = (/** @type {string} */ name, /** @type {number} */ at, initial = true) => {
+  // Исходное значение — из окружения. У for оно остаётся вариантом, если задано: цикл в невыполненной ветке (if false;
+  // then for f in /tmp/safe; …; fi) или с пустым списком переменную не меняет (обзор 14.12.2026). Незаданное — пустое
+  // слово, им ничего не испортить, а в теле цикла его и не бывает.
+  const entry = (/** @type {string} */ name, /** @type {number} */ at, loop = false) => {
     let found = entries.get(name);
     if (!found) {
-      found = { values: initial ? [process.env[name] ?? ''] : [], texts: [], deferred: 0, seen: 0, scanned: [], first: at };
+      const initial = loop && process.env[name] === undefined ? [] : [process.env[name] ?? ''];
+      found = { values: initial, texts: [], deferred: 0, seen: 0, scanned: [], first: at };
       entries.set(name, found);
     }
     return found;
@@ -375,7 +379,7 @@ function literalAssignments(text) {
   for (const m of text.matchAll(FOR_LOOP)) {
     const words = m[2] === undefined ? null : m[2].trim().split(/\s+/).filter(Boolean);
     const literal = words && words.every((w) => LITERAL_WORD.test(w)) ? words.map((w) => w.replace(/^(['"])(.*)\1$/, '$2')) : null;
-    const e = entry(m[1] ?? '', m.index ?? 0, false);
+    const e = entry(m[1] ?? '', m.index ?? 0, true);
     merge(e, literal);
     e.texts.push((m[2] ?? '').slice(0, 400));
   }
@@ -770,7 +774,9 @@ function classify(name, words, command, places, out, budget, depth, top) {
     // -e/-f в связке или слитно (-es/94/1/, -ffile, -ie у GNU — тоже может быть так): выражение дано опцией.
     // yq v4 берёт выражение и из файла: --from-file (обзор 14.12.2026) — тогда первый операнд уже YAML, а не выражение.
     const scripted = args.some((word) => /^-[A-Za-z]*[ef]/.test(word.value) || /^--(?:expression|file|from-file)(?:=|$)/.test(word.value));
-    const script = scripted ? -1 : files.findIndex((word) => !word.unknown);
+    // yq v4 без выражения (yq -i -P deploy.yml) форматирует файл: единственный операнд — файл, а не выражение (обзор
+    // 14.12.2026). У sed выражение обязательно.
+    const script = scripted || (name === 'yq' && files.length < 2) ? -1 : files.findIndex((word) => !word.unknown);
     return targets(`${name} -i`, files.filter((_word, i) => i !== script));
   }
   // Без -i код perl и ruby смотрит interpreterWrites ниже (open(F, '>…') и т. п.).

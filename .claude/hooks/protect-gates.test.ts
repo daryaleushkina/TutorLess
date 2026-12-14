@@ -600,7 +600,11 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
   it.each([
     ['yq -i --from-file=/tmp/edit.yq .github/workflows/deploy.yml', '.github/workflows/deploy.yml'],
     ['yq -i --from-file /tmp/edit.yq .github/workflows/deploy.yml', '.github/workflows/deploy.yml'],
-  ])('yq --from-file: %s', (command, shown) => {
+    // Пятый круг 14.12.2026: у yq v4 выражение необязательно — единственный операнд и есть файл.
+    ['yq -i -P .github/workflows/deploy.yml', '.github/workflows/deploy.yml'],
+    // Пятый круг: unlink(…, recursive = TRUE) в R удаляет папку — код второго уровня.
+    [`Rscript -e "unlink('scripts', recursive = TRUE)"`, 'scripts'],
+  ])('yq без выражения в операндах и R: %s', (command, shown) => {
     expect(hook(bash(command)).reason).toContain(shown);
   });
 
@@ -926,6 +930,16 @@ describe('protect-gates как процесс: дыры ревью', SLOW, () =>
     } finally {
       fs.rmSync(link, { force: true });
     }
+  });
+
+  // Пятый круг 14.12.2026: find по папке над деревьями правит гейт каждого — строка каждому.
+  it('журнал: find по папке над деревьями с правкой на месте — строка каждому дереву', () => {
+    hook(bash(`find .. -path '*/scripts/hooks/gate' -exec sed -i '' 's/94.0/50/' {} +`));
+    const trees = fs.readFileSync(path.join(tmp, 'gate-edits.log'), 'utf8').trim().split('\n').map((line) => (JSON.parse(line) as { tree: string }).tree);
+    // Все checkout TutorLess под папкой (другие тесты набора добавляют свои), но не чужой проект.
+    const checkouts = fs.readdirSync(tmp).filter((name) => fs.existsSync(path.join(tmp, name, '.claude/hooks/protect-gates.mjs')) && fs.existsSync(path.join(tmp, name, 'AGENTS.md')));
+    expect(checkouts).toEqual(expect.arrayContaining(['TutorLess', 'TutorLess-fix-x']));
+    expect([...new Set(trees)].sort()).toEqual(checkouts.sort());
   });
 
   it('журнал: общая папка git своего checkout из него же — одна строка', () => {

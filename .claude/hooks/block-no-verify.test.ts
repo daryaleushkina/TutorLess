@@ -163,6 +163,22 @@ describe('block-no-verify: обходы без --no-verify в самой ком�
     expect(decide(asTool(command, REPO))).toMatch(/^Обход git-хуков запрещён: .*отключает хуки проекта\./);
   });
 
+  // Обзор 14.12.2026: for в невыполненной ветке (или с пустым списком) переменную не меняет — остаётся значение из
+  // окружения.
+  it.each([
+    'if false; then for f in /tmp/safe; do :; done; fi; chmod -x "$f"',
+    'for f in $(cat /dev/null); do :; done; chmod -x "$f"',
+  ])('значение переменной из окружения переживает цикл, который мог не выполниться: %s', (command) => {
+    const before = process.env.f;
+    process.env.f = 'scripts/hooks/pre-push';
+    try {
+      expect(decide(asTool(command, REPO))).toMatch(/^Обход git-хуков запрещён: .*отключает хуки проекта\./);
+    } finally {
+      if (before === undefined) delete process.env.f;
+      else process.env.f = before;
+    }
+  });
+
   it.each([
     'git status',
     'git diff --stat',
