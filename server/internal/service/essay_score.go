@@ -39,7 +39,7 @@ func essayGate(e db.Essay) (essayInput, error) {
 		return essayInput{}, err
 	}
 	body := e.Body
-	if e.Kind == "mock" {
+	if e.Kind == essay.KindMock {
 		var cut []string
 		body, cut = essay.CutMetaText(body)
 		in.ignored = append(in.ignored, cut...)
@@ -91,8 +91,8 @@ func (s *Service) evaluateEssay(ctx context.Context, u db.User, e db.Essay, minu
 		return nil, essayUnavailable()
 	}
 	task := essay.Task{Claim: in.claim, Instructions: in.instructions, User: s.essays.caller(u)}
-	run, existing, err := s.reserveEssay(ctx, essayReservation{user: u, kind: "score", params: db.CreateEssayEvaluationParams{
-		EssayID: e.ID, UserID: u.ID, Kind: "score", Model: scorer.Model(),
+	run, existing, err := s.reserveEssay(ctx, essayReservation{user: u, kind: essay.EvaluationScore, params: db.CreateEssayEvaluationParams{
+		EssayID: e.ID, UserID: u.ID, Kind: essay.EvaluationScore, Model: scorer.Model(),
 		PromptVersion: essay.ScorePromptVersion + "+" + essay.TipsPromptVersion, Locale: string(u.Locale),
 		EssayBody: in.body, Minutes: minutes, IgnoredFragments: in.ignored,
 		ReserveMicros: s.essays.price.ScoreReserve(task, in.body, string(u.Locale)),

@@ -69,3 +69,20 @@ sql:
             go_type: github.com/daryaleushkina/greprepapp/server/internal/content.Usage
           - column: topics.section
             go_type: github.com/daryaleushkina/greprepapp/server/internal/training.Section
+          # Виды и состояния эссе, части и ступени пробника — свои типы (ревью s2b п. 36).
+          - column: essays.kind
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/essay.Kind
+          - column: essay_evaluations.kind
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/essay.EvaluationKind
+          - column: essay_evaluations.status
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/essay.EvaluationStatus
+          - column: mock_parts.part
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/mock.Part
+          - column: mock_answers.part
+            go_type: github.com/daryaleushkina/greprepapp/server/internal/mock.Part
+          - column: mock_parts.stage
+            go_type:
+              import: github.com/daryaleushkina/greprepapp/server/internal/mock
+              type: Stage
+              pointer: true
+            nullable: true

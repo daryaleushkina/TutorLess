@@ -164,14 +164,14 @@ func (s *Service) essayAdmit(ctx context.Context) error {
 // essayRun — записанная идущая оценка: её id и вид («score» | «rewrite»), по виду — худшая цена.
 type essayRun struct {
 	id      uuid.UUID
-	kind    string
+	kind    essay.EvaluationKind
 	reserve int64 // худшая цена по размеру запроса (reserve_micros)
 }
 
 // essayReservation — что резервирует оценка.
 type essayReservation struct {
 	user   db.User
-	kind   string // "score" | "rewrite"
+	kind   essay.EvaluationKind
 	params db.CreateEssayEvaluationParams
 }
 
@@ -190,7 +190,7 @@ func (s *Service) reserveEssay(ctx context.Context, r essayReservation) (run ess
 		if _, err := ownEssay(tctx, q, r.user.ID, r.params.EssayID); err != nil {
 			return err
 		}
-		if r.kind == "score" {
+		if r.kind == essay.EvaluationScore {
 			last, err := q.LatestEssayScore(tctx, r.params.EssayID)
 			switch {
 			case err == nil && last.EssayBody == r.params.EssayBody:

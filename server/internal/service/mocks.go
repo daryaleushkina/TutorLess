@@ -60,7 +60,7 @@ type mockAttempt struct {
 
 func (a mockAttempt) part(p mock.Part) (db.MockPart, bool) {
 	for _, mp := range a.parts {
-		if mp.Part == string(p) {
+		if mp.Part == p {
 			return mp, true
 		}
 	}
@@ -68,14 +68,14 @@ func (a mockAttempt) part(p mock.Part) (db.MockPart, bool) {
 }
 
 func (a mockAttempt) answersOf(p mock.Part) []db.ListMockAnswerKeysRow {
-	return partRows(a.answers, p, func(r db.ListMockAnswerKeysRow) string { return r.Part })
+	return partRows(a.answers, p, func(r db.ListMockAnswerKeysRow) mock.Part { return r.Part })
 }
 
 // partRows — строки одной части попытки.
-func partRows[T any](rows []T, p mock.Part, partOf func(T) string) []T {
+func partRows[T any](rows []T, p mock.Part, partOf func(T) mock.Part) []T {
 	var out []T
 	for _, r := range rows {
-		if partOf(r) == string(p) {
+		if partOf(r) == p {
 			out = append(out, r)
 		}
 	}
@@ -166,7 +166,7 @@ func (s *Service) nextMockPart(ctx context.Context, attemptID uuid.UUID) (mock.P
 	}
 	for _, p := range parts {
 		if p.FinishedAt == nil {
-			return mock.Part(p.Part), nil
+			return p.Part, nil
 		}
 	}
 	return "", nil
@@ -266,13 +266,12 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 			return fmt.Errorf("create mock attempt: %w", err)
 		}
 		for i, part := range parts {
-			var stage *string
+			var stage *mock.Stage
 			if mock.First(part) {
-				v := string(mock.S1)
-				stage = &v
+				stage = new(mock.S1)
 			}
 			if err := q.CreateMockPart(tctx, db.CreateMockPartParams{
-				AttemptID: row.ID, Part: string(part), Position: i, Stage: stage, TimeLimitSeconds: int(mock.TimeLimit(part) / time.Second),
+				AttemptID: row.ID, Part: part, Position: i, Stage: stage, TimeLimitSeconds: int(mock.TimeLimit(part) / time.Second),
 			}); err != nil {
 				return fmt.Errorf("create mock part: %w", err)
 			}
@@ -336,7 +335,7 @@ func (s *Service) StartMockPart(ctx context.Context, params api.StartMockPartPar
 				return a, fmt.Errorf("mock part %s has no stage before start", part)
 			}
 			n, err := q.CreateMockAnswers(ctx, db.CreateMockAnswersParams{
-				AttemptID: a.row.ID, Part: target.Part, Measure: string(measure), Stage: *target.Stage,
+				AttemptID: a.row.ID, Part: target.Part, Measure: string(measure), Stage: string(*target.Stage),
 			})
 			if err != nil {
 				return a, fmt.Errorf("create mock answers: %w", err)
@@ -655,7 +654,7 @@ func (s *Service) closeMockPart(ctx context.Context, q *db.Queries, a mockAttemp
 	if n == 0 {
 		return a, nil
 	}
-	part := mock.Part(target.Part)
+	part := target.Part
 	if measure, ok := mock.MeasureOf(part); ok && mock.First(part) {
 		correct := 0
 		for _, r := range a.answersOf(part) {
@@ -665,7 +664,7 @@ func (s *Service) closeMockPart(ctx context.Context, q *db.Queries, a mockAttemp
 		}
 		if _, has := a.part(mock.Second(part)); has {
 			if err := q.SetMockPartStage(ctx, db.SetMockPartStageParams{
-				AttemptID: a.row.ID, Part: string(mock.Second(part)), Stage: new(string(mock.Route(measure, correct))),
+				AttemptID: a.row.ID, Part: mock.Second(part), Stage: new(mock.Route(measure, correct)),
 			}); err != nil {
 				return a, fmt.Errorf("route second section: %w", err)
 			}
@@ -761,9 +760,9 @@ func (s *Service) mockMeasures(ctx context.Context, q *db.Queries, a mockAttempt
 func mockSection(a mockAttempt, mp db.MockPart) (mock.Section, error) {
 	sec := mock.Section{Finished: mp.FinishedAt != nil}
 	if mp.Stage != nil {
-		sec.Stage = mock.Stage(*mp.Stage)
+		sec.Stage = *mp.Stage
 	}
-	for _, r := range a.answersOf(mock.Part(mp.Part)) {
+	for _, r := range a.answersOf(mp.Part) {
 		given, err := storedResponse(r.OptionIds, r.NumericAnswer, r.SentenceID)
 		if err != nil {
 			return mock.Section{}, fmt.Errorf("%s position %d: %w", mp.Part, r.Position, err)
@@ -842,7 +841,7 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 	}
 	var repeated []training.Section
 	for _, part := range repeatedParts {
-		if m, ok := mock.MeasureOf(mock.Part(part)); ok {
+		if m, ok := mock.MeasureOf(part); ok {
 			repeated = append(repeated, m)
 		}
 	}
@@ -966,7 +965,7 @@ func mockAttemptView(ctx context.Context, q *db.Queries, a mockAttempt, now time
 		out.FinishedAt = api.NewOptDateTime(*a.row.FinishedAt)
 	}
 	for _, mp := range a.parts {
-		part := mock.Part(mp.Part)
+		part := mp.Part
 		view := api.MockPart{
 			Part: api.MockPartName(part), TimeLimitSeconds: mp.TimeLimitSeconds, Questions: mock.Questions(part), TimedOut: mp.TimedOut,
 		}
@@ -1000,7 +999,7 @@ func mockAttemptView(ctx context.Context, q *db.Queries, a mockAttempt, now time
 			view.Essay = api.NewOptMockEssayPart(part)
 		}
 		if mp.StartedAt != nil {
-			rows := partRows(items, part, func(r db.ListMockAnswersRow) string { return r.Part })
+			rows := partRows(items, part, func(r db.ListMockAnswersRow) mock.Part { return r.Part })
 			view.Items = make([]api.MockItem, 0, len(rows))
 			for _, r := range rows {
 				item, err := mockItem(r, closed)

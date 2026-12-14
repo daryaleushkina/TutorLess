@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
+	"github.com/daryaleushkina/greprepapp/server/internal/mock"
 	"github.com/google/uuid"
 )
 
@@ -23,7 +24,7 @@ ORDER BY i.position
 
 type CreateMockAnswersParams struct {
 	AttemptID uuid.UUID
-	Part      string
+	Part      mock.Part
 	Measure   string
 	Stage     string
 }
@@ -152,9 +153,9 @@ INSERT INTO mock_parts (attempt_id, part, position, stage, time_limit_seconds) V
 
 type CreateMockPartParams struct {
 	AttemptID        uuid.UUID
-	Part             string
+	Part             mock.Part
 	Position         int
-	Stage            *string
+	Stage            *mock.Stage
 	TimeLimitSeconds int
 }
 
@@ -206,7 +207,7 @@ type FinishMockPartParams struct {
 	FinishedAt *time.Time
 	TimedOut   bool
 	AttemptID  uuid.UUID
-	Part       string
+	Part       mock.Part
 }
 
 func (q *Queries) FinishMockPart(ctx context.Context, arg FinishMockPartParams) (int64, error) {
@@ -406,7 +407,7 @@ ORDER BY mp.position, a.position
 `
 
 type ListMockAnswerKeysRow struct {
-	Part                  string
+	Part                  mock.Part
 	Position              int
 	QuestionID            uuid.UUID
 	OptionIds             []string
@@ -481,7 +482,7 @@ ORDER BY mp.position, a.position
 `
 
 type ListMockAnswersRow struct {
-	Part          string
+	Part          mock.Part
 	Position      int
 	QuestionID    uuid.UUID
 	OptionIds     []string
@@ -925,7 +926,7 @@ type MockRepeatedPartsParams struct {
 // Части этой формы, которые человек уже начинал в прежних попытках: вопросы их мер знакомы. Мера части — mock.MeasureOf
 // в Go; начатая часть — та, где есть вопросы (их пишет старт части). По частям попытки, а не по ответам с заданиями и
 // темами (ревью s2b п. 34: 1198 → 71 буфер).
-func (q *Queries) MockRepeatedParts(ctx context.Context, arg MockRepeatedPartsParams) ([]string, error) {
+func (q *Queries) MockRepeatedParts(ctx context.Context, arg MockRepeatedPartsParams) ([]mock.Part, error) {
 	rows, err := q.db.Query(ctx, mockRepeatedParts,
 		arg.UserID,
 		arg.FormID,
@@ -936,9 +937,9 @@ func (q *Queries) MockRepeatedParts(ctx context.Context, arg MockRepeatedPartsPa
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []mock.Part{}
 	for rows.Next() {
-		var part string
+		var part mock.Part
 		if err := rows.Scan(&part); err != nil {
 			return nil, err
 		}
@@ -963,7 +964,7 @@ WHERE m.attempt_id = $1 AND m.part = $2 AND m.position = a.position
 
 type SaveMockAnswersParams struct {
 	AttemptID uuid.UUID
-	Part      string
+	Part      mock.Part
 	Answers   []byte
 }
 
@@ -1091,8 +1092,8 @@ UPDATE mock_parts SET stage = $3 WHERE attempt_id = $1 AND part = $2 AND stage I
 
 type SetMockPartStageParams struct {
 	AttemptID uuid.UUID
-	Part      string
-	Stage     *string
+	Part      mock.Part
+	Stage     *mock.Stage
 }
 
 func (q *Queries) SetMockPartStage(ctx context.Context, arg SetMockPartStageParams) error {
@@ -1109,7 +1110,7 @@ type StartMockPartParams struct {
 	StartedAt *time.Time
 	Deadline  *time.Time
 	AttemptID uuid.UUID
-	Part      string
+	Part      mock.Part
 }
 
 func (q *Queries) StartMockPart(ctx context.Context, arg StartMockPartParams) (int64, error) {

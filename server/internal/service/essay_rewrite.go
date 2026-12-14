@@ -68,8 +68,8 @@ func (s *Service) RewriteEssayParagraph(ctx context.Context, req *api.EssayRewri
 	task := essay.Task{Claim: essay.ModelText(e.Claim), Instructions: essay.ModelText(e.Instructions), User: s.essays.caller(p.user)}
 	modelBefore, modelAfter := essay.ModelText(before), essay.ModelText(after)
 	// Копию эссе проверка абзаца не хранит: её никто не читает, а это треть таблицы и лишние личные данные (п. 14).
-	run, _, err := s.reserveEssay(ctx, essayReservation{user: p.user, kind: "rewrite", params: db.CreateEssayEvaluationParams{
-		EssayID: e.ID, UserID: p.user.ID, Kind: "rewrite", Model: scorer.Model(), PromptVersion: essay.RewritePromptVersion,
+	run, _, err := s.reserveEssay(ctx, essayReservation{user: p.user, kind: essay.EvaluationRewrite, params: db.CreateEssayEvaluationParams{
+		EssayID: e.ID, UserID: p.user.ID, Kind: essay.EvaluationRewrite, Model: scorer.Model(), PromptVersion: essay.RewritePromptVersion,
 		Locale: string(p.user.Locale), EssayBody: "", Paragraph: &paragraph, BeforeText: &before, AfterText: &after,
 		IgnoredFragments: []string{},
 		ReserveMicros:    s.essays.price.RewriteReserve(task, tip, modelBefore, modelAfter, string(p.user.Locale)),

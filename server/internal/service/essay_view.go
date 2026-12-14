@@ -33,7 +33,7 @@ func ownTrainingEssay(ctx context.Context, q *db.Queries, userID, id uuid.UUID) 
 	if err != nil {
 		return db.Essay{}, err
 	}
-	if e.Kind != "training" {
+	if e.Kind != essay.KindTraining {
 		return db.Essay{}, essayReadOnly()
 	}
 	return e, nil

@@ -9,6 +9,8 @@ import (
 
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
+	"github.com/daryaleushkina/greprepapp/server/internal/essay"
+	"github.com/daryaleushkina/greprepapp/server/internal/mock"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -35,7 +37,7 @@ type ContentVersion struct {
 type Essay struct {
 	ID            uuid.UUID
 	UserID        uuid.UUID
-	Kind          string
+	Kind          essay.Kind
 	TopicID       *string
 	MockAttemptID *uuid.UUID
 	Claim         string
@@ -65,8 +67,8 @@ type EssayEvaluation struct {
 	ID               uuid.UUID
 	EssayID          *uuid.UUID
 	UserID           uuid.UUID
-	Kind             string
-	Status           string
+	Kind             essay.EvaluationKind
+	Status           essay.EvaluationStatus
 	Model            string
 	PromptVersion    string
 	Locale           string
@@ -174,7 +176,7 @@ type LearnableWord struct {
 
 type MockAnswer struct {
 	AttemptID     uuid.UUID
-	Part          string
+	Part          mock.Part
 	Position      int
 	QuestionID    uuid.UUID
 	OptionIds     []string
@@ -243,9 +245,9 @@ type MockFormItem struct {
 
 type MockPart struct {
 	AttemptID        uuid.UUID
-	Part             string
+	Part             mock.Part
 	Position         int
-	Stage            *string
+	Stage            *mock.Stage
 	TimeLimitSeconds int
 	StartedAt        *time.Time
 	Deadline         *time.Time

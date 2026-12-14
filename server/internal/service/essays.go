@@ -125,7 +125,7 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params ap
 	// границе сохранений.
 	now := s.now()
 	create := db.CreateEssayParams{
-		UserID: p.user.ID, Kind: "training", Words: new(0), Timed: req.Timed, StartedAt: now,
+		UserID: p.user.ID, Kind: essay.KindTraining, Words: new(0), Timed: req.Timed, StartedAt: now,
 		SavedAt: now.Add(-essaySaveSkew).Truncate(time.Second),
 	}
 	if hasClaim {
@@ -364,7 +364,7 @@ func (s *Service) EvaluateMockEssay(ctx context.Context, params api.EvaluateMock
 			return nil, essayTooShort()
 		}
 		e, err = s.q.CreateEssay(qctx, db.CreateEssayParams{
-			UserID: p.user.ID, Kind: "mock", MockAttemptID: &m.ID, Claim: m.EssayClaim,
+			UserID: p.user.ID, Kind: essay.KindMock, MockAttemptID: &m.ID, Claim: m.EssayClaim,
 			Instructions: m.EssayInstructions, Body: m.Body, Words: new(essay.CountWords(m.Body)), Timed: true,
 			StartedAt: *m.EssayStartedAt, SavedAt: *m.EssayStartedAt,
 		})

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
+	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/google/uuid"
 )
 
@@ -69,7 +70,7 @@ RETURNING id, user_id, kind, topic_id, mock_attempt_id, claim, instructions, bod
 
 type CreateEssayParams struct {
 	UserID        uuid.UUID
-	Kind          string
+	Kind          essay.Kind
 	TopicID       *string
 	MockAttemptID *uuid.UUID
 	Claim         string
@@ -126,7 +127,7 @@ RETURNING id, created_at
 type CreateEssayEvaluationParams struct {
 	EssayID          uuid.UUID
 	UserID           uuid.UUID
-	Kind             string
+	Kind             essay.EvaluationKind
 	Model            string
 	PromptVersion    string
 	Locale           string
@@ -215,7 +216,7 @@ SELECT EXISTS (
 
 type EssayEvaluationPendingParams struct {
 	EssayID      uuid.UUID
-	Kind         string
+	Kind         essay.EvaluationKind
 	PendingAfter time.Time
 }
 
@@ -828,7 +829,7 @@ type ListEssaysParams struct {
 
 type ListEssaysRow struct {
 	ID          uuid.UUID
-	Kind        string
+	Kind        essay.Kind
 	Claim       string
 	Words       *int
 	LegacyBody  string
