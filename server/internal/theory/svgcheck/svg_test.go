@@ -1,4 +1,4 @@
-package theory
+package svgcheck
 
 import (
 	"strings"
@@ -31,7 +31,7 @@ func TestValidateSVGAccepts(t *testing.T) {
 		wrap(`<polygon points="0,0 1,0 1,1" class="bold muted"/><ellipse cx="5" cy="5" rx="3" ry="2" class="area-accent"/>`),
 		wrap(`<g class="thin"><text x="1" y="1">A</text></g><text x="1" y="2" class="dashed">B<tspan>C</tspan></text>`),
 	} {
-		if err := validateSVG(svg); err != nil {
+		if err := Validate(svg); err != nil {
 			t.Errorf("%s: %v", svg, err)
 		}
 	}
@@ -131,7 +131,7 @@ func TestValidateSVGRejects(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			err := validateSVG(c.svg)
+			err := Validate(c.svg)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want an error with %q", err, c.want)
 			}

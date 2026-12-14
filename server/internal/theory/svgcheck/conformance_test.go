@@ -1,4 +1,4 @@
-package theory
+package svgcheck
 
 import (
 	"encoding/json"
@@ -26,12 +26,12 @@ type svgFixture struct {
 
 // svgGrammar — проверка сервера для каждого вида значения из файла случаев.
 var svgGrammar = map[string]func(string) error{
-	"number": anyNumber, "size": size, "points": points, "path": path, "transform": transform, "viewBox": viewBox,
+	"number": anyNumber, "size": size, "points": points, "path": pathData, "transform": transform, "viewBox": viewBox,
 }
 
 func loadSVGFixture(t *testing.T) svgFixture {
 	t.Helper()
-	raw, err := os.ReadFile("../../../api/conformance/svg.json")
+	raw, err := os.ReadFile("../../../../api/conformance/svg.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestSVGConformanceValues(t *testing.T) {
 func TestSVGConformanceDocuments(t *testing.T) {
 	t.Parallel()
 	for _, d := range loadSVGFixture(t).Documents {
-		if err := validateSVG(d.SVG); (err == nil) != d.Server {
+		if err := Validate(d.SVG); (err == nil) != d.Server {
 			t.Errorf("%s: server %v, got error %v", d.Name, d.Server, err)
 		}
 		// Схема, которую клиент не рисует, не может пройти импорт: иначе статья показала бы вместо схемы описание.

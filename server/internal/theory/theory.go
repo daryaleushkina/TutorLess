@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/strictjson"
+	"github.com/daryaleushkina/greprepapp/server/internal/theory/svgcheck"
 	"github.com/daryaleushkina/greprepapp/server/internal/training"
 )
 
@@ -186,7 +187,7 @@ func validateArticle(a Article, checks map[uuid.UUID]string) error {
 }
 
 func validateSection(topic string, s Section, checks map[uuid.UUID]string) error {
-	if err := text("title", s.Title, true); err != nil {
+	if err := richText("title", s.Title); err != nil {
 		return err
 	}
 	if len(s.Blocks) > maxBlocks {
@@ -259,7 +260,7 @@ func validateBlock(b Block, checks map[uuid.UUID]string) error {
 		if b.Text == nil {
 			return errors.New("text is required")
 		}
-		return text("text", *b.Text, true)
+		return richText("text", *b.Text)
 	case KindSteps:
 		return list(b.Items, minSteps, maxSteps)
 	case KindTraps:
@@ -276,20 +277,20 @@ func validateBlock(b Block, checks map[uuid.UUID]string) error {
 		if b.Solution == nil {
 			return errors.New("solution is required")
 		}
-		return text("solution", *b.Solution, true)
+		return richText("solution", *b.Solution)
 	case KindDiagram:
-		if err := validateSVG(b.SVG); err != nil {
+		if err := svgcheck.Validate(b.SVG); err != nil {
 			return err
 		}
 		if b.Alt == nil {
 			return errors.New("alt is required")
 		}
 		// alt читает экранный диктор как есть: формула там прозвучала бы сырой записью.
-		if err := text("alt", *b.Alt, false); err != nil {
+		if err := plainText("alt", *b.Alt); err != nil {
 			return err
 		}
 		if b.Caption != nil {
-			return text("caption", *b.Caption, true)
+			return richText("caption", *b.Caption)
 		}
 		return nil
 	default: // KindCheck
@@ -327,20 +328,31 @@ func fitsTopic(c Check, exam string, section training.Section) bool {
 	return training.ExamOf(c.Type) == exam && training.FitsSection(c.Type, section)
 }
 
-// text — строка на двух языках: обе непустые и в пределе; math — разметка формул \( … \) (training.MathSegments),
-// иначе формулы запрещены — поле рисуется простым текстом.
-func text(name string, t training.Text, math bool) error {
+// richText — строка на двух языках с формулами \( … \) (training.MathSegments): обе непустые и в пределе.
+func richText(name string, t training.Text) error {
+	return bilingual(name, t, func(s string) error {
+		_, err := training.MathSegments(s)
+		return err
+	})
+}
+
+// plainText — строка на двух языках без формул: поле рисуется простым текстом, и разметка \( … \) была бы видна как есть.
+func plainText(name string, t training.Text) error {
+	return bilingual(name, t, func(s string) error {
+		if strings.Contains(s, `\(`) || strings.Contains(s, `\)`) {
+			return fmt.Errorf("%w: formulas are not drawn here", training.ErrMath)
+		}
+		return nil
+	})
+}
+
+// bilingual — обе строки непустые, в пределе и проходят check.
+func bilingual(name string, t training.Text, check func(string) error) error {
 	for _, v := range []struct{ lang, s string }{{"ru", t.Ru}, {"en", t.En}} {
 		if strings.TrimSpace(v.s) == "" || utf8.RuneCountInString(v.s) > maxText {
 			return fmt.Errorf("%s %s must be 1..%d characters", name, v.lang, maxText)
 		}
-		if !math {
-			if strings.Contains(v.s, `\(`) || strings.Contains(v.s, `\)`) {
-				return fmt.Errorf("%s %s: %w: formulas are not drawn here", name, v.lang, training.ErrMath)
-			}
-			continue
-		}
-		if _, err := training.MathSegments(v.s); err != nil {
+		if err := check(v.s); err != nil {
 			return fmt.Errorf("%s %s: %w", name, v.lang, err)
 		}
 	}
@@ -352,7 +364,7 @@ func list(items []training.Text, lo, hi int) error {
 		return fmt.Errorf("needs %d..%d items", lo, hi)
 	}
 	for i, it := range items {
-		if err := text(fmt.Sprintf("item %d", i+1), it, true); err != nil {
+		if err := richText(fmt.Sprintf("item %d", i+1), it); err != nil {
 			return err
 		}
 	}
@@ -367,7 +379,7 @@ func table(head []training.Text, rows [][]training.Text) error {
 		return fmt.Errorf("a table needs 1..%d rows", maxTableRows)
 	}
 	for i, h := range head {
-		if err := text(fmt.Sprintf("head %d", i+1), h, true); err != nil {
+		if err := richText(fmt.Sprintf("head %d", i+1), h); err != nil {
 			return err
 		}
 	}
@@ -376,7 +388,7 @@ func table(head []training.Text, rows [][]training.Text) error {
 			return fmt.Errorf("row %d has %d cells, the head has %d", r+1, len(row), len(head))
 		}
 		for c, cell := range row {
-			if err := text(fmt.Sprintf("row %d cell %d", r+1, c+1), cell, true); err != nil {
+			if err := richText(fmt.Sprintf("row %d cell %d", r+1, c+1), cell); err != nil {
 				return err
 			}
 		}

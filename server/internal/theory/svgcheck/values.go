@@ -1,4 +1,4 @@
-package theory
+package svgcheck
 
 import (
 	"errors"
@@ -180,9 +180,9 @@ func points(v string) error {
 	return nil
 }
 
-// path — данные пути: первой идёт M или m, у каждой команды — группы из своего числа аргументов (повтор группы без
+// pathData — данные пути (path data в SVG): первой идёт M или m, у каждой команды — группы из своего числа аргументов (повтор группы без
 // новой буквы — та же команда), у дуги A флаги — 0 или 1, у Z аргументов нет.
-func path(v string) error {
+func pathData(v string) error {
 	p := scanner{s: v}
 	p.wsp()
 	if p.done() {

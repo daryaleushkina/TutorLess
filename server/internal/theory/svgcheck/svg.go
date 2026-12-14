@@ -1,4 +1,7 @@
-package theory
+// Package svgcheck — проверка схемы статьи теории: подмножество SVG (FORMAT.md, «Схема — подмножество SVG»). Клиент
+// рисует её из разобранного дерева, а не вставкой разметки, поэтому здесь — белый список: элемент, атрибут, класс или
+// значение не из списка — отказ импорта. Цветов в схеме нет: их задаёт тема приложения через классы.
+package svgcheck
 
 import (
 	"encoding/xml"
@@ -9,10 +12,6 @@ import (
 	"strings"
 	"unicode/utf8"
 )
-
-// Схема статьи — подмножество SVG (FORMAT.md, «Схема — подмножество SVG»). Клиент рисует её из разобранного
-// дерева, а не вставкой разметки, поэтому здесь — белый список: элемент, атрибут, класс или значение не из списка
-// — отказ импорта. Цветов в схеме нет: их задаёт тема приложения через классы.
 
 // maxSVG — предел разметки схемы, как TheoryBlock.svg в договоре.
 const maxSVG = 20000
@@ -61,17 +60,17 @@ var svgAttr = map[string]func(string) error{
 	"x": anyNumber, "y": anyNumber, "x1": anyNumber, "y1": anyNumber, "x2": anyNumber, "y2": anyNumber,
 	"cx": anyNumber, "cy": anyNumber, "dx": anyNumber, "dy": anyNumber,
 	"r": size, "rx": size, "ry": size, "width": size, "height": size,
-	"points": points, "d": path, "transform": transform,
+	"points": points, "d": pathData, "transform": transform,
 	"text-anchor":       oneOf("start", "middle", "end"),
 	"dominant-baseline": oneOf("auto", "middle", "central", "hanging", "alphabetic"),
 	"class":             classes,
 }
 
-// validateSVG проверяет схему по белому списку: корень <svg viewBox="0 0 W H"> (W, H ≤ 640) без width и height,
-// разрешённые элементы, атрибуты, классы и значения (грамматика значений — svgvalues.go), transform — только translate
+// Validate проверяет схему по белому списку: корень <svg viewBox="0 0 W H"> (W, H ≤ 640) без width и height,
+// разрешённые элементы, атрибуты, классы и значения (грамматика значений — values.go), transform — только translate
 // и rotate; у каждой фигуры — штрих или заливка от своего класса или класса группы (svgPaint). Из сущностей — только
 // пять встроенных в XML (&lt; &gt; &amp; &quot; &apos;): числовые ссылки прятали бы невидимые символы; CDATA нет.
-func validateSVG(svg string) error {
+func Validate(svg string) error {
 	if strings.TrimSpace(svg) == "" || utf8.RuneCountInString(svg) > maxSVG {
 		return fmt.Errorf("svg must be 1..%d characters", maxSVG)
 	}
@@ -158,26 +157,42 @@ func svgElement(t xml.StartElement, stack []svgFrame) error {
 	if !slices.Contains(svgChildren[parent], name) {
 		return fmt.Errorf("svg: <%s> is not allowed inside <%s>", name, parent)
 	}
+	attrs, err := attributes(t)
+	if err != nil {
+		return err
+	}
+	for _, a := range attrs {
+		check := svgAttr[a.key]
+		if check == nil {
+			return fmt.Errorf("svg: attribute %s on <%s> is not allowed", a.key, name)
+		}
+		if err := check(a.value); err != nil {
+			return fmt.Errorf("svg: <%s %s=%q>: %w", name, a.key, a.value, err)
+		}
+	}
+	return nil
+}
+
+// attr — атрибут элемента: ключ «пространство:имя» (без пространства — имя) и значение.
+type attr struct{ key, value string }
+
+// attributes — атрибуты элемента; повтор — отказ: XML-разбор Go его пропускает, а разбор в браузере и на устройствах —
+// нет.
+func attributes(t xml.StartElement) ([]attr, error) {
+	out := make([]attr, 0, len(t.Attr))
 	seen := map[string]bool{}
 	for _, a := range t.Attr {
 		key := a.Name.Local
 		if a.Name.Space != "" {
 			key = a.Name.Space + ":" + key
 		}
-		// Повтор атрибута XML-разбор Go пропускает, а разбор в браузере и на устройствах — нет.
 		if seen[key] {
-			return fmt.Errorf("svg: attribute %s repeats on <%s>", key, name)
+			return nil, fmt.Errorf("svg: attribute %s repeats on <%s>", key, t.Name.Local)
 		}
 		seen[key] = true
-		check := svgAttr[key]
-		if check == nil {
-			return fmt.Errorf("svg: attribute %s on <%s> is not allowed", key, name)
-		}
-		if err := check(a.Value); err != nil {
-			return fmt.Errorf("svg: <%s %s=%q>: %w", name, key, a.Value, err)
-		}
+		out = append(out, attr{key: key, value: a.Value})
 	}
-	return nil
+	return out, nil
 }
 
 // svgPainted — есть ли штрих или заливка у элемента: свой класс из svgPaint или такой же у одной из его групп.
@@ -204,22 +219,17 @@ func svgPainted(t xml.StartElement, stack []svgFrame) (bool, error) {
 // svgRoot — у корня только viewBox «0 0 W H» и необязательный xmlns SVG: размер на экране задаёт клиент.
 func svgRoot(t xml.StartElement) error {
 	var box string
-	seen := map[string]bool{}
-	for _, a := range t.Attr {
-		key := a.Name.Local
-		if a.Name.Space != "" {
-			key = a.Name.Space + ":" + key
-		}
-		if seen[key] {
-			return fmt.Errorf("svg: attribute %s repeats on <svg>", key)
-		}
-		seen[key] = true
+	attrs, err := attributes(t)
+	if err != nil {
+		return err
+	}
+	for _, a := range attrs {
 		switch {
-		case key == "viewBox":
-			box = a.Value
-		case key == "xmlns" && a.Value == svgNamespace:
+		case a.key == "viewBox":
+			box = a.value
+		case a.key == "xmlns" && a.value == svgNamespace:
 		default:
-			return fmt.Errorf("svg: attribute %s on <svg> is not allowed", key)
+			return fmt.Errorf("svg: attribute %s on <svg> is not allowed", a.key)
 		}
 	}
 	if err := viewBox(box); err != nil {
