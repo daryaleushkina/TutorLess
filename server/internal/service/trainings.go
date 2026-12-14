@@ -537,11 +537,11 @@ func summaryOf(tr db.Training, rows []db.ListTrainingItemsRow) *api.TrainingSumm
 	results := make([]training.Result, 0, len(rows))
 	theory := map[string]int{}
 	for _, r := range rows {
-		theory[r.TopicID] = r.TheoryMinutes
+		theory[r.Topic.ID] = r.TheoryMinutes
 		results = append(results, training.Result{
 			Position: r.Position,
-			TopicID:  r.TopicID,
-			Title:    training.Text{Ru: r.TitleRu, En: r.TitleEn},
+			TopicID:  r.Topic.ID,
+			Title:    training.Text{Ru: r.Topic.TitleRu, En: r.Topic.TitleEn},
 			Answered: len(r.OptionIds) > 0 || len(r.NumericAnswer) > 0 || r.SentenceID != nil,
 			DontKnow: r.DontKnow,
 			Correct:  r.Correct != nil && *r.Correct,
@@ -686,21 +686,31 @@ func answerKeyOf(r db.ListAnswerKeysRow) (training.Question, error) {
 	return questionKey(r.QuestionID, r.QuestionType, r.Body, r.Answer, r.QuestionNumericAnswer, r.Passage)
 }
 
-// questionOf — задание из строки базы в виде правил training, целиком: показ сессии и итога.
-func questionOf(r db.ListTrainingItemsRow) (training.Question, error) {
-	q, err := questionKey(r.QuestionID, r.QuestionType, r.Body, r.Answer, r.QuestionNumericAnswer, r.Passage)
+// questionOf — задание в виде правил training, целиком (показ сессии и итога): хранимая строка questions, текст и
+// рисунок. Тренировка и пробник читают строку sqlc.embed(q) — переходника между строками запросов нет, и новый
+// столбец задания доходит до обоих сам.
+func questionOf(sq db.Question, passage, figure []byte) (training.Question, error) {
+	q, err := questionKey(sq.ID, sq.QuestionType, sq.Body, sq.Answer, sq.NumericAnswer, passage)
 	if err != nil {
 		return training.Question{}, err
 	}
-	if len(r.Figure) > 0 {
-		if err := json.Unmarshal(r.Figure, &q.Body.Figure); err != nil {
+	if len(figure) > 0 {
+		if err := json.Unmarshal(figure, &q.Body.Figure); err != nil {
 			return training.Question{}, fmt.Errorf("decode figure: %w", err)
 		}
 	}
-	if err := json.Unmarshal(r.Explanation, &q.Explanation); err != nil {
-		return training.Question{}, fmt.Errorf("decode question %s explanation: %w", r.QuestionID, err)
+	if err := json.Unmarshal(sq.Explanation, &q.Explanation); err != nil {
+		return training.Question{}, fmt.Errorf("decode question %s explanation: %w", sq.ID, err)
 	}
 	return q, nil
+}
+
+// metaOf — подпись задания: тема, раздел, сложность; theoryMinutes — статья теории темы (0 — нет или не нужна).
+func metaOf(q db.Question, t db.Topic, theoryMinutes int) questionMeta {
+	return questionMeta{
+		ID: q.ID, Section: t.Section, TopicID: t.ID, TopicTitle: training.Text{Ru: t.TitleRu, En: t.TitleEn},
+		Difficulty: q.Difficulty, TheoryMinutes: theoryMinutes,
+	}
 }
 
 // sessionOf — сессия для клиента; now — часы сервера в момент ответа (serverNow): по ним устройство считает таймер
@@ -708,15 +718,11 @@ func questionOf(r db.ListTrainingItemsRow) (training.Question, error) {
 func sessionOf(tr db.Training, rows []db.ListTrainingItemsRow, now time.Time) (*api.TrainingSession, error) {
 	items := make([]api.TrainingItem, 0, len(rows))
 	for _, r := range rows {
-		q, err := questionOf(r)
+		q, err := questionOf(r.Question, r.Passage, r.Figure)
 		if err != nil {
 			return nil, err
 		}
-		meta := questionMeta{
-			ID: r.QuestionID, Section: r.Section, TopicID: r.TopicID, TopicTitle: training.Text{Ru: r.TitleRu, En: r.TitleEn},
-			Difficulty: r.Difficulty, TheoryMinutes: r.TheoryMinutes,
-		}
-		item := api.TrainingItem{Position: r.Position, Question: apiQuestion(meta, q)}
+		item := api.TrainingItem{Position: r.Position, Question: apiQuestion(metaOf(r.Question, r.Topic, r.TheoryMinutes), q)}
 		if r.AnsweredAt != nil {
 			a := api.GivenAnswer{
 				Position: r.Position, OptionIds: r.OptionIds, DontKnow: r.DontKnow, Flagged: r.Flagged,

@@ -408,9 +408,7 @@ func (q *Queries) InsertMockFormItem(ctx context.Context, arg InsertMockFormItem
 
 const listMockAnswers = `-- name: ListMockAnswers :many
 SELECT a.part, a.position, a.question_id, a.option_ids, a.numeric_answer, a.sentence_id, a.flagged, a.answered_at,
-       a.elapsed_ms, a.correct,
-       q.question_type, q.difficulty, q.body, q.answer, q.explanation, q.numeric_answer AS question_numeric_answer,
-       p.body AS passage, f.body AS figure, t.id AS topic_id, t.section, t.title_ru, t.title_en
+       a.elapsed_ms, a.correct, q.id, q.question_type, q.topic_id, q.difficulty, q.status, q.body, q.answer, q.explanation, q.created_at, q.updated_at, q.numeric_answer, q.passage_id, q.figure_id, q.usage, t.id, t.section, t.title_ru, t.title_en, t.position, t.exam_id, p.body AS passage, f.body AS figure
 FROM mock_answers a
 JOIN mock_parts mp ON mp.attempt_id = a.attempt_id AND mp.part = a.part
 JOIN questions q ON q.id = a.question_id
@@ -422,31 +420,24 @@ ORDER BY mp.position, a.position
 `
 
 type ListMockAnswersRow struct {
-	Part                  string
-	Position              int
-	QuestionID            uuid.UUID
-	OptionIds             []string
-	NumericAnswer         []byte
-	SentenceID            *string
-	Flagged               bool
-	AnsweredAt            *time.Time
-	ElapsedMs             *int
-	Correct               *bool
-	QuestionType          string
-	Difficulty            string
-	Body                  []byte
-	Answer                []string
-	Explanation           []byte
-	QuestionNumericAnswer []byte
-	Passage               []byte
-	Figure                []byte
-	TopicID               string
-	Section               string
-	TitleRu               string
-	TitleEn               string
+	Part          string
+	Position      int
+	QuestionID    uuid.UUID
+	OptionIds     []string
+	NumericAnswer []byte
+	SentenceID    *string
+	Flagged       bool
+	AnsweredAt    *time.Time
+	ElapsedMs     *int
+	Correct       *bool
+	Question      Question
+	Topic         Topic
+	Passage       []byte
+	Figure        []byte
 }
 
 // Вопросы попытки с условием, ключом и разбором — по порядку частей и позиций.
+// Задание и тема — sqlc.embed, как в ListTrainingItems (questionOf один на оба).
 func (q *Queries) ListMockAnswers(ctx context.Context, attemptID uuid.UUID) ([]ListMockAnswersRow, error) {
 	rows, err := q.db.Query(ctx, listMockAnswers, attemptID)
 	if err != nil {
@@ -467,18 +458,28 @@ func (q *Queries) ListMockAnswers(ctx context.Context, attemptID uuid.UUID) ([]L
 			&i.AnsweredAt,
 			&i.ElapsedMs,
 			&i.Correct,
-			&i.QuestionType,
-			&i.Difficulty,
-			&i.Body,
-			&i.Answer,
-			&i.Explanation,
-			&i.QuestionNumericAnswer,
+			&i.Question.ID,
+			&i.Question.QuestionType,
+			&i.Question.TopicID,
+			&i.Question.Difficulty,
+			&i.Question.Status,
+			&i.Question.Body,
+			&i.Question.Answer,
+			&i.Question.Explanation,
+			&i.Question.CreatedAt,
+			&i.Question.UpdatedAt,
+			&i.Question.NumericAnswer,
+			&i.Question.PassageID,
+			&i.Question.FigureID,
+			&i.Question.Usage,
+			&i.Topic.ID,
+			&i.Topic.Section,
+			&i.Topic.TitleRu,
+			&i.Topic.TitleEn,
+			&i.Topic.Position,
+			&i.Topic.ExamID,
 			&i.Passage,
 			&i.Figure,
-			&i.TopicID,
-			&i.Section,
-			&i.TitleRu,
-			&i.TitleEn,
 		); err != nil {
 			return nil, err
 		}

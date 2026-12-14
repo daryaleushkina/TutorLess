@@ -105,11 +105,10 @@ SET verbal_point = sqlc.narg(verbal_point), verbal_low = sqlc.narg(verbal_low), 
 WHERE id = sqlc.arg(id) AND finished_at IS NOT NULL;
 
 -- Вопросы попытки с условием, ключом и разбором — по порядку частей и позиций.
+-- Задание и тема — sqlc.embed, как в ListTrainingItems (questionOf один на оба).
 -- name: ListMockAnswers :many
 SELECT a.part, a.position, a.question_id, a.option_ids, a.numeric_answer, a.sentence_id, a.flagged, a.answered_at,
-       a.elapsed_ms, a.correct,
-       q.question_type, q.difficulty, q.body, q.answer, q.explanation, q.numeric_answer AS question_numeric_answer,
-       p.body AS passage, f.body AS figure, t.id AS topic_id, t.section, t.title_ru, t.title_en
+       a.elapsed_ms, a.correct, sqlc.embed(q), sqlc.embed(t), p.body AS passage, f.body AS figure
 FROM mock_answers a
 JOIN mock_parts mp ON mp.attempt_id = a.attempt_id AND mp.part = a.part
 JOIN questions q ON q.id = a.question_id

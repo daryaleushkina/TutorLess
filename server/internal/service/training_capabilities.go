@@ -92,7 +92,15 @@ type sessionForm struct {
 func formsOfItems(rows []db.ListTrainingItemsRow) []sessionForm {
 	forms := make([]sessionForm, len(rows))
 	for i, r := range rows {
-		forms[i] = sessionForm{questionType: r.QuestionType, passage: len(r.Passage) > 0, figure: len(r.Figure) > 0}
+		forms[i] = sessionForm{questionType: r.Question.QuestionType, passage: len(r.Passage) > 0, figure: len(r.Figure) > 0}
+	}
+	return forms
+}
+
+func formsOfMockAnswers(rows []db.ListMockAnswersRow) []sessionForm {
+	forms := make([]sessionForm, len(rows))
+	for i, r := range rows {
+		forms[i] = sessionForm{questionType: r.Question.QuestionType, passage: len(r.Passage) > 0, figure: len(r.Figure) > 0}
 	}
 	return forms
 }
@@ -111,6 +119,11 @@ func (c trainingCapabilities) checkSession(tr db.Training, forms []sessionForm) 
 			return unsupportedTraining()
 		}
 	}
+	return c.checkForms(forms)
+}
+
+// checkForms — покажет ли клиент каждую позицию: тип, общий текст, рисунок. Одно правило у тренировки и пробника.
+func (c trainingCapabilities) checkForms(forms []sessionForm) error {
 	for _, f := range forms {
 		if !slices.Contains(c.Types, api.QuestionType(f.questionType)) || (!c.Passage && f.passage) || (!c.Figure && f.figure) {
 			return unsupportedTraining()

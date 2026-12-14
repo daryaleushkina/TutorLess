@@ -86,11 +86,11 @@ SELECT * FROM trainings WHERE id = $1 AND user_id = $2 FOR UPDATE;
 -- разбора и тема «Что повторить» (hasTheory и theoryMinutes в договоре). Соединение по первичному ключу theory_articles
 -- в том же запросе, а не отдельный запрос: ответ тренировки не получает лишнего обращения к базе. Минуты — столбцом
 -- (1–8 держит сама таблица): документ статьи на каждое задание не распаковывается.
+-- Задание и тема — sqlc.embed, как в ListMockAnswers: тренировка и пробник собирают задание одним questionOf из
+-- db.Question, и новый столбец задания не выпадет из переходника (ревью s2 качество п. 3).
 -- name: ListTrainingItems :many
 SELECT i.position, i.question_id, i.option_ids, i.dont_know, i.flagged, i.answered_at, i.elapsed_ms, i.correct,
-       q.question_type, q.difficulty, q.body, q.answer, q.explanation, q.numeric_answer AS question_numeric_answer,
-       p.body AS passage, f.body AS figure, i.numeric_answer, i.sentence_id,
-       t.id AS topic_id, t.section, t.title_ru, t.title_en,
+       i.numeric_answer, i.sentence_id, sqlc.embed(q), sqlc.embed(t), p.body AS passage, f.body AS figure,
        COALESCE(a.minutes, 0)::integer AS theory_minutes
 FROM training_items i
 JOIN questions q ON q.id = i.question_id

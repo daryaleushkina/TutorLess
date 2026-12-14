@@ -369,7 +369,7 @@ func (s *Service) SubmitMockAnswers(ctx context.Context, req *api.MockAnswerBatc
 				continue // после конца времени ответ не засчитывается, а очередь устройства не застревает
 			}
 			row := rows[ans.Position]
-			question, err := questionOf(trainingRowOf(row))
+			question, err := questionOf(row.Question, row.Passage, row.Figure)
 			if err != nil {
 				return a, err
 			}
@@ -568,12 +568,7 @@ func (s *Service) withMockAttempt(ctx context.Context, id uuid.UUID, capsHeader 
 }
 
 func (c trainingCapabilities) checkMock(rows []db.ListMockAnswersRow) error {
-	for _, r := range rows {
-		if !slices.Contains(c.Types, api.QuestionType(r.QuestionType)) || (!c.Passage && len(r.Passage) > 0) || (!c.Figure && len(r.Figure) > 0) {
-			return unsupportedTraining()
-		}
-	}
-	return nil
+	return c.checkForms(formsOfMockAnswers(rows))
 }
 
 // activeMockPart — часть, в которую сейчас можно отвечать.
@@ -889,17 +884,6 @@ func mockResponseOf(a api.MockGivenAnswer) training.Response {
 	return out
 }
 
-// trainingRowOf — строка пробника в виде строки тренировки: задание собирается и проверяется одним кодом.
-func trainingRowOf(r db.ListMockAnswersRow) db.ListTrainingItemsRow {
-	return db.ListTrainingItemsRow{
-		Position: r.Position, QuestionID: r.QuestionID, OptionIds: r.OptionIds, Flagged: r.Flagged, AnsweredAt: r.AnsweredAt,
-		ElapsedMs: r.ElapsedMs, Correct: r.Correct, QuestionType: r.QuestionType, Difficulty: r.Difficulty, Body: r.Body,
-		Answer: r.Answer, Explanation: r.Explanation, QuestionNumericAnswer: r.QuestionNumericAnswer, Passage: r.Passage,
-		Figure: r.Figure, NumericAnswer: r.NumericAnswer, SentenceID: r.SentenceID, TopicID: r.TopicID, Section: r.Section,
-		TitleRu: r.TitleRu, TitleEn: r.TitleEn,
-	}
-}
-
 // mockAttemptView — попытка для клиента. Вопросы — только у начатых секций; ключ и разбор — только у закрытых.
 func mockAttemptView(a mockAttempt, now time.Time) (*api.MockAttempt, error) {
 	out := &api.MockAttempt{
@@ -960,17 +944,12 @@ func mockAttemptView(a mockAttempt, now time.Time) (*api.MockAttempt, error) {
 }
 
 func mockItem(r db.ListMockAnswersRow, reveal bool) (api.MockItem, error) {
-	tr := trainingRowOf(r)
-	q, err := questionOf(tr)
+	q, err := questionOf(r.Question, r.Passage, r.Figure)
 	if err != nil {
 		return api.MockItem{}, err
 	}
 	// У вопросов пробника своя схема договора, ссылок на теорию в ней нет: минуты статьи не нужны.
-	meta := questionMeta{
-		ID: tr.QuestionID, Section: tr.Section, TopicID: tr.TopicID, TopicTitle: training.Text{Ru: tr.TitleRu, En: tr.TitleEn},
-		Difficulty: tr.Difficulty,
-	}
-	full := apiQuestion(meta, q)
+	full := apiQuestion(metaOf(r.Question, r.Topic, 0), q)
 	item := api.MockItem{Position: r.Position, Question: api.ExamQuestion{
 		ID: full.ID, QuestionType: full.QuestionType, Section: full.Section, Prompt: full.Prompt, Condition: full.Condition,
 		QuantityA: full.QuantityA, QuantityB: full.QuantityB, Groups: full.Groups, SelectCount: full.SelectCount,

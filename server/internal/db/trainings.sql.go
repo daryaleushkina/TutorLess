@@ -483,9 +483,7 @@ func (q *Queries) ListAnswerKeys(ctx context.Context, arg ListAnswerKeysParams) 
 
 const listTrainingItems = `-- name: ListTrainingItems :many
 SELECT i.position, i.question_id, i.option_ids, i.dont_know, i.flagged, i.answered_at, i.elapsed_ms, i.correct,
-       q.question_type, q.difficulty, q.body, q.answer, q.explanation, q.numeric_answer AS question_numeric_answer,
-       p.body AS passage, f.body AS figure, i.numeric_answer, i.sentence_id,
-       t.id AS topic_id, t.section, t.title_ru, t.title_en,
+       i.numeric_answer, i.sentence_id, q.id, q.question_type, q.topic_id, q.difficulty, q.status, q.body, q.answer, q.explanation, q.created_at, q.updated_at, q.numeric_answer, q.passage_id, q.figure_id, q.usage, t.id, t.section, t.title_ru, t.title_en, t.position, t.exam_id, p.body AS passage, f.body AS figure,
        COALESCE(a.minutes, 0)::integer AS theory_minutes
 FROM training_items i
 JOIN questions q ON q.id = i.question_id
@@ -498,35 +496,29 @@ ORDER BY i.position
 `
 
 type ListTrainingItemsRow struct {
-	Position              int
-	QuestionID            uuid.UUID
-	OptionIds             []string
-	DontKnow              bool
-	Flagged               bool
-	AnsweredAt            *time.Time
-	ElapsedMs             *int
-	Correct               *bool
-	QuestionType          string
-	Difficulty            string
-	Body                  []byte
-	Answer                []string
-	Explanation           []byte
-	QuestionNumericAnswer []byte
-	Passage               []byte
-	Figure                []byte
-	NumericAnswer         []byte
-	SentenceID            *string
-	TopicID               string
-	Section               string
-	TitleRu               string
-	TitleEn               string
-	TheoryMinutes         int
+	Position      int
+	QuestionID    uuid.UUID
+	OptionIds     []string
+	DontKnow      bool
+	Flagged       bool
+	AnsweredAt    *time.Time
+	ElapsedMs     *int
+	Correct       *bool
+	NumericAnswer []byte
+	SentenceID    *string
+	Question      Question
+	Topic         Topic
+	Passage       []byte
+	Figure        []byte
+	TheoryMinutes int
 }
 
 // theory_minutes — минуты чтения одобренной статьи теории темы, 0 — статьи нет: ссылка «Тема: … · теория N мин» из
 // разбора и тема «Что повторить» (hasTheory и theoryMinutes в договоре). Соединение по первичному ключу theory_articles
 // в том же запросе, а не отдельный запрос: ответ тренировки не получает лишнего обращения к базе. Минуты — столбцом
 // (1–8 держит сама таблица): документ статьи на каждое задание не распаковывается.
+// Задание и тема — sqlc.embed, как в ListMockAnswers: тренировка и пробник собирают задание одним questionOf из
+// db.Question, и новый столбец задания не выпадет из переходника (ревью s2 качество п. 3).
 func (q *Queries) ListTrainingItems(ctx context.Context, trainingID uuid.UUID) ([]ListTrainingItemsRow, error) {
 	rows, err := q.db.Query(ctx, listTrainingItems, trainingID)
 	if err != nil {
@@ -545,20 +537,30 @@ func (q *Queries) ListTrainingItems(ctx context.Context, trainingID uuid.UUID) (
 			&i.AnsweredAt,
 			&i.ElapsedMs,
 			&i.Correct,
-			&i.QuestionType,
-			&i.Difficulty,
-			&i.Body,
-			&i.Answer,
-			&i.Explanation,
-			&i.QuestionNumericAnswer,
-			&i.Passage,
-			&i.Figure,
 			&i.NumericAnswer,
 			&i.SentenceID,
-			&i.TopicID,
-			&i.Section,
-			&i.TitleRu,
-			&i.TitleEn,
+			&i.Question.ID,
+			&i.Question.QuestionType,
+			&i.Question.TopicID,
+			&i.Question.Difficulty,
+			&i.Question.Status,
+			&i.Question.Body,
+			&i.Question.Answer,
+			&i.Question.Explanation,
+			&i.Question.CreatedAt,
+			&i.Question.UpdatedAt,
+			&i.Question.NumericAnswer,
+			&i.Question.PassageID,
+			&i.Question.FigureID,
+			&i.Question.Usage,
+			&i.Topic.ID,
+			&i.Topic.Section,
+			&i.Topic.TitleRu,
+			&i.Topic.TitleEn,
+			&i.Topic.Position,
+			&i.Topic.ExamID,
+			&i.Passage,
+			&i.Figure,
 			&i.TheoryMinutes,
 		); err != nil {
 			return nil, err
