@@ -176,18 +176,43 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     expect(r.calls).toBe('');
   });
 
-  it('бэкенд: профиль go test — в Cobertura, корни Kotlin — для отчёта Kover; пропущенные части не нужны', () => {
+  it('бэкенд (go): профиль go test — в Cobertura, корни Kotlin — для отчёта Kover; пропущенные части не нужны', () => {
     const { run, base, write, commit } = fixture();
     write('server/go.mod', 'module x\n');
     write('apps/android/app/src/main/kotlin/A.kt', 'class A\n');
     commit('backend and android');
-    const r = run({ base, reports: { 'go.coverprofile': 'mode: atomic\nx/a.go:1.1,2.2 1 1\n', 'web.xml': '<coverage/>' }, parts: ['web'] });
+    const r = run({ base, reports: { 'go.coverprofile': 'mode: atomic\nx/a.go:1.1,2.2 1 1\n', 'web.xml': '<coverage/>' }, parts: ['go', 'web'] });
     expect(r.status, r.stderr).toBe(0);
     expect(r.calls).toMatch(/^go tool -modfile=tools\/go.mod gocover-cobertura -ignore-non-code-lines -strict$/m);
     expect(r.calls).toMatch(/^uvx --quiet diff-cover==12\.0\.0 \S+\/go\.xml \S+\/web\.xml --src-roots apps\/android\/app\/src\/main\/kotlin --compare-branch=/m);
-    const missingBackend = run({ base, reports: { 'web.xml': '<coverage/>' }, parts: ['web'] });
+    const missingBackend = run({ base, reports: { 'web.xml': '<coverage/>' }, parts: ['go', 'web'] });
     expect(missingBackend.status).toBe(1);
     expect(missingBackend.stderr).toContain('отчётов покрытия нет: go.coverprofile');
+  });
+
+  // На Маке рядом с прогоном Actions (GATE_CI_RUN) бэкенд и веб не идут: остаются Apple и Android. Отчёт Go тогда не
+  // нужен, хотя server/go.mod есть, а копии в тестах Go, веба и e2e ищет задание gate в Actions.
+  it('бэкенд и веб не шли (на Маке рядом с прогоном Actions) — только покрытие Apple, без отчёта Go и без копий', () => {
+    const { run, base, write, commit } = fixture();
+    write('server/go.mod', 'module x\n');
+    write('e2e/site/new.spec.ts', block('новая копия, которую ищет Actions'));
+    commit('backend and a copy');
+    const r = run({ base, reports: { 'apple.xml': '<coverage/>' }, parts: ['apple'] });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls).toMatch(/^uvx --quiet diff-cover==12\.0\.0 \S+\/apple\.xml --compare-branch=/m);
+    expect(r.calls).not.toContain('gocover-cobertura');
+    expect(r.stderr).toContain('gate: изменения — копии в тестах: бэкенд и веб в этом гейте не шли, пропуск');
+    expect(r.stderr).not.toContain('новые копии в тестах (');
+  });
+
+  it('частей с отчётами нет (на Маке Apple и Android пропущены) — пропуск целиком, ничего не запускается', () => {
+    const { run, base, write, commit } = fixture();
+    write('server/go.mod', 'module x\n');
+    commit('backend');
+    const r = run({ base, reports: {} });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('gate: изменения — частей с отчётами покрытия в этом гейте нет');
+    expect(r.calls).toBe('');
   });
 
   it('без uvx — diff-cover через pipx; нет ни того, ни другого — красный с подсказкой', () => {
@@ -208,16 +233,42 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     const event = path.join(dir, 'event.json');
     fs.writeFileSync(event, JSON.stringify({ before: base, after: head }));
     const summary = path.join(dir, 'summary.md');
-    const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary };
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary };
     const r = run({ base: head, reports: { 'web.xml': '<coverage/>' }, parts: ['web'], env, diffCover: coverage(5, []) });
     expect(r.status, r.stderr).toBe(0);
     expect(r.calls).toContain(`--compare-branch=${base} `);
     expect(fs.readFileSync(summary, 'utf8')).toContain('## Diff Coverage');
-    // Запуск workflow руками: в событии нет before — сравнивать не с чем.
-    fs.writeFileSync(event, JSON.stringify({ ref: 'refs/heads/main' }));
-    const manual = run({ base: head, reports: { 'web.xml': '<coverage/>' }, parts: ['web'], env });
-    expect(manual.status, manual.stderr).toBe(0);
-    expect(manual.stderr).toContain('пропуск: нет базы');
+  });
+
+  // Так pre-push проверяет коммит до пуша в main: ветка ci/<коммит> и Deploy на ней запуском руками
+  // (scripts/hooks/ci-verified). В событии нет before; checkout — в глубину одного коммита.
+  it('в Actions запуск руками — сравнение с общим предком с main на GitHub, а не с его вершиной; нет предка — предупреждение', () => {
+    const { run, base, dir, git, write, commit } = fixture();
+    write('apps/web/src/screen.ts', 'export const x = 1;\n');
+    const head = commit('change');
+    // main на GitHub ушёл вперёд после ответвления: его правки — не правки этого коммита.
+    git('checkout', '-q', '-b', 'moved', base);
+    write('apps/web/src/other.ts', 'export const y = 2;\n');
+    const ahead = commit('main moved on');
+    git('checkout', '-q', head);
+    const origin = path.join(dir, 'origin.git');
+    spawnSync('git', ['init', '-q', '--bare', origin]);
+    git('remote', 'add', 'origin', origin);
+    git('push', '-q', 'origin', `${ahead}:refs/heads/main`, `${head}:refs/heads/ci/x`);
+    const event = path.join(dir, 'event.json');
+    fs.writeFileSync(event, JSON.stringify({ ref: 'refs/heads/ci/x', inputs: {} }));
+    const summary = path.join(dir, 'summary.md');
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary };
+    const r = run({ base: head, reports: { 'web.xml': '<coverage/>' }, parts: ['web'], env, diffCover: coverage(5, []) });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.calls).toContain(`--compare-branch=${base} `);
+    // На GitHub нет main (или общего предка в 100 коммитах) — пропуск с предупреждением, а не красный навсегда.
+    git('push', '-q', 'origin', ':refs/heads/main');
+    git('update-ref', '-d', 'refs/remotes/origin/main');
+    const lost = run({ base: head, reports: { 'web.xml': '<coverage/>' }, parts: ['web'], env });
+    expect(lost.status, lost.stderr).toBe(0);
+    expect(lost.stdout).toMatch(/^::warning title=Изменения против базы::нет общего предка с main на GitHub/m);
+    expect(lost.calls).toBe('');
   });
 
   it('на Маке коммита базы нет и он не докачивается — красный: pre-push только что сравнивал с этой вершиной', () => {
@@ -232,7 +283,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     const event = path.join(dir, 'event.json');
     fs.writeFileSync(event, JSON.stringify({ before: 'f'.repeat(40), after: head, forced: true }));
     const summary = path.join(dir, 'summary.md');
-    const r = run({ base: head, env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary } });
+    const r = run({ base: head, env: { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary } });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^::warning title=Изменения против базы::прежней вершины ffffffffffff нет на GitHub/m);
     expect(r.stderr).toContain('gate: изменения — пропуск: прежней вершины');
@@ -245,7 +296,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     git('rm', '-q', 'package.json');
     write('apps/web/src/c.test.ts', block('a'));
     commit('no web part');
-    const r = run({ base });
+    const r = run({ base, parts: ['go'] });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toContain('копии в тестах: нет package.json');
   });
@@ -273,7 +324,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
     it('комментарий и закрывающая скобка внутри функции — не строки кода', () => {
       const { run, base } = goFixture();
       const reports = { 'go.coverprofile': profile('p/p.go:4.22,6.12 1 1', 'p/p.go:6.12,8.3 1 0', 'p/p.go:9.2,9.10 1 1') };
-      const r = run({ base, reports, bin: 'realGo', env: goEnv() });
+      const r = run({ base, reports, parts: ['go'], bin: 'realGo', env: goEnv() });
       expect(r.status, r.stderr).toBe(0);
       const go = /(\S+\/go\.xml)/.exec(r.calls)?.[1];
       expect(go, r.calls).toBeDefined();
@@ -283,7 +334,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
 
     it('профиль пакета, которого нет в модуле, — красный, а не тихий пропуск', () => {
       const { run, base } = goFixture();
-      const r = run({ base, reports: { 'go.coverprofile': profile('p/p.go:9.2,9.10 1 1', 'gone/gone.go:3.1,4.2 1 1') }, bin: 'realGo', env: goEnv() });
+      const r = run({ base, reports: { 'go.coverprofile': profile('p/p.go:9.2,9.10 1 1', 'gone/gone.go:3.1,4.2 1 1') }, parts: ['go'], bin: 'realGo', env: goEnv() });
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(/skipped/);
       expect(r.calls).not.toContain('uvx');
@@ -296,7 +347,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
       write('server/internal/x/x_test.go', 'package x\n');
       write('e2e/site/new.spec.ts', block('новый'));
       commit('copy');
-      const r = run({ base });
+      const r = run({ base, parts: ['web'] });
       expect(r.status, r.stderr).toBe(1);
       expect(r.stderr).toContain('gate: изменения — новые копии в тестах (1)');
       expect(r.stderr).toMatch(/^ {2}apps\/web\/src\/a\.test\.ts:\d+-\d+ ↔ e2e\/site\/new\.spec\.ts:\d+-\d+ \(\d+ токенов, \d+ строк\)$/m);
@@ -312,7 +363,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
       write('apps/web/src/renamed.test.ts', `// сверху добавлена строка\n${edited}`);
       write('apps/web/src/b.test.ts', edited);
       commit('edit inside the old copy');
-      const r = run({ base });
+      const r = run({ base, parts: ['web'] });
       expect(r.status, r.stderr).toBe(0);
       expect(r.stderr).not.toMatch(/новые копии в тестах \(\d/);
     });
@@ -322,7 +373,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
       write('apps/web/src/a.test.ts', `${block('a')}\n// правка рядом со старой копией\n`);
       write('apps/web/src/screen.ts', block('копия в коде, не в тесте'));
       commit('no new test copies');
-      const r = run({ base });
+      const r = run({ base, parts: ['web'] });
       expect(r.status, r.stderr).toBe(0);
       expect(r.stderr).not.toMatch(/новые копии в тестах \(\d/);
     });
@@ -334,7 +385,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
       write('e2e/miniapp/one.spec.ts', `${imports}test('one', () => {});\n`);
       write('e2e/site/one.spec.ts', `${imports}test('two', async () => { await helper1(); });\n`);
       commit('same imports');
-      const r = run({ base });
+      const r = run({ base, parts: ['web'] });
       expect(r.status, r.stderr).toBe(0);
       expect(r.stderr).not.toMatch(/новые копии в тестах \(\d/);
     });
@@ -347,7 +398,7 @@ describe('gate-diff-cover', { timeout: PROCESS_TIMEOUT_MS + 5000 }, () => {
       write('apps/web/src/a.test.ts', block('a'));
       write('apps/web/src/b.test.ts', block('a'));
       commit('tests back');
-      const r = run({ base: empty });
+      const r = run({ base: empty, parts: ['web'] });
       expect(r.status, r.stderr).toBe(1);
       expect(r.stderr).toContain('новые копии в тестах (1)');
     });

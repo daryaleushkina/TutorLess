@@ -178,7 +178,12 @@ fi
 # Мутации идут после бэкенда (им нужны Postgres и его профиль покрытия) и рядом с остальными частями.
 # mutations-touched: 0 — нужны, 3 — не нужны (причина в stdout); любой другой код — сама проверка упала (node
 # без модуля, синтаксис), и тогда часть идёт и покажет ошибку, а не пропускается молча.
-if [ -f server/go.mod ] || [ -f package.json ]; then
+# Прогон Actions на этом коммите (GATE_CI_RUN) гоняет мутации сам — в задании gate, рядом с бэкендом и вебом: на Маке
+# второй раз не нужны.
+if [ -n "$ci_run" ] && { [ -f server/go.mod ] || [ -f package.json ]; }; then
+  skipped="$skipped мутации"
+  echo "gate: мутации — в Actions на этом коммите ($ci_run)" >&2
+elif [ -f server/go.mod ] || [ -f package.json ]; then
   if why="$(sh "$hooks/mutations-touched")"; then touched=0; else touched=$?; fi
   if [ "$touched" -eq 3 ]; then
     skipped="$skipped мутации"
@@ -290,9 +295,18 @@ elif [ "$count" -gt 1 ]; then
     exit 1
   fi
 fi
-# Части, которые оставили отчёт покрытия: мутации его не оставляют.
+# Части, которые оставили отчёт покрытия: бэкенд (go), веб, Android и Apple в полном режиме. Лёгкий режим Apple
+# покрытия не снимает — приложение в пуше не задето; мутации отчёта не оставляют. С прогоном Actions (GATE_CI_RUN) на
+# Маке остаются только Apple и Android: покрытие бэкенда и веба и копии в тестах проверяет задание gate там.
 set --
-for part in $parts; do [ "$part" = mutations ] || set -- "$@" "$part"; done
+case " $ran " in *" бэкенд "*) set -- go ;; esac
+for part in $parts; do
+  case "$part" in
+    mutations) ;;
+    apple) if [ "${GATE_APPLE_MODE:-full}" = full ]; then set -- "$@" apple; fi ;;
+    *) set -- "$@" "$part" ;;
+  esac
+done
 sh "$hooks/gate-diff-cover" "$@"
 
 in_ci="${ci_run:+ (в Actions: бэкенд, веб, e2e)}"

@@ -9,10 +9,12 @@
 #
 # База — GATE_BASE: pre-push даёт коммит, который уже лежит в main на GitHub. В Actions гейт получает базой сам коммит
 # (deploy.yml: так apple-touched и android-touched пропускают Apple и Android), поэтому здесь база — before из события
-# push. Нет базы (ручной запуск, первый пуш, запуск workflow руками) — пропуск с сообщением. База есть, а коммита нет и
-# он не докачивается: в Actions (принудительный пуш) — пропуск с предупреждением, на Маке — красный.
-#   sh scripts/hooks/gate-diff-cover [часть…] — части, которые прошли в этом гейте (apple android web) и обязаны
-#   оставить отчёт; бэкенд оставляет его всегда, когда есть server/go.mod.
+# push, а у запуска руками (так pre-push проверяет коммит на ветке ci/<коммит>, scripts/hooks/ci-verified) — общий
+# предок с main на GitHub, как у мутаций. Нет базы (запуск руками на Маке, первый пуш) — пропуск с сообщением. База
+# есть, а коммита нет и он не докачивается: в Actions (принудительный пуш) — пропуск с предупреждением, на Маке — красный.
+#   sh scripts/hooks/gate-diff-cover [часть…] — части, которые прошли в этом гейте и обязаны оставить отчёт: go (бэкенд),
+#   web, android, apple (полный режим). Копии в тестах ищутся, когда среди них бэкенд или веб: тесты Go, веба и e2e —
+#   их. На Маке рядом с прогоном Actions остаются Apple и Android — тогда только их покрытие, копии проверяет Actions.
 #
 # Правка этой папки — только с согласия Даши (.claude/hooks/protect-gates.mjs).
 
@@ -36,7 +38,22 @@ cd "$root"
 base="${GATE_BASE:-}"
 if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "$base" ] && [ -n "${GITHUB_EVENT_PATH:-}" ] &&
   [ "$(git rev-parse "$base^{commit}" 2>/dev/null || true)" = "$(git rev-parse HEAD)" ]; then
-  base="$(node -e 'const e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(e.before ?? "")' "$GITHUB_EVENT_PATH")"
+  if [ "${GITHUB_EVENT_NAME:-}" = push ]; then
+    base="$(node -e 'const e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(e.before ?? "")' "$GITHUB_EVENT_PATH")"
+  else
+    # Запуск руками: checkout в глубину одного коммита, у HEAD нет предков. Докачиваем main и историю HEAD, как мутации
+    # (gate-mutations.ts, reachable); сравнение — с общим предком, а не с вершиной main: правки main после ответвления
+    # не должны считаться правками этого коммита.
+    git fetch --quiet --no-tags --depth=100 origin +refs/heads/main:refs/remotes/origin/main "$(git rev-parse HEAD)" >&2 || true
+    base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
+    if [ -z "$base" ]; then
+      why="нет общего предка с main на GitHub в 100 коммитах — покрытие правки и копии в тестах не проверены"
+      echo "::warning title=Изменения против базы::$why"
+      echo "gate: изменения — пропуск: $why" >&2
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "**Изменения против базы:** $why." >>"$GITHUB_STEP_SUMMARY"; fi
+      exit 0
+    fi
+  fi
 fi
 case "$base" in
   '' | 0000000000000000000000000000000000000000)
@@ -83,11 +100,14 @@ diff_cover() {
   fi
 }
 
-if [ -n "${GATE_REPORTS:-}" ]; then
+expected="$*"
+clones=""
+case " $expected " in *" go "* | *" web "*) clones=yes ;; esac
+if [ -z "$expected" ]; then
+  echo "gate: изменения — частей с отчётами покрытия в этом гейте нет: покрытие правки и копии в тестах — пропуск" >&2
+  exit 0
+elif [ -n "${GATE_REPORTS:-}" ]; then
   echo "gate: изменения — покрытие изменённых строк (diff-cover, база ${base%"${base#???????}"})" >&2
-  expected=""
-  if [ -f server/go.mod ]; then expected="go"; fi
-  for part in "$@"; do expected="$expected $part"; done
   missing=""
   for part in $expected; do
     case "$part" in go) report=go.coverprofile ;; *) report="$part.xml" ;; esac
@@ -130,7 +150,9 @@ else
 fi
 
 # jscpd ставит часть веба (pnpm install): без package.json — каркас без веба, искать копии нечем.
-if [ ! -f package.json ]; then
+if [ -z "$clones" ]; then
+  echo "gate: изменения — копии в тестах: бэкенд и веб в этом гейте не шли, пропуск" >&2
+elif [ ! -f package.json ]; then
   echo "gate: изменения — копии в тестах: нет package.json (jscpd ставит часть веба), пропуск" >&2
 elif [ ! -x node_modules/.bin/jscpd ]; then
   echo "gate: изменения — нет node_modules/.bin/jscpd: pnpm install --frozen-lockfile" >&2

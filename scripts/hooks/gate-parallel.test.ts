@@ -263,6 +263,49 @@ describe('gate — части после бэкенда параллельно',
     expect(r.stderr).toMatch(/gate: зелёный — Android веб \(пропущено:.* мутации\)/);
   });
 
+  // pre-push нашёл прогон Actions на этом коммите (решение Даши 13.12.2026): бэкенд, веб и мутации идут там, в задании
+  // gate. На Маке — Apple и Android, и покрытие правки только по их отчётам: отчёта Go здесь нет, хотя server/go.mod есть.
+  it('рядом с прогоном Actions (GATE_CI_RUN) — мутации не идут и на Маке, в gate-diff-cover только Apple и Android', () => {
+    const both = ['apple', 'android'];
+    const { dir, env, gate, repo } = fixture({
+      apple: barrier('apple', both),
+      android: barrier('android', both),
+      web: 'touch "$GP_TEST_DIR/web-ran"',
+      mutations: 'touch "$GP_TEST_DIR/mutations-ran"',
+    });
+    fs.mkdirSync(path.join(repo, 'server'));
+    fs.writeFileSync(path.join(repo, 'server/go.mod'), 'module x\n');
+    const run = 'https://github.com/o/r/actions/runs/1';
+    const r = spawnSync('/bin/sh', [gate], { cwd: repo, encoding: 'utf8', env: { ...env, GATE_CI_RUN: run, GP_TEST_MUTATIONS: 'run' }, timeout: PROCESS_TIMEOUT_MS });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain(`gate: мутации — в Actions на этом коммите (${run})`);
+    expect(fs.existsSync(path.join(dir, 'mutations-ran'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'web-ran'))).toBe(false);
+    expect(fs.readFileSync(path.join(dir, 'diff-cover-parts'), 'utf8').trim()).toBe('apple android');
+    expect(r.stderr).toContain('gate: зелёный — Apple Android (в Actions: бэкенд, веб, e2e) (пропущено: мутации)');
+  });
+
+  // Лёгкий режим (решение Даши 13.12.2026): задет договор, а не приложение — покрытие Apple не снимается, и ждать его
+  // отчёт gate-diff-cover не должен.
+  it('Apple в лёгком режиме — в gate-diff-cover его нет: отчёта покрытия лёгкий режим не оставляет', () => {
+    const { dir, env, gate, repo } = fixture({
+      apple: `${barrier('apple', ['apple', 'web'])}\necho "$GATE_APPLE_MODE" >"$GP_TEST_DIR/apple-mode"`,
+      web: barrier('web', ['apple', 'web']),
+    });
+    const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf8' }).stdout.trim();
+    fs.mkdirSync(path.join(repo, 'api'));
+    fs.writeFileSync(path.join(repo, 'api/openapi.yaml'), 'openapi: 3.1.0\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'base');
+    const base = git('rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(repo, 'api/openapi.yaml'), 'openapi: 3.1.1\n');
+    git('commit', '-q', '-am', 'contract');
+    const r = spawnSync('/bin/sh', [gate], { cwd: repo, encoding: 'utf8', env: { ...env, GATE_BASE: base }, timeout: PROCESS_TIMEOUT_MS });
+    expect(r.status, r.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(dir, 'apple-mode'), 'utf8').trim()).toBe('light');
+    expect(fs.readFileSync(path.join(dir, 'diff-cover-parts'), 'utf8').trim()).toBe('web');
+  });
+
   it('красные мутации (режим блока) — остальные части доходят до конца, на экране конец журнала мутаций', () => {
     const { gate, repo, env, dir } = fixture({
       web: `${barrier('web', ['web', 'mutations'])}\nsleep 1\ntouch "$GP_TEST_DIR/web-done"`,
