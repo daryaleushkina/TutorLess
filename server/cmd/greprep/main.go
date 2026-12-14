@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
+	"github.com/daryaleushkina/greprepapp/server/internal/seed"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -48,7 +49,6 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
-	"github.com/daryaleushkina/greprepapp/server/internal/essaytopics"
 	"github.com/daryaleushkina/greprepapp/server/internal/maintenance"
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
 	"github.com/daryaleushkina/greprepapp/server/internal/mockform"
@@ -56,7 +56,6 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/questionset"
 	"github.com/daryaleushkina/greprepapp/server/internal/recalls"
 	"github.com/daryaleushkina/greprepapp/server/internal/service"
-	"github.com/daryaleushkina/greprepapp/server/internal/theory"
 	"github.com/daryaleushkina/greprepapp/server/internal/words"
 )
 
@@ -348,10 +347,6 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if cfg.Env == config.EnvProduction {
 		return errors.New("seed-dev is not allowed with APP_ENV=production")
 	}
-	set, err := devseed.Load()
-	if err != nil {
-		return err
-	}
 	sctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	pool, err := pgpool.Open(sctx, cfg.DatabaseURL, pgpool.Options{Name: "greprep seed-dev", MaxConns: 2})
@@ -359,16 +354,11 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		return err
 	}
 	defer pool.Close()
-	if err := devseed.Apply(sctx, pool, set); err != nil {
-		return err
-	}
-	form, err := devseed.LoadMockForm()
+	sum, err := seed.Seed(sctx, pool)
 	if err != nil {
 		return err
 	}
-	if err := devseed.ApplyMockForm(sctx, pool, form); err != nil {
-		return err
-	}
+	// Словарь seed-dev — настоящие карточки; у стенда e2e — свои выдуманные слова (cmd/e2estack/words.go).
 	cards, err := devseed.LoadWords()
 	if err != nil {
 		return err
@@ -376,24 +366,8 @@ func seedDev(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err := devseed.ApplyWords(sctx, pool, cards); err != nil {
 		return err
 	}
-	// Статьи-образцы теории (две свои, темы набора): гейт Apple заполняет сервер только seed-dev, а сценарии
-	// «разбор → теория → Потренировать» ждут статью у contrast-signals и geometry.
-	sample, err := theory.Parse(theory.Sample)
-	if err != nil {
-		return fmt.Errorf("dev theory: %w", err)
-	}
-	if _, err := theory.Apply(sctx, pool, sample, content.Approved); err != nil {
-		return err
-	}
-	// Свои темы эссе (пять образцов): экран тем X8 и сценарии приложений ждут одобренные темы.
-	topics, err := essaytopics.Parse(essaytopics.Sample)
-	if err != nil {
-		return fmt.Errorf("dev essay topics: %w", err)
-	}
-	if _, err := essaytopics.Apply(sctx, pool, topics, content.Approved); err != nil {
-		return err
-	}
-	log.Info("dev seed", slog.Int("topics", len(set.Topics)), slog.Int("questions", len(set.Questions)), slog.Int("words", len(cards)), slog.String("mock_form", form.Layout.Form), slog.Int("theory", len(sample.Articles)), slog.Int("essay_topics", len(topics.Topics)))
+	log.Info("dev seed", slog.Int("topics", sum.Topics), slog.Int("questions", sum.Questions), slog.Int("words", len(cards)),
+		slog.String("mock_form", sum.MockForm), slog.Int("theory", sum.Theory), slog.Int("essay_topics", sum.EssayTopics))
 	return nil
 }
 

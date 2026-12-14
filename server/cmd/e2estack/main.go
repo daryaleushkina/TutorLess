@@ -41,9 +41,9 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/app"
 	"github.com/daryaleushkina/greprepapp/server/internal/auth"
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
-	"github.com/daryaleushkina/greprepapp/server/internal/devseed"
 	"github.com/daryaleushkina/greprepapp/server/internal/migrations"
 	"github.com/daryaleushkina/greprepapp/server/internal/pgpool"
+	"github.com/daryaleushkina/greprepapp/server/internal/seed"
 )
 
 func main() {
@@ -104,33 +104,14 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return fmt.Errorf("%s: %w", dbName, err)
 	}
 	defer pool.Close()
-	seed, err := devseed.Load()
-	if err != nil {
-		return fmt.Errorf("load e2e questions: %w", err)
-	}
-	seedCtx, seedCancel := context.WithTimeout(ctx, time.Minute)
-	err = devseed.Apply(seedCtx, pool, seed)
+	// Общая часть набора для разработки — та же, что у seed-dev (internal/seed); словарь — выдуманный стенда.
+	seedCtx, seedCancel := context.WithTimeout(ctx, 2*time.Minute)
+	_, err = seed.Seed(seedCtx, pool)
 	seedCancel()
 	if err != nil {
-		return fmt.Errorf("seed e2e questions: %w", err)
-	}
-	form, err := devseed.LoadMockForm()
-	if err != nil {
-		return fmt.Errorf("load e2e mock form: %w", err)
-	}
-	seedCtx, seedCancel = context.WithTimeout(ctx, time.Minute)
-	err = devseed.ApplyMockForm(seedCtx, pool, form)
-	seedCancel()
-	if err != nil {
-		return fmt.Errorf("seed e2e mock form: %w", err)
+		return fmt.Errorf("seed e2e stack: %w", err)
 	}
 	if err := seedWords(ctx, pool); err != nil {
-		return err
-	}
-	if err := seedTheory(ctx, pool); err != nil {
-		return err
-	}
-	if err := seedEssayTopics(ctx, pool); err != nil {
 		return err
 	}
 	handler, err := app.Handler(cfg, pool, auth.NewOIDC(nil, cfg.Telegram, cfg.Apple, cfg.Google), log, time.Now)
