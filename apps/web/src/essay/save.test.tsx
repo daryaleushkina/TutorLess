@@ -16,8 +16,8 @@ describe('saveDraft — одно сохранение по правилам ве
     const first = await saveDraft(owner, ESSAY_ID, text, 4);
     expect(first.saved?.revision).toBe(5);
     expect(server.sent.saves.at(-1)?.ifMatch).toBe('"4"');
-    // Дошедший текст на устройстве не хранится (#107); версию дальше несёт тот, кто шлёт (экран).
-    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    // Дошедший текст на устройстве не хранится (#107): только отметка «принято» с версией.
+    expect(JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? 'null')).toEqual({ owner: owner, accepted: { savedAt: expect.any(String), digest: expect.any(String), revision: 5 } });
     const later = { body: 'Start. More. Again.', savedAt: new Date(Date.now() + 1000).toISOString() };
     const second = await saveDraft(owner, ESSAY_ID, later, undefined);
     expect(second.saved).toEqual({});
@@ -58,7 +58,7 @@ describe('deliverDraft — черновик вне экрана эссе («Вы
     expect(server.sent.saves).toEqual([{ body: draft.body, savedAt: draft.savedAt, keepalive: true, ifMatch: '"4"' }]);
     expect(server.current()).toMatchObject({ body: draft.body, revision: 5 });
     expect(essayDrafts.unsent(owner)).toEqual([]);
-    expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    expect(JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? 'null')).toEqual({ owner: owner, accepted: { savedAt: expect.any(String), digest: expect.any(String), revision: 5 } });
   });
 
   test('черновик до версий новее сервера уходит поверх нынешней версии сервера, а не без условия', async () => {

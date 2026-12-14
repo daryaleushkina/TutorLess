@@ -20,6 +20,11 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
+          # Свой ключ кэша: установка с фильтром кладёт в кэш только зависимости токенов, и под общим ключом Deploy
+          # получил бы неполный кэш, а существующий ключ GitHub уже не перезаписывает (внешнее ревью).
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            design/tokens/package.json
       # Только пакет токенов и то, от чего он зависит: веб и клиент API этой проверке не нужны.
       - run: pnpm install --frozen-lockfile --filter @greprep/tokens...
       - run: pnpm --filter @greprep/tokens check

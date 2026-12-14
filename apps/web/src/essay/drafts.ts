@@ -1,7 +1,7 @@
 // Черновик эссе на устройстве (X9): текст пишется сюда сразу после набора, на сервер — с паузой (как эссе пробника).
-// На устройстве — только то, чего сервер ещё не принял: принял этот текст — запись стирается (#107, решение Даши
-// 14.12.2026: текст эссе — личные данные, копия дошедшего лежала бы до выхода, даже если эссе удалили на другом
-// устройстве). Черновик хранит своё время правки и версию текста сервера, поверх которой он набран (base): по ней экран
+// На устройстве — только то, чего сервер ещё не принял: принял этот текст — на месте черновика остаётся отметка без
+// текста (#107, решение Даши 14.12.2026: текст эссе — личные данные, копия дошедшего лежала бы до выхода, даже если эссе
+// удалили на другом устройстве). Черновик хранит своё время правки и версию текста сервера, поверх которой он набран (base): по ней экран
 // узнаёт, что другое устройство успело записать своё (ревью s2b п. 4). Черновики до версий — без base. Признак sent
 // («дошло») пишут только прежние выпуски; такие записи стираются при входе.
 // Хранилище — localStorage, у каждого эссе свой ключ: общий объект две вкладки читали бы старым, и последняя запись
@@ -37,8 +37,23 @@ const draftSchema = z.object({
 });
 /** tab — вкладка, которая набрала черновик: версию из ответа на своё сохранение она переносит только на свой набор. */
 const recordSchema = draftSchema.extend({ owner: z.string(), tab: z.string().optional() });
+/**
+ * Сервер принял текст этого времени правки версией revision — без самого текста (#107): по отпечатку соседняя вкладка
+ * не вернёт на устройство уже принятый текст, а по версии экран узнаёт, что ответ сервера ему пришёл старее принятого,
+ * и перечитывает эссе (внешнее ревью). Лежит под ключом черновика — уборка у них общая.
+ */
+const acceptedSchema = z.object({ owner: z.string(),
+  accepted: z.object({ savedAt: z.iso.datetime(), revision: z.int().nonnegative().optional(), digest: z.string() }) });
 export type Draft = z.infer<typeof draftSchema>;
 type Stored = z.infer<typeof recordSchema>;
+type Accepted = z.infer<typeof acceptedSchema>;
+
+/** Отпечаток текста (FNV-1a, 32 бита): сверить «тот же текст», не храня его. Восстановить текст по нему нельзя. */
+function digest(body: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < body.length; index++) hash = Math.imul(hash ^ body.charCodeAt(index), 0x01000193);
+  return (hash >>> 0).toString(16);
+}
 
 export class EssayDrafts {
   /** Эта вкладка (экземпляр хранилища на страницу). */
@@ -76,13 +91,16 @@ export class EssayDrafts {
     }
   }
 
-  /** Запись черновика; нечитаемая — отчёт и undefined (её сотрёт следующий вход или чистка). */
-  private read(key: string): Stored | undefined {
+  /** Запись под ключом черновика — текст или отметка «принято»; нечитаемая — отчёт и undefined (её сотрёт вход или чистка). */
+  private entry(key: string): Stored | Accepted | undefined {
     try {
       const raw = this.storage().getItem(key);
       if (raw === null) return undefined;
-      const parsed = recordSchema.safeParse(JSON.parse(raw));
+      const value: unknown = JSON.parse(raw);
+      const parsed = recordSchema.safeParse(value);
       if (parsed.success) return parsed.data;
+      const accepted = acceptedSchema.safeParse(value);
+      if (accepted.success) return accepted.data;
       this.report(new Error('essay draft unreadable'));
     } catch (error) {
       this.failed(error);
@@ -90,8 +108,19 @@ export class EssayDrafts {
     return undefined;
   }
 
+  /** Черновик с текстом; отметка «принято» текста не держит — для черновика её нет. */
+  private read(key: string): Stored | undefined {
+    const entry = this.entry(key);
+    return entry && 'body' in entry ? entry : undefined;
+  }
+
+  private acceptedEntry(owner: string, id: string): Accepted['accepted'] | undefined {
+    const entry = this.entry(draftKey(id));
+    return entry && 'accepted' in entry && entry.owner === owner ? entry.accepted : undefined;
+  }
+
   /** false — устройство не записало (место кончилось, данные сайта запрещены): текст тогда только на сервере. */
-  private write(id: string, record: Stored): boolean {
+  private write(id: string, record: Stored | Accepted): boolean {
     try {
       this.storage().setItem(draftKey(id), JSON.stringify(record));
       return true;
@@ -132,25 +161,30 @@ export class EssayDrafts {
       const at = Date.parse(draft.savedAt);
       if (storedAt > at || (storedAt === at && stored.body === draft.body)) return true;
     }
+    // Этот текст сервер уже принял (сохранила соседняя вкладка, а здесь отправка не удалась): на устройство он не
+    // возвращается — ни копией, ни в «не отправлено» (внешнее ревью #107).
+    const accepted = this.acceptedEntry(owner, id);
+    if (accepted?.savedAt === draft.savedAt && accepted.digest === digest(draft.body)) return true;
     // Отметка «в пути» переживает новый набор той же вкладки: ответ на ушедший текст ещё может не прийти. Набор
     // соседней вкладки её сбрасывает — к её тексту чужое сохранение не относится.
     const sending = this.read(draftKey(id))?.tab === this.tab ? stored?.sending : undefined;
     if (!this.write(id, { owner, tab: this.tab, sending, ...draft })) return false;
-    // Чужие черновики — от прошлого аккаунта на устройстве; свои сверх десяти — сначала отправленные, потом старые.
-    const own: [string, Stored][] = [];
+    // Чужие черновики — от прошлого аккаунта на устройстве; свои сверх десяти — сначала отметки «принято» и отправленные
+    // прежними выпусками (текста, которого нет на сервере, в них нет), потом самые старые.
+    const own: [string, { done: boolean; at: string }][] = [];
     for (const key of this.keys()) {
-      const record = this.read(key);
-      if (record?.owner === owner) own.push([key, record]);
-      else this.drop(key);
+      const entry = this.entry(key);
+      if (entry?.owner !== owner) this.drop(key);
+      else own.push([key, 'body' in entry ? { done: entry.sent, at: entry.savedAt } : { done: true, at: entry.accepted.savedAt }]);
     }
-    own.sort(([, a], [, b]) => Number(a.sent) - Number(b.sent) || b.savedAt.localeCompare(a.savedAt));
+    own.sort(([, a], [, b]) => Number(a.done) - Number(b.done) || b.at.localeCompare(a.at));
     for (const [key] of own.slice(KEEP)) this.drop(key);
     return true;
   }
 
   /**
-   * Сервер принял этот текст с этим временем и записал его версией revision. На устройстве лежит он же — запись
-   * стирается: копия того, что уже на сервере, не нужна (#107). Новее набранный черновик и другой текст с той же отметкой
+   * Сервер принял этот текст с этим временем и записал его версией revision. На устройстве лежит он же — вместо него
+   * отметка «принято» без текста: копия того, что уже на сервере, не нужна (#107). Новее набранный черновик и другой текст с той же отметкой
    * (вторая вкладка — отметки целые секунды) остаются неотправленными: на сервере их нет (обзор 10.12.2026). Новее
    * набранный этой же вкладкой черновик набран поверх этой версии — она становится его base. Черновик соседней вкладки
    * набран поверх своей версии: поднять его base — значит при открытии молча записать его поверх этого текста вместо
@@ -160,7 +194,9 @@ export class EssayDrafts {
     const record = this.read(draftKey(id));
     if (record?.owner !== owner || this.signedOut()) return;
     const { sending: _sending, ...rest } = record;
-    if (record.savedAt === text.savedAt && record.body === text.body) this.drop(draftKey(id));
+    if (record.savedAt === text.savedAt && record.body === text.body) {
+      this.write(id, { owner, accepted: { savedAt: text.savedAt, digest: digest(text.body), ...(revision !== undefined && { revision }) } });
+    }
     else if (!record.sent && record.tab === this.tab) this.write(id, { ...rest, base: revision });
     else if (record.sending?.body === text.body) this.write(id, rest);
   }
@@ -185,8 +221,14 @@ export class EssayDrafts {
     });
   }
 
+  /** Черновик или отметка «принято» этого человека — стереть: эссе удалено, оценено или его сервер старше принятого. */
   remove(owner: string, id: string): void {
-    if (this.get(owner, id)) this.drop(draftKey(id));
+    if (this.entry(draftKey(id))?.owner === owner) this.drop(draftKey(id));
+  }
+
+  /** Версия, которую сервер последней принял с этого устройства (любой вкладки); черновика при этом нет. */
+  acceptedRevision(owner: string, id: string): number | undefined {
+    return this.acceptedEntry(owner, id)?.revision;
   }
 
   /**
@@ -205,8 +247,8 @@ export class EssayDrafts {
     this.epoch = this.readEpoch();
     // Чужие черновики и копии, которые прежние выпуски оставляли «дошло» (sent): на сервере они уже есть (#107).
     for (const key of this.keys()) {
-      const record = this.read(key);
-      if (record?.owner !== userId || record.sent) this.drop(key);
+      const entry = this.entry(key);
+      if (entry?.owner !== userId || 'body' in entry && entry.sent) this.drop(key);
     }
     return Promise.resolve();
   }

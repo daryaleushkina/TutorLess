@@ -67,8 +67,8 @@ test('приложение того же человека открылось —
   await boot('/training', server.handlers);
   await expect.poll(() => server.current().body).toBe(draft.body);
   expect(server.sent.saves).toEqual([{ body: draft.body, savedAt: draft.savedAt, keepalive: false, ifMatch: '"4"' }]);
-  // Дошёл — копии на устройстве нет (#107).
-  await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+  // Дошёл — текста на устройстве нет, только отметка «принято» с версией (#107).
+  await expect.poll(() => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? 'null')).toEqual({ owner: user().id, accepted: { savedAt: expect.any(String), digest: expect.any(String), revision: 5 } });
 });
 
 describe('X1 — карточка эссе и «Мои эссе»', () => {
@@ -217,8 +217,8 @@ describe('X9 — письмо', () => {
     await screen.getByRole('textbox', { name: 'Текст эссе' }).fill('Streets are built to be used, monuments to be seen.');
     await expect.element(screen.getByText('10 слов')).toBeVisible();
     await expect.poll(() => server.current().body).toBe('Streets are built to be used, monuments to be seen.');
-    // Текст на сервере — копии на устройстве не остаётся (#107).
-    await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    // Текст на сервере — на устройстве его нет, только отметка «принято» (#107).
+    await expect.poll(() => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? 'null')).toEqual({ owner: user().id, accepted: { savedAt: expect.any(String), digest: expect.any(String), revision: expect.any(Number) } });
   });
   test('таймер — по часам сервера (#79): часы устройства спешат на 10 минут, а на таймере всё равно «29:…»', async () => {
     const serverNow = Date.now() - 10 * 60_000;
@@ -852,10 +852,31 @@ describe('X9 — два устройства: условная запись и �
     await field(screen).fill('Start. One. Two.');
     await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Start. One. Two.');
     expect(server.sent.saves.map((save) => save.ifMatch)).toEqual(['"4"', '"5"']);
-    // Сервер принял — копии текста на устройстве нет (#107): версию следующего сохранения несёт экран.
-    await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    // Сервер принял — текста на устройстве нет (#107): версию следующего сохранения несёт экран.
+    await expect.poll(() => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? 'null')).toEqual({ owner: user().id, accepted: { savedAt: expect.any(String), digest: expect.any(String), revision: 6 } });
   });
 
+  // Внешнее ревью #107: ответ на открытие шёл, пока соседняя вкладка сохраняла, и пришёл старее принятой версии.
+  // Пустым он дал бы удалить эссе без вопроса — экран перечитывает эссе один раз; снова старее — верит серверу.
+  test.each([
+    ['ответ старее принятой версии — эссе перечитано, в поле принятый текст', 'Accepted on the other tab.', 5],
+    ['сервер и после перечитывания старее (откатили) — в поле его текст, отметка стёрта', '', 4],
+  ] as const)('%s', async (_name, expected, finalRevision) => {
+    const server = essayServer(essay({ body: '', revision: 4 }));
+    localStorage.setItem(draftKey(ESSAY_ID), JSON.stringify({ owner: user().id,
+      accepted: { savedAt: new Date().toISOString(), digest: 'stub', revision: 5 } }));
+    let reads = 0;
+    const get = server.handlers[`GET /api/essays/${ESSAY_ID}`]!;
+    const handlers: Record<string, Handler> = { ...server.handlers, [`GET /api/essays/${ESSAY_ID}`]: async (req) => {
+      reads += 1;
+      if (reads > 1 && finalRevision === 5) return json({ ...server.current(), body: expected, revision: 5 });
+      return get(req);
+    } };
+    const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, handlers);
+    await expect.element(field(screen)).toHaveValue(expected);
+    expect(reads).toBe(2);
+    if (finalRevision === 4) expect(localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+  });
   test('сервер откатили на выпуск без версий: сохранения уходят без If-Match, ответ 204 без тела экран не ломает', async () => {
     const server = essayServer(essay({ body: 'Start.' }));
     const { revision: _revision, ...legacy } = server.current();
@@ -871,7 +892,7 @@ describe('X9 — два устройства: условная запись и �
     await field(screen).fill('Start. One. Two.');
     await expect.poll(() => server.current().body, { timeout: 6000 }).toBe('Start. One. Two.');
     expect(server.sent.saves.map((save) => save.ifMatch)).toEqual([null, null]);
-    await expect.poll(() => localStorage.getItem(draftKey(ESSAY_ID))).toBeNull();
+    await expect.poll(() => JSON.parse(localStorage.getItem(draftKey(ESSAY_ID)) ?? 'null')).toEqual({ owner: user().id, accepted: { savedAt: expect.any(String), digest: expect.any(String) } });
     await expect.element(screen.getByText('Эссе изменено на другом устройстве')).not.toBeInTheDocument();
   });
 

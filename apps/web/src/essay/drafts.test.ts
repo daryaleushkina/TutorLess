@@ -95,14 +95,49 @@ describe('черновики эссе на устройстве', () => {
     expect(new EssayDrafts(() => shared).get('u1', 'e1')).toMatchObject({ body: 'Different text from the second tab.', sent: false });
   });
   // #107 (решение Даши 14.12.2026): копии того, что уже на сервере, на устройстве нет — ни в хранилище, ни в его ключах.
-  it('сервер принял тот же текст — черновик стёрт, а не отмечен «дошло»', () => {
+  it('сервер принял тот же текст — вместо черновика отметка без текста: версия есть, текста на устройстве нет', () => {
     const shared = memory();
     const drafts = new EssayDrafts(() => shared);
     const typed = draft('Same text.', 5);
     drafts.save('u1', 'e1', typed);
     drafts.sent('u1', 'e1', typed, 2);
     expect(drafts.get('u1', 'e1')).toBeUndefined();
-    expect(shared.length).toBe(0);
+    expect(drafts.unsent('u1')).toEqual([]);
+    expect(drafts.acceptedRevision('u1', 'e1')).toBe(2);
+    expect(drafts.acceptedRevision('u2', 'e1')).toBeUndefined();
+    expect(shared.getItem(draftKey('e1'))).not.toContain('Same text');
+  });
+  // Внешнее ревью #107: обе вкладки держали тот же неотправленный текст, у первой он дошёл, у второй отправка не удалась.
+  it('принятый текст поздний набор соседней вкладки не возвращает на устройство; новый текст — пишется', () => {
+    const shared = memory();
+    const first = new EssayDrafts(() => shared);
+    const second = new EssayDrafts(() => shared);
+    const typed = draft('Typed in both tabs.', 5);
+    first.save('u1', 'e1', typed);
+    first.sent('u1', 'e1', typed, 3);
+    expect(second.save('u1', 'e1', typed)).toBe(true);
+    expect(second.get('u1', 'e1')).toBeUndefined();
+    expect(second.unsent('u1')).toEqual([]);
+    expect(second.save('u1', 'e1', draft('Typed in both tabs. More.', 6))).toBe(true);
+    expect(second.get('u1', 'e1')).toMatchObject({ body: 'Typed in both tabs. More.', sent: false });
+    expect(second.acceptedRevision('u1', 'e1')).toBeUndefined();
+  });
+  it('отметку «принято» стирают удаление эссе и выход; при переполнении она уходит первой', async () => {
+    const shared = memory();
+    const drafts = new EssayDrafts(() => shared);
+    drafts.save('u1', 'e1', draft('Accepted.', 1));
+    drafts.sent('u1', 'e1', draft('Accepted.', 1), 1);
+    drafts.remove('u1', 'e1');
+    expect(drafts.acceptedRevision('u1', 'e1')).toBeUndefined();
+    drafts.save('u1', 'stub', draft('Accepted.', 0));
+    drafts.sent('u1', 'stub', draft('Accepted.', 0), 1);
+    for (let minute = 1; minute <= 10; minute++) drafts.save('u1', `e${minute}`, draft(`Text ${minute}.`, minute));
+    expect(drafts.acceptedRevision('u1', 'stub')).toBeUndefined();
+    expect(drafts.get('u1', 'e1')).toBeDefined();
+    drafts.save('u1', 'e1', draft('Accepted again.', 20));
+    drafts.sent('u1', 'e1', draft('Accepted again.', 20), 2);
+    await drafts.signOut({ keepUnsent: true });
+    expect(drafts.acceptedRevision('u1', 'e1')).toBeUndefined();
   });
   it('стирается только тот же текст того же времени правки: новее набранное остаётся неотправленным', () => {
     const drafts = new EssayDrafts(memory);
