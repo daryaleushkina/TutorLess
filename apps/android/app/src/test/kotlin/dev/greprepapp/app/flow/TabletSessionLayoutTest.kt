@@ -89,7 +89,14 @@ class TabletSessionLayoutTest {
         assertInside("разбор", bounds("explanation"), bounds("question.right"))
     }
 
-    @Test fun actionsSitAtTheRightByTheirText() {
+    @Test fun actionsSitAtTheRightByTheirText() = assertActionsAtTheRight()
+
+    // Между 900 и 1040 dp колонки уже sessionMax: поле панели — один раз, кнопки у края колонок (внешнее ревью).
+    @Test
+    @Config(qualifiers = "ru-w1000dp-h800dp-land-160dpi")
+    fun actionsMeetTheColumnsEdgeOnANarrowerTablet() = assertActionsAtTheRight()
+
+    private fun assertActionsAtTheRight() {
         show(Fixtures.mc)
         val screen = bounds("question.split")
         val check = bounds("question.check")

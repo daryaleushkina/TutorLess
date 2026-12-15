@@ -491,6 +491,39 @@ class NewQuestionTypesFlowTest {
         assertCapabilities()
     }
 
+    // Планшет (#115) через настоящий экран: вопрос слева с самого начала, после «Проверить» его колонка встаёт наверх, к
+    // вердикту, разбор справа; следующее задание открывается сверху, а не с прокрутки прошлого (внешнее ревью).
+    @Test
+    @Config(qualifiers = "ru-w1280dp-h800dp-land-160dpi")
+    fun tabletColumnsCarryThePracticeFromCheckToTheNextQuestion() {
+        val long = Fixtures.mc.copy(prompt = List(14) { Fixtures.mc.prompt }.joinToString(" "))
+        start(long, long.copy(id = "00000000-0000-4000-8000-000000000095"))
+
+        fun scroll(tag: String) =
+            compose
+                .onNodeWithTag(tag)
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.VerticalScrollAxisRange]
+                .value()
+        waitFor("question.left")
+        pick("option.B")
+        assertTrue("колонку вопроса прокрутили к вариантам: ${scroll("question.left")}", scroll("question.left") > 0f)
+        click("question.check")
+        waitFor("explanation")
+        assertEquals(0f, scroll("question.left"))
+        val explanation = compose.onNodeWithTag("explanation", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val right = compose.onNodeWithTag("question.right").fetchSemanticsNode().boundsInRoot
+        assertTrue("разбор справа: $explanation в $right", explanation.left >= right.left - 1f)
+        compose.onNodeWithTag("explanation", useUnmergedTree = true).performScrollTo()
+        click("question.next")
+        compose.waitUntilAtLeastOneExists(
+            hasTestTag("session.progress") and hasContentDescription("2 из 2", substring = true),
+            10_000,
+        )
+        assertEquals(0f, scroll("question.left"))
+        assertEquals(0f, scroll("question.right"))
+    }
+
     // Широкая таблица на экране сессии (внешнее ревью): стрелка листает её по столбцу, а не переключает вопрос, и подпись
     // строки остаётся у края рамки.
     @Test fun arrowsScrollAWideTableColumnByColumnInTheSession() {

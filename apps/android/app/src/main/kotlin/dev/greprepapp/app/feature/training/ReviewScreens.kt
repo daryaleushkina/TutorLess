@@ -635,6 +635,7 @@ fun ReviewItemContent(
             topicStart.problem?.let { StatusLine(R.drawable.ic_error, startProblemText(it), Modifier.testTag("topic.problem")) }
             LinkText(stringResource(R.string.question_report), report, Modifier.testTag("question.report"))
         }
+        val scrolls = rememberQuestionScrolls(question.id, question.figure?.id, revealed = true)
         val swipe = Modifier.reviewSwipe(onNext = ::next, onPrevious = ::previous)
         Box(Modifier.fillMaxSize().then(swipe).testTag("reviewItem")) {
             if (question.passage != null && question.questionType != QuestionType.SELECT_IN_PASSAGE) {
@@ -646,9 +647,17 @@ fun ReviewItemContent(
                 QuestionSplit(padding, "reviewItem", material = true, left = figure, right = {
                     q()
                     explanation()
-                })
+                }, leftScroll = scrolls.material, rightScroll = scrolls.question)
             } else if (Gp.isWide && question.questionType != QuestionType.SELECT_IN_PASSAGE) {
-                QuestionSplit(padding, "reviewItem", material = false, left = q, right = explanation)
+                QuestionSplit(
+                    padding,
+                    "reviewItem",
+                    material = false,
+                    left = q,
+                    right = explanation,
+                    leftScroll = scrolls.question,
+                    rightScroll = scrolls.explanation,
+                )
             } else {
                 Column(
                     Modifier

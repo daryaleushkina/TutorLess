@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -148,6 +149,31 @@ internal fun QuestionSplit(
 
 // Колонка материала на сайте — minmax(0, 1.1fr) против 1fr у вопроса (Training.module.css, .rcColumns).
 private const val MATERIAL_WEIGHT = 1.1f
+
+/** Прокрутка колонок QuestionSplit: колонки вопроса, разбора (справа от обычного вопроса) и материала (рисунка). */
+internal class QuestionScrolls(
+    val question: ScrollState,
+    val explanation: ScrollState,
+    val material: ScrollState,
+)
+
+/**
+ * Две колонки остаются тем же экземпляром от задания к заданию, поэтому прокрутка — своя у каждого задания: следующее
+ * открывается сверху; общий рисунок помнит прокрутку на всех своих заданиях, как текст Reading. После «Проверить»
+ * колонка вопроса встаёт наверх, к вердикту (внешнее ревью).
+ */
+@Composable
+internal fun rememberQuestionScrolls(
+    questionId: String,
+    materialId: String?,
+    revealed: Boolean,
+): QuestionScrolls {
+    val question = rememberSaveable(questionId, saver = ScrollState.Saver) { ScrollState(0) }
+    val explanation = rememberSaveable(questionId, saver = ScrollState.Saver) { ScrollState(0) }
+    val material = rememberSaveable(materialId, saver = ScrollState.Saver) { ScrollState(0) }
+    LaunchedEffect(questionId, revealed) { if (revealed) question.scrollTo(0) }
+    return QuestionScrolls(question, explanation, material)
+}
 
 internal val AnswerKeys =
     listOf(

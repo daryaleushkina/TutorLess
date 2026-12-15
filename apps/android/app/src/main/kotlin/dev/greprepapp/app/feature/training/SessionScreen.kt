@@ -579,6 +579,7 @@ private fun QuestionPane(
                     )
                 }
             }
+            val scrolls = rememberQuestionScrolls(s.question.id, s.question.figure?.id, s.revealed)
             // Рисунок — часть условия: над вердиктом и вопросом, на планшете — слева от них, как у веба (FigureQuestion).
             val figure: @Composable () -> Unit = { s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } } }
             val question: @Composable () -> Unit = {
@@ -628,12 +629,12 @@ private fun QuestionPane(
                     notice()
                     question()
                     companion()
-                })
+                }, leftScroll = scrolls.material, rightScroll = scrolls.question)
             } else if (Gp.isWide && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
                 QuestionSplit(padding, "question", material = false, left = {
                     notice()
                     question()
-                }, right = companion)
+                }, right = companion, leftScroll = scrolls.question, rightScroll = scrolls.explanation)
             } else {
                 SessionColumn(padding = padding, tag = "question") {
                     notice()
@@ -1134,12 +1135,13 @@ fun BottomActions(
                             Modifier
                         },
                     ).navigationBarsPadding()
-                    .padding(start = GpLayout.gutter, end = GpLayout.gutter, bottom = GpSpace.s12),
+                    .then(if (end) Modifier else Modifier.padding(horizontal = GpLayout.gutter))
+                    .padding(bottom = GpSpace.s12),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(GpSpace.s12),
         ) {
-            // На планшете панель шириной с колонки вопроса (QuestionSplit: sessionMax с полями), её подсказка и кнопки — у
-            // правого края колонок.
+            // На планшете панель шириной с колонки вопроса (QuestionSplit: sessionMax, поля — внутри и один раз), её
+            // подсказка и кнопки — у правого края колонок на любой ширине окна (внешнее ревью).
             val inner =
                 Modifier
                     .widthIn(
