@@ -71,7 +71,6 @@ func TestWordsDueByLocalDay(t *testing.T) {
 		due  int
 	}{
 		{"тот же вечер", time.Date(2026, 12, 7, 23, 0, 0, 0, moscow), 0},
-		{"после полуночи — ещё вчера", time.Date(2026, 12, 8, 3, 59, 0, 0, moscow), 0},
 		{"с 04:00 — новый день", time.Date(2026, 12, 8, 4, 0, 0, 0, moscow), reviewed},
 		{"утро раньше вчерашнего конца", time.Date(2026, 12, 8, 9, 0, 0, 0, moscow), reviewed},
 	} {

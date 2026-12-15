@@ -158,16 +158,17 @@ func TestReviewCountsLocalDays(t *testing.T) {
 	}
 }
 
-// Срок — местный день: слово с ошибкой вчера в 09:07 ждёт сегодня с самого начала дня, а не с 09:07.
+// Срок — местный день человека: «Не знаю» 7-го в 05:00 по Москве ждёт 8-го с самого начала дня. По UTC это 02:00 —
+// ещё сутки 6-го (день начинается в 04:00), и срок по UTC вышел бы на день раньше.
 func TestReviewDueIsALocalDay(t *testing.T) {
 	t.Parallel()
 	moscow := zone(t, "Europe/Moscow")
-	got, err := Review(Memory{State: StateNew}, false, time.Date(2026, 12, 7, 9, 7, 0, 0, moscow), moscow, wordKey)
+	got, err := Review(Memory{State: StateNew}, false, time.Date(2026, 12, 7, 5, 0, 0, 0, moscow), moscow, wordKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if today := DayOf(time.Date(2026, 12, 8, 9, 0, 0, 0, moscow), moscow); got.DueOn.After(today) {
-		t.Fatalf("due %v is after the next morning %v", got.DueOn.Format(time.DateOnly), today.Format(time.DateOnly))
+	if want := DayOf(time.Date(2026, 12, 8, 9, 0, 0, 0, moscow), moscow); !got.DueOn.Equal(want) {
+		t.Fatalf("due %v, want the next local day %v", got.DueOn.Format(time.DateOnly), want.Format(time.DateOnly))
 	}
 }
 

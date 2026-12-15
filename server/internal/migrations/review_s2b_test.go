@@ -89,6 +89,7 @@ func TestWordDueDayMigration(t *testing.T) {
 	// Оценённое слово без срока и карточка не массивом — нарушение CHECK.
 	fails("23514", `UPDATE user_words SET due_on = NULL WHERE word_id = $1`, w1)
 	fails("23514", `UPDATE words SET senses = '{}' WHERE id = $1`, w1)
+	fails("23514", `UPDATE words SET senses = 'null' WHERE id = $1`, w1)
 	// Занятие старого кода — без зоны, по умолчанию UTC.
 	exec(`INSERT INTO word_sessions (user_id, exam_id, words, steps) VALUES ($1, 'gre', '[{}]', '[{}]')`, user)
 	var zone string

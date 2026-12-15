@@ -228,6 +228,7 @@ func TestAnthropicFailures(t *testing.T) {
 	t.Parallel()
 	const good = `{"rationale":"r","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4}`
 	// Модель ответила негодным ответом — оплачено, ErrBadAnswer; ответа нет — ErrUnavailable (ревью s2b пп. 1, 5, 13).
+	// «out of range» доказывает, что адаптер проверяет ответ; что именно негодно (NUL, скрытые знаки) — TestValidateAnswers.
 	cases := map[string]struct {
 		reply func(w http.ResponseWriter)
 		want  error
@@ -239,8 +240,6 @@ func TestAnthropicFailures(t *testing.T) {
 		"out of range":  {message("end_turn", `{"rationale":"r","position":4,"development":4,"organization":4,"language":4,"score":9,"expected":4}`), ErrBadAnswer},
 		"two objects":   {message("end_turn", good+good), ErrBadAnswer},
 		"prose after":   {message("end_turn", good+" Hope this helps."), ErrBadAnswer},
-		"NUL rationale": {message("end_turn", `{"rationale":"\u0000ok","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4}`), ErrBadAnswer},
-		"hidden char":   {message("end_turn", `{"rationale":"ok\u200b","position":4,"development":4,"organization":4,"language":4,"score":4,"expected":4}`), ErrBadAnswer},
 		"bad request":   {status(http.StatusBadRequest), ErrUnavailable},
 		"provider down": {status(http.StatusInternalServerError), ErrUnavailable},
 	}

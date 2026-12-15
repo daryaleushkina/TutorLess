@@ -435,13 +435,10 @@ func TestPhraseLongerThanAnAnswerIsSkipped(t *testing.T) {
 	}
 }
 
-// Внешнее ревью 07.12.2026, круг 4: запятая внутри пояснения не рвёт вариант; вариант длиннее ответа не принимается,
-// а без доступных вариантов шаг «перевести на русский» не выдаётся.
-func TestTranslationVariantsRespectBracketsAndLength(t *testing.T) {
+// Внешнее ревью 07.12.2026, круг 4: вариант длиннее ответа не принимается, а без доступных вариантов шаг «перевести на
+// русский» не выдаётся (запятая внутри пояснения — TestVariants).
+func TestTranslationVariantsRespectLength(t *testing.T) {
 	t.Parallel()
-	if got := Variants("смягчать (боль, страдание), облегчать"); !slices.Equal(got, []string{"смягчать", "облегчать"}) {
-		t.Fatalf("variants %q", got)
-	}
 	w := card(1, "verb")
 	w.Senses[0].Translation = strings.Repeat("д", MaxAnswerRunes+1) + ", ок"
 	if got := translationList(w); !slices.Equal(got, []string{"ок"}) {

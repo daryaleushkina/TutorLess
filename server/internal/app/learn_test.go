@@ -506,12 +506,12 @@ func TestLearnWordsRejections(t *testing.T) {
 		wantError(t, e.submitWords(t, tok, sid, right), http.StatusNotFound, "not_found")
 		wantError(t, e.finishWords(t, tok, sid, now), http.StatusNotFound, "not_found")
 	}
-	// Неверный ввод — 400, и пачка не записывается целиком: верный ответ рядом с неверным тоже не сохранён.
+	// Неверный ввод — 400, и пачка не записывается целиком: верный ответ рядом с неверным тоже не сохранён. Какие ответы
+	// неверны — wordlearn и api/conformance/word-answers.json; здесь — по строке на путь отказа.
 	long := strings.Repeat("a", 513)
 	for name, bad := range map[string]map[string]any{
 		"intro":            wordAnswer(num(intro["position"]), 1, "", now),
 		"outside":          wordAnswer(len(steps), 1, "x", now),
-		"not an option":    wordAnswer(num(choice["position"]), 1, "not an option", now),
 		"attempt zero":     wordAnswer(num(choice["position"]), 0, rightAnswer(t, choice), now),
 		"attempt too high": wordAnswer(num(choice["position"]), 101, rightAnswer(t, choice), now),
 		"too long":         wordAnswer(num(choice["position"]), 1, long, now),

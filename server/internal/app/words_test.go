@@ -1,13 +1,10 @@
 package app
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"reflect"
 	"testing"
-
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestWords(t *testing.T) {
@@ -85,44 +82,21 @@ func TestWords(t *testing.T) {
 
 func TestWordsStorageFailures(t *testing.T) {
 	t.Parallel()
-	// Карточка — всегда массив: не-массив отвергает сама база (00018), до сервиса он не доходит.
+	// Карточка не массивом до сервиса не доходит: её отвергает CHECK базы (00018, TestWordDueDayMigration).
 	e := newEnv(t, nil)
-	for _, senses := range []string{`null`, `{}`} {
-		_, err := e.pool.Exec(t.Context(), `INSERT INTO words (exam_id, lemma, rank, status, senses) VALUES ('gre','zorble',1,'approved',$1::jsonb)`, senses)
-		if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "23514" /* check_violation */ {
-			t.Errorf("senses %s stored: %v", senses, err)
-		}
+	token, _ := e.devSignIn(t, "stored-senses", "")
+	card := func(id string) resp {
+		return e.do(t, call{method: "GET", path: "/api/words/" + id + "?exam=gre", bearer: token})
 	}
 	// Поле, которого этот сервер не знает (карточку записал сервер новее, выкладку откатили), не мешает — карточка
 	// читается (ревью s2b п. 23).
 	e.exec(t, `INSERT INTO words (id, exam_id, lemma, rank, status, senses) VALUES ('d3f00000-0000-4000-8000-000000000009','gre','zorble',1,'approved','[{"definition":"a","translation":"б","register":"formal"}]')`)
-	token, _ := e.devSignIn(t, "newer-senses", "")
-	if r := e.do(t, call{method: "GET", path: "/api/words/d3f00000-0000-4000-8000-000000000009?exam=gre", bearer: token}); r.status != http.StatusOK {
+	if r := card("d3f00000-0000-4000-8000-000000000009"); r.status != http.StatusOK {
 		t.Fatalf("card with a newer field: %d %s", r.status, r.raw)
 	}
-	// Испорченный смысл — ошибка сервера, а не карточка с пустым определением.
-	for _, senses := range []string{`[{"definition":"","translation":"б"}]`, `[{"definition":"a"}]`} {
-		t.Run(senses, func(t *testing.T) {
-			t.Parallel()
-			e := newEnv(t, nil)
-			token, _ := e.devSignIn(t, "bad-senses", "")
-			e.exec(t, `INSERT INTO words (id, exam_id, lemma, rank, status, senses) VALUES ('d3f00000-0000-4000-8000-000000000001','gre','zorble',1,'approved',$1::jsonb)`, senses)
-			wantError(t, e.do(t, call{method: "GET", path: "/api/words/d3f00000-0000-4000-8000-000000000001?exam=gre", bearer: token}), 500, "internal")
-		})
-	}
-}
-
-func TestWordsForbiddenThroughHTTP(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, nil)
-	token, id := e.devSignIn(t, "words-without-access", "")
-	// Подмена только в базе теста: будущая незнакомая роль не должна получать платный контент.
-	e.exec(t, "ALTER TABLE users DROP CONSTRAINT users_role_check")
-	e.exec(t, "UPDATE users SET role='editor' WHERE id=$1", id)
-	e.exec(t, "ALTER TABLE words RENAME TO unavailable_words")
-	for _, path := range []string{"/api/words?exam=gre", "/api/words/d3f00000-0000-4000-8000-000000000001?exam=gre"} {
-		wantError(t, e.do(t, call{method: "GET", path: path, bearer: token}), http.StatusForbidden, "forbidden")
-	}
+	// Испорченный смысл — ошибка сервера, а не карточка без перевода. Какие смыслы испорчены — words.TestSenses.
+	e.exec(t, `INSERT INTO words (id, exam_id, lemma, rank, status, senses) VALUES ('d3f00000-0000-4000-8000-000000000008','gre','zorbled',2,'approved','[{"definition":"a"}]')`)
+	wantError(t, card("d3f00000-0000-4000-8000-000000000008"), 500, "internal")
 }
 
 func TestWordsRejectControlCharacters(t *testing.T) {

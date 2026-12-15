@@ -26,13 +26,12 @@ func TestParse(t *testing.T) {
 		"exam":              strings.Replace(ok, `"gre"`, `"toefl"`, 1),
 		"empty":             `{"exam":"gre","topics":[]}`,
 		"id":                strings.Replace(ok, `"id":"a"`, `"id":"A b"`, 1),
-		"short claim":       strings.Replace(ok, "Cities should ban cars from centers.", "Too short.", 1),
-		"spaced claim":      strings.Replace(ok, `"claim":"Cities`, `"claim":" Cities`, 1),
-		"instructions":      strings.Replace(ok, "Write a response in which you discuss it.", "Discuss it.", 1),
-		"not json":          "{",
-		"duplicate id":      `{"exam":"gre","topics":[{"id":"a","claim":"Cities should ban cars from centers.","instructions":"Write a response in which you x."},{"id":"a","claim":"Another claim long enough here.","instructions":"Write a response in which you x."}]}`,
-		"duplicate claim":   `{"exam":"gre","topics":[{"id":"a","claim":"Cities should ban cars from centers.","instructions":"Write a response in which you x."},{"id":"b","claim":"cities should ban cars from centers.","instructions":"Write a response in which you x."}]}`,
-		"long instructions": strings.Replace(ok, "discuss it.", strings.Repeat("x", 1000), 1),
+		// Правило только своей темы (essay.Topic.ValidateOwn): случай доказывает, что разбор зовёт её; остальные правила
+		// темы — essay.TestTopicValidate.
+		"short claim":     strings.Replace(ok, "Cities should ban cars from centers.", "Too short.", 1),
+		"not json":        "{",
+		"duplicate id":    `{"exam":"gre","topics":[{"id":"a","claim":"Cities should ban cars from centers.","instructions":"Write a response in which you x."},{"id":"a","claim":"Another claim long enough here.","instructions":"Write a response in which you x."}]}`,
+		"duplicate claim": `{"exam":"gre","topics":[{"id":"a","claim":"Cities should ban cars from centers.","instructions":"Write a response in which you x."},{"id":"b","claim":"cities should ban cars from centers.","instructions":"Write a response in which you x."}]}`,
 	}
 	for name, data := range bad {
 		if _, err := essaytopics.Parse([]byte(data)); err == nil {

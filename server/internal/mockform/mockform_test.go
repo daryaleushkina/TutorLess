@@ -59,7 +59,7 @@ func TestParseRejects(t *testing.T) {
 		{"unknown exam", func(f map[string]any) { layout(f)["exam"] = "toefl" }, "only gre"},
 		{"bad form id", func(f map[string]any) { layout(f)["form"] = "Form 1" }, "mock.form"},
 		{"empty title", func(f map[string]any) { layout(f)["title"] = "" }, "mock.title"},
-		{"empty essay claim", func(f map[string]any) { layout(f)["essay"].(map[string]any)["claim"] = " " }, "mock.essay: essay topic: claim"},
+		// Правило только своей темы (ValidateOwn) — доказывает её вызов; остальные правила темы — essay.TestTopicValidate.
 		{"essay instructions not ETS", func(f map[string]any) { layout(f)["essay"].(map[string]any)["instructions"] = "Discuss it." }, "mock.essay: essay topic: instructions"},
 		{"short first section", func(f map[string]any) {
 			v := layout(f)["verbal"].(map[string]any)

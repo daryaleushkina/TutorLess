@@ -3,7 +3,6 @@ package app
 import (
 	"net/http"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -97,9 +96,8 @@ func TestEssayConditionalSave(t *testing.T) {
 		t.Fatalf("*: revision %d, want 6", rev)
 	}
 	wantError(t, e.saveIf(t, token, path, `W/"6"`, "Weak.", clock.Now()), http.StatusPreconditionFailed, "essay_revision_conflict")
-	for _, bad := range []string{`6`, `"6`, `"6" "7"`, `*, "6"`, `,`} {
-		wantError(t, e.saveIf(t, token, path, bad, "Bad tag.", clock.Now()), http.StatusBadRequest, "bad_request")
-	}
+	// Неверный заголовок — 400; какие формы неверны — TestParseIfMatch.
+	wantError(t, e.saveIf(t, token, path, `"6" "7"`, "Bad tag.", clock.Now()), http.StatusBadRequest, "bad_request")
 	// Без If-Match — прежний порядок и прежний ответ 204 (установленные приложения): запоздавшее по часам сохранение
 	// не записано.
 	if r := e.saveIf(t, token, path, "", "Stale save.", clock.Now().Add(-time.Hour)); r.status != http.StatusNoContent || r.raw != "" {
@@ -172,9 +170,6 @@ func TestMockEssayConditionalSave(t *testing.T) {
 	got = e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id, nil)
 	if part := partOf(t, got.body, "essay")["essay"].(map[string]any); part["body"] != "Second device, kept." || num(part["revision"]) != 2 {
 		t.Fatalf("mock essay after a stale save: %v", part)
-	}
-	if !strings.Contains(e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id, nil).raw, "Second device, kept.") {
-		t.Fatal("a stale save overwrote the mock essay")
 	}
 }
 

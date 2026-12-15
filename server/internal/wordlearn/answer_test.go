@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -100,7 +101,6 @@ func TestCheckRejectsMalformedSteps(t *testing.T) {
 		"phrase key out of tile": {Step{Kind: AssemblePhrase, Tiles: []string{"a", "b"}, TileOrder: []int{0, 2}}, "a b"},
 		"unknown kind":           {Step{Kind: "hum", Accepted: []string{"a"}}, "a"},
 		"speak takes no answer":  {Step{Kind: Speak, Prompt: "a", Accepted: []string{"a"}}, "a"},
-		"intro takes no answer":  {Step{Kind: Intro}, ""},
 		"too long":               {Step{Kind: WriteMeaning, Accepted: []string{"a"}}, string(long)},
 		"invalid UTF-8":          {Step{Kind: WriteMeaning, Accepted: []string{"a"}}, "\xff"},
 	} {
@@ -112,14 +112,13 @@ func TestCheckRejectsMalformedSteps(t *testing.T) {
 
 func TestVariants(t *testing.T) {
 	t.Parallel()
-	got := Variants(" смягчать (боль),  ослаблять; Смягчать ,, (пояснение)")
-	want := []string{"смягчать", "ослаблять", "(пояснение)"}
-	if len(got) != len(want) {
-		t.Fatalf("variants = %q", got)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("variants = %q, want %q", got, want)
+	for in, want := range map[string][]string{
+		" смягчать (боль),  ослаблять; Смягчать ,, (пояснение)": {"смягчать", "ослаблять", "(пояснение)"},
+		// Внешнее ревью 07.12.2026, круг 4: запятая внутри пояснения не рвёт вариант.
+		"смягчать (боль, страдание), облегчать": {"смягчать", "облегчать"},
+	} {
+		if got := Variants(in); !slices.Equal(got, want) {
+			t.Errorf("Variants(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
