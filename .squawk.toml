@@ -1,0 +1,16 @@
+# squawk — проверка новых миграций на долгие блокировки живой базы (гейт: scripts/hooks/migrations-check.ts смотрит
+# раздел Up каждой новой миграции; Down на сервере не запускается — откат идёт выкладкой прежней сборки).
+# goose оборачивает каждый файл в транзакцию; файл с «-- +goose NO TRANSACTION» проверка гонит без этого допущения.
+# Осознанное исключение в самой миграции — строкой «-- squawk-ignore <правило>» с причиной рядом (например,
+# ban-drop-column во второй выкладке, когда старый код уже сошёл с боя).
+pg_version = "18.0"
+assume_in_transaction = true
+excluded_rules = [
+  # lock_timeout и statement_timeout ставит сам запуск миграций (server/internal/migrations, Up) на каждое соединение —
+  # в файлах их не повторяем.
+  "require-lock-timeout",
+  "require-statement-timeout",
+  # Ключи у нас uuid, а целые — ограниченные величины (баллы, счётчики, номера шагов): переполнения int нет.
+  "prefer-bigint-over-int",
+  "prefer-bigint-over-smallint",
+]

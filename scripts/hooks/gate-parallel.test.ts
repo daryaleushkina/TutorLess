@@ -66,6 +66,8 @@ function fixture(parts: Parts, { node = '24' } = {}) {
     write(`hooks/gate-${name}`, `#!/bin/sh\nset -eu\n${name === 'web' ? prepare : ''}${body}\n`, 0o755);
   }
   fs.linkSync(path.join(sharedStubs(), 'mutations-touched'), path.join(dir, 'hooks/mutations-touched'));
+  // Скрипты, workflows и миграции — первыми, до бэкенда и параллельных частей; отмечается, что прошла.
+  write('hooks/gate-infra', 'touch "$GP_TEST_DIR/infra"\n');
   // Изменения против базы — после всех частей: какие части прошли и какие отчёты они оставили.
   write('hooks/gate-diff-cover', 'echo "$*" >"$GP_TEST_DIR/diff-cover-parts"\nls "$GATE_REPORTS" >"$GP_TEST_DIR/diff-cover-reports"\n');
   write('bin/node', `#!/bin/sh\necho ${node}\n`, 0o755);
@@ -106,7 +108,7 @@ describe('gate — части после бэкенда параллельно',
   const all = ['apple', 'android', 'web'];
 
   it('все части зелёные — идут одновременно, строки «gate:» частей на экране, итог зелёный', () => {
-    const { run } = fixture({
+    const { run, dir } = fixture({
       apple: `${barrier('apple', all)}\necho "gate: Apple — шаг" >&2\necho "подробности Apple" >&2`,
       android: `${barrier('android', all)}\necho "gate: Android — шаг" >&2`,
       web: `${barrier('web', all)}\necho "gate: веб — шаг" >&2`,
@@ -118,7 +120,8 @@ describe('gate — части после бэкенда параллельно',
     for (const name of ['Apple', 'Android', 'веб']) expect(r.stderr).toMatch(new RegExp(`gate: ${name} — готово за \\d+ мин \\d+ с`));
     // Подробности остаются в журнале части, на экран идут только строки «gate:».
     expect(r.stderr).not.toContain('подробности Apple');
-    expect(r.stderr).toContain('gate: зелёный — Apple Android веб');
+    expect(r.stderr).toContain('gate: зелёный — инфраструктура Apple Android веб');
+    expect(fs.existsSync(path.join(dir, 'infra'))).toBe(true);
   });
 
   it('после зелёных частей — gate-diff-cover с их списком и общей папкой отчётов; после гейта папки нет', () => {
@@ -241,7 +244,7 @@ describe('gate — части после бэкенда параллельно',
     // Подготовка веба — до частей и один раз; сама часть веба её пропускает.
     expect(fs.existsSync(path.join(dir, 'web-prepare'))).toBe(true);
     expect(r.stderr).toContain('gate: веб — подготовлено заранее: 1');
-    expect(r.stderr).toContain('gate: зелёный — Apple веб мутации');
+    expect(r.stderr).toContain('gate: зелёный — инфраструктура Apple веб мутации');
     // Мутациям — общая папка отчётов (там профиль покрытия Go); в diff-cover они не идут: отчёта покрытия у них нет.
     expect(fs.readFileSync(path.join(dir, 'mutations-reports'), 'utf8').trim()).not.toBe('');
     expect(fs.readFileSync(path.join(dir, 'diff-cover-parts'), 'utf8').trim()).toBe('apple web');
@@ -260,7 +263,7 @@ describe('gate — части после бэкенда параллельно',
     expect(r.stderr).toContain('gate: веб — подготовлено заранее: нет');
     expect(fs.existsSync(path.join(dir, 'mutations-ran'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'web-prepare'))).toBe(false);
-    expect(r.stderr).toMatch(/gate: зелёный — Android веб \(пропущено:.* мутации\)/);
+    expect(r.stderr).toMatch(/gate: зелёный — инфраструктура Android веб \(пропущено:.* мутации\)/);
   });
 
   // pre-push нашёл прогон Actions на этом коммите (решение Даши 13.12.2026): бэкенд, веб и мутации идут там, в задании
@@ -282,7 +285,9 @@ describe('gate — части после бэкенда параллельно',
     expect(fs.existsSync(path.join(dir, 'mutations-ran'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'web-ran'))).toBe(false);
     expect(fs.readFileSync(path.join(dir, 'diff-cover-parts'), 'utf8').trim()).toBe('apple android');
-    expect(r.stderr).toContain('gate: зелёный — Apple Android (в Actions: бэкенд, веб, e2e) (пропущено: мутации)');
+    expect(r.stderr).toContain('gate: зелёный — Apple Android (в Actions: инфраструктура, бэкенд, веб, e2e) (пропущено: мутации)');
+    // Скрипты, workflows и миграции — тоже там, в задании gate.
+    expect(fs.existsSync(path.join(dir, 'infra'))).toBe(false);
   });
 
   // В Actions мутации — своим заданием mutations (deploy.yml): в задании gate они делили бы ядра и срок с вебом.

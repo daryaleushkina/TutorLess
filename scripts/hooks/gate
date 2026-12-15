@@ -2,6 +2,7 @@
 # Гейт перед продом — одни и те же проверки для хука pre-push и GitHub Actions, чтобы они не расходились.
 # Каждая часть включается, когда она есть в репозитории (каркас собирается частями, docs/ROADMAP.md §2).
 #
+#   инфраструктура (gate-infra): скрипты оболочки, workflows, миграции — первой, она быстрая;
 #   бэкенд (server/go.mod): сгенерированное свежее → go vet → golangci-lint → deadcode → go test -race → порог покрытия;
 #   приложение Apple (apps/apple/project.yml): gate-apple — только когда пуш задевает приложение, договор, токены
 #   или гейт (apple-touched; база — GATE_BASE, её даёт pre-push; решение Даши 06.10.2026). Режим печатает
@@ -61,7 +62,7 @@ export GATE_REPORTS
 cleanup="$cleanup rm -rf '$GATE_REPORTS';"
 
 if [ -n "$ci_run" ]; then
-  echo "gate: бэкенд, веб и e2e — в Actions на этом коммите ($ci_run), на Маке — только Apple и Android" >&2
+  echo "gate: инфраструктура, бэкенд, веб и e2e — в Actions на этом коммите ($ci_run), на Маке — только Apple и Android" >&2
 fi
 
 if [ -f package.json ] && [ -z "$ci_run" ]; then
@@ -70,6 +71,13 @@ if [ -f package.json ] && [ -z "$ci_run" ]; then
     echo "gate: веб — нужен Node 24 (.node-version), сейчас: $node_major — fnm install 24 && fnm use 24" >&2
     exit 1
   fi
+fi
+
+# Скрипты, workflows и миграции (gate-infra) — первыми: проверка быстрая, а сломанный workflow или занятый номер миграции
+# лучше увидеть до получаса тестов.
+if [ -z "$ci_run" ]; then
+  ran="$ran инфраструктура"
+  sh "$hooks/gate-infra"
 fi
 
 if [ -f server/go.mod ] && [ -z "$ci_run" ]; then
@@ -331,7 +339,7 @@ for part in $parts; do
 done
 sh "$hooks/gate-diff-cover" "$@"
 
-in_ci="${ci_run:+ (в Actions: бэкенд, веб, e2e)}"
+in_ci="${ci_run:+ (в Actions: инфраструктура, бэкенд, веб, e2e)}"
 if [ -n "$ran" ]; then
   echo "gate: зелёный —$ran$in_ci${skipped:+ (пропущено:$skipped)}" >&2
 elif [ -n "$skipped" ] || [ -n "$ci_run" ]; then

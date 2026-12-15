@@ -11,6 +11,10 @@ on:
 
 permissions: {}
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: uptime
   cancel-in-progress: false
@@ -18,8 +22,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # Лежит сервер — каждый из четырёх адресов съедает до 25 с (10 с и один повтор через 5 с), 100 с в сумме.
-    timeout-minutes: 5
+    # Лежит сервер — каждый из четырёх адресов съедает до 110 с (пять попыток по 10 с и четыре паузы по 15 с), ~7,5 мин в сумме.
+    timeout-minutes: 10
     steps:
       - name: Бой и стенд отвечают — отметка в Healthchecks
         env:
@@ -40,7 +44,8 @@ jobs:
             # Страница (Caddy и сборка) и /api/health (сервер и база — 503 без базы).
             status=0
             for path in / /api/health; do
-              if ! curl -fsS --max-time 10 --retry 1 --retry-delay 5 -o /dev/null "$base$path"; then
+              # --retry-all-errors: отказ в соединении на ночной перезагрузке сервера — тоже повтор, а не тревога (ревью s5, п. 24).
+              if ! curl -fsS --max-time 10 --retry 4 --retry-delay 15 --retry-all-errors -o /dev/null "$base$path"; then
                 echo "::warning::$base$path не отвечает"
                 status=1
               fi

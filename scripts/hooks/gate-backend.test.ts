@@ -47,6 +47,8 @@ function gateWithDeadcode(lines: string[]) {
   fs.mkdirSync(path.join(repo, 'server'), { recursive: true });
   fs.mkdirSync(path.join(repo, 'hooks'));
   fs.copyFileSync(path.join(HOOKS, 'gate'), path.join(repo, 'hooks/gate'));
+  // Скрипты, workflows и миграции — своя часть со своими тестами (gate-infra.test.ts).
+  fs.writeFileSync(path.join(repo, 'hooks/gate-infra'), '#!/bin/sh\n');
   fs.writeFileSync(path.join(repo, 'server/go.mod'), 'module example.com/server\n');
   const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo });
   git('init', '-q', '-b', 'main');

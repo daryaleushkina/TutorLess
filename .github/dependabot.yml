@@ -1,0 +1,44 @@
+# Обновления зависимостей, которые не задевают приложения (лучшие практики, решение Даши 15.12.2026): действия GitHub
+# (закреплены полными хэшами — Dependabot меняет хэш вместе с комментарием версии), инструменты гейта tools/lint (uv) и
+# инструменты Go server/tools. PR проверяет Deploy (pull_request — без выкладки), вливает сессия Claude пушем через
+# гейт на Маке (docs/HANDOFF.md, «Dependabot»). Зависимости самих приложений (server/go.mod, pnpm, Swift, Gradle)
+# поднимаются в задачах через полный гейт с Apple и Android.
+# cooldown — неделя после выхода версии: подменённый релиз обычно ловят и отзывают раньше.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Moscow
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: uv
+    directory: /tools/lint
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Moscow
+    cooldown:
+      default-days: 7
+    groups:
+      lint-tools:
+        patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /server/tools
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Moscow
+    cooldown:
+      default-days: 7
+    groups:
+      go-tools:
+        patterns: ["*"]

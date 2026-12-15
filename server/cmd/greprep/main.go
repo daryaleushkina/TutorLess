@@ -342,6 +342,7 @@ func migrateUp(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
+	migrations.Configure(cc)
 	sqlDB := stdlib.OpenDB(*cc)
 	defer closeDB(log, sqlDB)
 	mctx, cancel := context.WithTimeout(ctx, 10*time.Minute)

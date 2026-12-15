@@ -1,0 +1,54 @@
+#!/bin/sh
+# Скрипты, workflows и миграции — часть гейта (scripts/hooks/gate, первой: она быстрая). Ревью s5, пп. 10, 11, 19, 21,
+# 28; выбор инструментов — по лучшим практикам (решение Даши 15.12.2026, agent-tasks/2026-12-10-code-review/rest/PLAN.md,
+# «D — решения 15.12»):
+#   скрипты оболочки — shellcheck со всеми необязательными проверками (.shellcheckrc) и shfmt в стиле Google
+#     (-i 2 -ci -bn); вне проверки — чужие скиллы (.claude/skills) и gradlew, который пишет сам Gradle;
+#   workflows — actionlint и zizmor (офлайн-аудиты: итог не зависит от сети и токена; уязвимые действия ловят
+#     оповещения Dependabot); zizmor требует закреплять каждое действие полным хэшем, хэши обновляет Dependabot. Lockfile действий
+#     GitHub (actions.lock) не берём: он добавляет только транзитивные зависимости составных действий, а у нас все
+#     действия на JavaScript;
+#   миграции — migrations-check.ts: номера, неизменность применённых, squawk на новых.
+# Инструменты — одни версии на Маке и в Actions: uv ставит tools/lint по uv.lock с проверкой хэшей, actionlint —
+# из server/tools (go.sum).
+#   sh scripts/hooks/gate-infra
+#
+# Правка этой папки — только с согласия Даши (.claude/hooks/protect-gates.mjs).
+
+set -eu
+
+hooks="$(cd "$(dirname "$0")" && pwd)"
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+say() { echo "gate: инфраструктура — $*" >&2; }
+
+if ! command -v uv >/dev/null 2>&1; then
+  say "нет uv — brew install uv (на Маке) или astral-sh/setup-uv (в Actions)"
+  exit 1
+fi
+uv sync --locked --project tools/lint --quiet
+PATH="$root/tools/lint/.venv/bin:$PATH"
+export PATH
+
+files="$(mktemp)"
+trap 'rm -f "$files"' EXIT
+# shfmt -f оставляет из списка только скрипты оболочки — по расширению и по первой строке (#!/bin/sh, bash).
+git ls-files -z -- . ':(exclude).claude/skills/' ':(exclude)apps/android/gradlew' | xargs -0 shfmt -f >"$files"
+count="$(wc -l <"$files" | tr -d ' ')"
+say "shellcheck и shfmt — скриптов $count"
+# Файлы без пробелов в именах (так у всех скриптов репозитория) — xargs делит по строкам.
+xargs shellcheck <"$files"
+if ! xargs shfmt -d -i 2 -ci -bn <"$files"; then
+  say "формат скриптов разошёлся — xargs shfmt -w -i 2 -ci -bn < список (или по файлу) и закоммитить"
+  exit 1
+fi
+
+say "actionlint"
+# actionlint сам находит .github/workflows от корня репозитория и проверяет run: тем же shellcheck из PATH.
+go -C server/tools tool actionlint -no-color
+
+say "zizmor"
+zizmor --no-progress --offline .github
+
+node "$hooks/migrations-check.ts"

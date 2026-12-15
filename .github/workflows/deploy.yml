@@ -15,6 +15,10 @@ name: Deploy
 on:
   push:
     branches: [main]
+  # PR в main (обновления Dependabot: действия и инструменты гейта) — тот же гейт без выкладки. Вливает их сессия
+  # Claude пушем через гейт на Маке (docs/HANDOFF.md, «Dependabot»).
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       # Вершина main на GitHub, против которой pre-push проверяет коммит (scripts/hooks/ci-verified start). Покрытие
@@ -26,6 +30,14 @@ on:
 
 # Имя прогона с базой — по нему ci-verified узнаёт, против чего проверен коммит. Без базы — имя по умолчанию.
 run-name: ${{ inputs.base && format('Проверка {0} против {1}', github.sha, inputs.base) || '' }}
+
+# Права токена — пустые для всего workflow, каждое задание берёт своё (OpenSSF Scorecard, Token-Permissions).
+permissions: {}
+
+# bash с -eo pipefail вместо sh: сбой в начале конвейера не теряется (ревью s5, п. 19).
+defaults:
+  run:
+    shell: bash
 
 # Выкладки main идут по очереди (группа deploy — та же, что до шардов: прогон старого вида и первый новый не
 # выкладывают разом); проверка ветки — в своей очереди и не вытесняет ждущую выкладку. Новый прогон той же ветки
@@ -48,8 +60,9 @@ jobs:
     outputs:
       run: ${{ steps.find.outputs.run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: scripts/hooks/ci-verified
           sparse-checkout-cone-mode: false
       - name: Прогон Deploy на ветке с этим же коммитом
@@ -79,16 +92,29 @@ jobs:
     if: ${{ !cancelled() && vars.DEPLOY_ENABLED == 'true' && needs.verified.outputs.run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
+          cache-dependency-path: |
+            server/go.sum
+            server/tools/go.sum
       - name: golangci-lint (та же версия, что в docs/HANDOFF.md)
-        run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.14.0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.14.0
+          install-only: true
+      # uv ставит инструменты гейта из tools/lint/uv.lock (scripts/hooks/gate-infra).
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.10
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -109,14 +135,18 @@ jobs:
     if: ${{ !cancelled() && vars.DEPLOY_ENABLED == 'true' && needs.verified.outputs.run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -138,27 +168,33 @@ jobs:
     name: e2e ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Стенд e2e — сервер Go (server/cmd/e2estack).
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Сквозные тесты, шард ${{ matrix.shard }} из ${{ strategy.job-total }} (scripts/hooks/gate-e2e)
-        run: sh scripts/hooks/gate-e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: sh scripts/hooks/gate-e2e "--shard=$SHARD"
       # И при тайм-ауте шарда (задание отменено): зависший шард больше всех нуждается в трассе.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() || cancelled()
         with:
           name: e2e-report-${{ matrix.shard }}
@@ -167,42 +203,132 @@ jobs:
             playwright-report/
           retention-days: 7
 
-  # Выкладка — после зелёных gate, e2e и мутаций здесь или по проверенному прогону ветки (verified).
-  release:
+  # Сборка — после зелёных gate, e2e и мутаций здесь или по проверенному прогону ветки (verified). Отдельным заданием
+  # без секретов и без кэша (кэш общий со всеми ветками — его можно отравить, zizmor cache-poisoning): стенд и бой
+  # выкладывают этот артефакт, в бой уходит тот же сервер, что прошёл проверку на стенде (ревью s5, п. 11).
+  build:
     needs: [verified, gate, e2e, mutations]
     if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.verified.outputs.run != ''
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && (needs.verified.outputs.run != ''
       || (needs.gate.result == 'success' && needs.e2e.result == 'success' && needs.mutations.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+          cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          cache: pnpm
+          package-manager-cache: false
       - run: pnpm install --frozen-lockfile
+      - name: Сборка сервера и веба для стенда и боя (deploy/build.sh)
+        run: sh deploy/build.sh "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 30
+
+  # Стенд — первым; красный smoke стенда в бой не пускает. Окружение stage: секреты выкладки — у окружения
+  # (настройки GitHub — docs/HANDOFF.md, «Выкладка из Actions»).
+  stage:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: stage
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
       - name: Ключ выкладки
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-        run: |
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-      - name: Стенд — выкладка
-        run: sh deploy/release.sh stage "deploy@${{ vars.DEPLOY_HOST }}"
-      - name: Стенд — проверка
+        run: sh deploy/ci-ssh-key.sh
+      - name: Выкладка
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+        run: sh deploy/release.sh stage "deploy@$DEPLOY_HOST" "$RUNNER_TEMP/release"
+      - name: Проверка (smoke, до трёх попыток)
         env:
           STAGE_DEV_AUTH: ${{ secrets.STAGE_DEV_AUTH }}
-        run: sh deploy/smoke.sh stage https://stage.tutorless.app "$GITHUB_SHA"
-      - name: Бой — выкладка
-        run: sh deploy/release.sh prod "deploy@${{ vars.DEPLOY_HOST }}"
-      - name: Бой — проверка
-        run: sh deploy/smoke.sh prod https://tutorless.app "$GITHUB_SHA"
+        run: sh deploy/smoke-retry.sh stage https://stage.tutorless.app "$GITHUB_SHA"
+
+  # Бой — после зелёного стенда. Коммит старее живого не выкладывается (ревью s5, п. 27): Deploy прошлого коммита,
+  # перезапущенный руками, затёр бы новый. Красный smoke после выкладки — откат: прежняя живая версия собирается из
+  # git и выкладывается заново (схема её понимает — миграции совместимы с прошлой сборкой, AGENTS.md), ревью s5, п. 6.
+  prod:
+    needs: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      # История без содержимого файлов — для сверки с живой версией; файлы прошлой версии git докачает при откате.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - name: Живая версия — предок этого коммита
+        id: live
+        run: sh deploy/live-before.sh https://tutorless.app "$GITHUB_SHA" >>"$GITHUB_OUTPUT"
+      - name: Ключ выкладки
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: sh deploy/ci-ssh-key.sh
+      - name: Выкладка
+        id: release
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+        run: sh deploy/release.sh prod "deploy@$DEPLOY_HOST" "$RUNNER_TEMP/release"
+      - name: Проверка (smoke, до трёх попыток)
+        run: sh deploy/smoke-retry.sh prod https://tutorless.app "$GITHUB_SHA"
+      # Откат — только когда новая сборка встала, а smoke красный (упавшее переключение tutorless-activate откатывает
+      # само), и было на что откатываться.
+      - if: ${{ failure() && steps.release.outcome == 'success' && steps.live.outputs.sha != '' && steps.live.outputs.sha != github.sha }}
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: ${{ failure() && steps.release.outcome == 'success' && steps.live.outputs.sha != '' && steps.live.outputs.sha != github.sha }}
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - if: ${{ failure() && steps.release.outcome == 'success' && steps.live.outputs.sha != '' && steps.live.outputs.sha != github.sha }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Откат на прежнюю живую версию
+        if: ${{ failure() && steps.release.outcome == 'success' && steps.live.outputs.sha != '' && steps.live.outputs.sha != github.sha }}
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          PREVIOUS: ${{ steps.live.outputs.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/previous" "$PREVIOUS"
+          cd "$RUNNER_TEMP/previous"
+          pnpm install --frozen-lockfile
+          sh deploy/release.sh prod "deploy@$DEPLOY_HOST"
+          sh "$GITHUB_WORKSPACE/deploy/smoke-retry.sh" prod https://tutorless.app "$PREVIOUS"
+          echo "::error::smoke боя на $GITHUB_SHA красный — бой откатан на $PREVIOUS"

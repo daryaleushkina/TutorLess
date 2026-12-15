@@ -1,5 +1,5 @@
 #!/bin/sh
-# Проверка среды после выкладки: та ли версия, отдаются ли кабинет, мини-апп и лендинг, закрыт ли вход подменой.
+# Проверка среды после выкладки: та ли версия, отдаются ли кабинет, мини-апп, лендинг и их файлы, закрыт ли вход подменой.
 #   sh deploy/smoke.sh stage https://stage.tutorless.app <коммит>   (STAGE_DEV_AUTH=stage:<пароль>)
 #   sh deploy/smoke.sh prod https://tutorless.app <коммит>
 # На стенде вход подменой без пароля — 401, с паролем — сессия и /api/me; в бою он отвечает 404.
@@ -27,6 +27,21 @@ for path in /training /tg/ /progress; do
     *) fail "$path — не страница приложения" ;;
   esac
 done
+
+# Каждый файл, на который ссылаются кабинет, мини-апп и лендинг, отдаётся: без своего JS страница — белый экран, а
+# /training при этом зелёный (ревью s5, п. 7). Несуществующий файл — 404, а не страница приложения.
+pages="$(mktemp)"
+trap 'rm -f "$pages"' EXIT
+for path in /training /tg/ /; do
+  curl -fsS --max-time 10 "$base$path" >>"$pages" || fail "$path не открылся"
+done
+assets="$(grep -oE '"/assets/[A-Za-z0-9._-]+"' "$pages" | tr -d '"' | sort -u)" || fail "в страницах нет ссылок на /assets/"
+for asset in $assets; do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$base$asset")"
+  [ "$code" = 200 ] || fail "$asset отвечает $code"
+done
+code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$base/assets/smoke-missing-$sha.js")"
+[ "$code" = 404 ] || fail "несуществующий файл в /assets/ отвечает $code, а не 404"
 
 # Главная — лендинг всем (решение Даши 09.12.2026), язык — по выбору или браузеру (deploy/server/Caddyfile). Нет
 # лендинга — на сервере старый Caddyfile: правило ставит повторный bootstrap (docs/HANDOFF.md, «Сервер и выкладка»).

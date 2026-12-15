@@ -1,10 +1,10 @@
 #!/bin/sh
 # Сборка и выкладка одной среды: сервер Go под linux/amd64 и веб, загрузка на сервер, переключение
 # (tutorless-activate: миграции, перезапуск, сверка версии, откат при сбое).
-#   sh deploy/release.sh stage deploy@62.83.173.55
-#   sh deploy/release.sh prod deploy@62.83.173.55
-# Выкладывается HEAD. GitHub Actions зовёт этот же скрипт (.github/workflows/deploy.yml): вливание в main
-# выкладывает сначала стенд, после зелёной проверки на нём — бой (решение Даши 06.10.2026).
+#   sh deploy/release.sh stage deploy@62.83.173.55 [готовая сборка]
+#   sh deploy/release.sh prod deploy@62.83.173.55 [готовая сборка]
+# Выкладывается HEAD. GitHub Actions зовёт этот же скрипт (.github/workflows/deploy.yml) со сборкой задания build:
+# вливание в main выкладывает сначала стенд, после зелёной проверки на нём — бой (решение Даши 06.10.2026).
 set -eu
 
 env="${1:-}"
@@ -12,11 +12,11 @@ target="${2:-}"
 case "$env" in
   prod | stage) ;;
   *)
-    echo "usage: sh deploy/release.sh <prod|stage> deploy@<host>" >&2; exit 2
+    echo "usage: sh deploy/release.sh <prod|stage> deploy@<host> [сборка]" >&2; exit 2
     ;;
 esac
 [ -n "$target" ] || {
-  echo "usage: sh deploy/release.sh <prod|stage> deploy@<host>" >&2; exit 2
+  echo "usage: sh deploy/release.sh <prod|stage> deploy@<host> [сборка]" >&2; exit 2
 }
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,24 +32,27 @@ if [ -z "${CI:-}" ] && [ -n "$dirty" ]; then
 fi
 
 out="$(mktemp -d)"
-trap 'rm -rf "$out"' EXIT
+own=""
+trap 'rm -rf "$out" $own' EXIT
 # mktemp -d создаёт папку 700, а rsync переносит её права на папку сборки: сервер (пользователь tutorless) не смог
 # бы прочитать свою же сборку.
 chmod 755 "$out"
 
-echo "release: $env $sha — сервер" >&2
-(cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o "$out/greprep" ./cmd/greprep)
-
-echo "release: $env $sha — веб" >&2
-short="$(printf %s "$sha" | cut -c1-7)"
-# Вход подменой на экране входа виден только в сборке стенда; в бою сервер ответил бы на него 404.
-if [ "$env" = stage ]; then
-  VITE_DEV_SIGN_IN=1 GP_APP_VERSION="$short" pnpm build >&2
-else
-  GP_APP_VERSION="$short" pnpm build >&2
+# Готовая сборка (deploy/build.sh; в Actions — артефакт задания build) — третьим аргументом; без неё собираем здесь.
+built="${3:-}"
+if [ -z "$built" ]; then
+  built="$(mktemp -d)"
+  own="$built"
+  sh deploy/build.sh "$built"
 fi
-cp -R apps/web/dist "$out/web"
-printf 'APP_VERSION=%s\n' "$sha" >"$out/release.env"
+grep -qx "APP_VERSION=$sha" "$built/release.env" || {
+  echo "release: сборка в $built не от $sha" >&2
+  exit 1
+}
+cp "$built/greprep" "$built/release.env" "$out/"
+# Артефакт Actions не хранит права файлов — сервер должен остаться исполняемым.
+chmod 755 "$out/greprep"
+cp -R "$built/web-$env" "$out/web"
 
 echo "release: $env $sha — загрузка и переключение" >&2
 # Загрузка — в свою временную папку рядом (у каждой выкладки своя: ручная и CI одного коммита не мешают друг
