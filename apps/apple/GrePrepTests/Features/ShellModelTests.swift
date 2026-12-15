@@ -122,18 +122,19 @@ struct ShellModelTests {
         let clock = RecoveryGate()
         let model = recoveryModel(app, clock: clock)
         let screen = TrainingScreenProbe(shell: model, session: session)
+        defer { screen.close() }
         server.on("GET /api/home", .status(503))
         await model.refresh()
         #expect(session.screen?.training.session.id == id)
         #expect(model.staleProblem == .offline, "это сигнал строки T6 в открытой тренировке")
-        #expect(try await screen.showsOfflineNotice())
+        #expect(try screen.showsOfflineNotice())
         await eventually { clock.delays.count == 1 }
         let gate = StubServer.Gate()
         server.on("GET /api/home", .gated(gate, 503, ""))
         clock.advance()
         await eventually { server.requests("GET /api/home").count == 3 }
         #expect(model.staleProblem == .offline, "успех аккаунта и каталога не снимает T6")
-        #expect(try await screen.showsOfflineNotice())
+        #expect(try screen.showsOfflineNotice())
         gate.open()
         await eventually { clock.delays.count == 2 }
         #expect(model.staleProblem == .offline)
@@ -141,7 +142,7 @@ struct ShellModelTests {
         clock.advance()
         await eventually { model.staleProblem == nil && !model.refreshing }
         #expect(session.screen?.training.session.id == id, "тренировка остаётся открытой после снятия T6")
-        #expect(try await !screen.showsOfflineNotice())
+        #expect(try !screen.showsOfflineNotice())
         #expect(server.requests("POST /api/trainings").count == 1)
         model.retire()
     }

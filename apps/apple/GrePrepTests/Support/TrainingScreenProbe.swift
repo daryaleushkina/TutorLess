@@ -1,4 +1,3 @@
-import SnapshotTesting
 import SwiftUI
 import Vision
 
@@ -6,9 +5,14 @@ import Vision
 
 #if os(iOS)
     import UIKit
+#else
+    import AppKit
 #endif
 
-/// Один живой экран: повторное чтение снимка проверяет обновление T6, не пересоздавая тренировку.
+/// Один живой экран тренировки в своём окне: повторное чтение проверяет обновление T6, не пересоздавая тренировку.
+/// Окно видимое, но не ключевое — снимки, идущие рядом, берут сцену у ключевого окна хоста. Отрисовка через
+/// стратегию снимка на симуляторе iPhone не подхватывала обновления живого экрана (как у `EssayScreenProbe`), поэтому
+/// каждое чтение — проход раскладки и рисунок самого окна.
 @MainActor
 final class TrainingScreenProbe {
     private struct Screen: View {
@@ -23,40 +27,70 @@ final class TrainingScreenProbe {
     }
 
     #if os(iOS)
-        private let controller: UIHostingController<Screen>
+        private var window: UIWindow?
     #else
-        private let controller: NSHostingController<Screen>
+        private var window: NSWindow?
     #endif
 
     init(shell: ShellModel, session: SessionModel) {
         let view = Screen(shell: shell, session: session)
+        let frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         #if os(iOS)
-            controller = UIHostingController(rootView: view)
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: frame)
+            window.frame = frame
+            window.rootViewController = UIHostingController(rootView: view)
+            window.isHidden = false
         #else
-            controller = NSHostingController(rootView: view)
+            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentViewController = NSHostingController(rootView: view)
+            window.setContentSize(frame.size)
+            window.orderBack(nil)
         #endif
+        self.window = window
     }
 
-    func showsOfflineNotice() async throws -> Bool {
-        let size = CGSize(width: 402, height: 874)
+    /// Строка «Нет сети» видна на экране: распознаётся текст на рисунке окна после прохода раскладки.
+    func showsOfflineNotice() throws -> Bool {
+        let image = try render()
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["ru-RU", "en-US"]
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        return (request.results ?? []).contains { $0.topCandidates(1).first?.string.contains("Нет сети") == true }
+    }
+
+    /// Окно убирается вместе с экраном.
+    func close() {
         #if os(iOS)
-            let strategy = Snapshotting<UIViewController, UIImage>.image(size: size)
-            let image: UIImage = await withCheckedContinuation { continuation in
-                strategy.snapshot(controller).run { continuation.resume(returning: $0) }
+            window?.isHidden = true
+            window?.rootViewController = nil
+        #else
+            window?.orderOut(nil)
+            window?.contentViewController = nil
+        #endif
+        window = nil
+    }
+
+    private func render() throws -> CGImage {
+        #if os(iOS)
+            guard let view = window?.rootViewController?.view else {
+                throw APIFailure.unexpected("training probe: no window")
+            }
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
+            let image = UIGraphicsImageRenderer(bounds: view.bounds).image { _ in
+                _ = view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
             }
             guard let cgImage = image.cgImage else { throw APIFailure.unexpected("training probe: no image") }
         #else
-            let strategy = Snapshotting<NSViewController, NSImage>.image(size: size)
-            let image: NSImage = await withCheckedContinuation { continuation in
-                strategy.snapshot(controller).run { continuation.resume(returning: $0) }
+            guard let view = window?.contentView else { throw APIFailure.unexpected("training probe: no window") }
+            view.layoutSubtreeIfNeeded()
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw APIFailure.unexpected("training probe: no bitmap")
             }
-            guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-                throw APIFailure.unexpected("training probe: no image")
-            }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            guard let cgImage = rep.cgImage else { throw APIFailure.unexpected("training probe: no image") }
         #endif
-        let request = VNRecognizeTextRequest()
-        request.recognitionLanguages = ["ru-RU", "en-US"]
-        try VNImageRequestHandler(cgImage: cgImage).perform([request])
-        return (request.results ?? []).contains { $0.topCandidates(1).first?.string.contains("Нет сети") == true }
+        return cgImage
     }
 }
