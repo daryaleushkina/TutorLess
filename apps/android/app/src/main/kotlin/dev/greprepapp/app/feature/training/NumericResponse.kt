@@ -76,6 +76,7 @@ import greprep.design.GpSpace
  */
 @Stable
 internal class NumericDraft(
+    val questionId: String,
     number: String,
     numerator: String,
     denominator: String,
@@ -85,8 +86,16 @@ internal class NumericDraft(
     var denominator by mutableStateOf(denominator)
 
     companion object {
-        val Saver: Saver<NumericDraft, Any> =
-            listSaver({ listOf(it.number, it.numerator, it.denominator) }, { NumericDraft(it[0], it[1], it[2]) })
+        /**
+         * rememberSaveable не сверяет свои входы при восстановлении, а после выгрузки процесса модель открывает своё
+         * задание (человек мог листать прошлое): черновик другого задания не возвращается — поля берутся из ответа
+         * (внешнее ревью #115).
+         */
+        fun saver(questionId: String): Saver<NumericDraft, Any> =
+            listSaver(
+                { listOf(it.questionId, it.number, it.numerator, it.denominator) },
+                { saved -> if (saved[0] == questionId) NumericDraft(saved[0], saved[1], saved[2], saved[3]) else null },
+            )
     }
 }
 
@@ -96,9 +105,9 @@ internal fun rememberNumericDraft(
     question: Question,
     response: Response,
 ): NumericDraft =
-    rememberSaveable(question.id, saver = NumericDraft.Saver) {
+    rememberSaveable(question.id, saver = NumericDraft.saver(question.id)) {
         val value = (response as? Response.Numeric)?.value ?: NumericAnswer()
-        NumericDraft(value.number.orEmpty(), value.numerator.orEmpty(), value.denominator.orEmpty())
+        NumericDraft(question.id, value.number.orEmpty(), value.numerator.orEmpty(), value.denominator.orEmpty())
     }
 
 /**

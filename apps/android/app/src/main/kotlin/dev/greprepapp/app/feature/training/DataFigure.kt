@@ -179,6 +179,7 @@ private fun seriesDash(
 internal fun DataFigureCard(
     figure: DataFigure,
     modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
 ) {
     val colors = Gp.colors
     val valid = remember(figure) { FigureGeometry.valid(figure) }
@@ -217,7 +218,7 @@ internal fun DataFigureCard(
                 .joinToString(" · ")
         if (axisLabel.isNotEmpty()) Text(english(axisLabel), style = Gp.type.caption.copy(localeList = English), color = colors.text3)
         if (figure.kind != DataFigure.Kind.TABLE) FigureLegend(figure)
-        FigureFrame(figure)
+        FigureFrame(figure, scroll)
         if (figure.kind != DataFigure.Kind.TABLE && xLabel.isNotEmpty()) {
             Text(
                 english(xLabel),
@@ -276,13 +277,15 @@ private fun FigureLegend(figure: DataFigure) {
  * закреплённым без заголовка и знака; стрелки листают по столбцу.
  */
 @Composable
-private fun FigureFrame(figure: DataFigure) {
+private fun FigureFrame(
+    figure: DataFigure,
+    scroll: ScrollState,
+) {
     // Данные рисунка — английские и читаются слева направо при любом направлении интерфейса. В RTL horizontalScroll
     // считает прокрутку от правого края, и закреплённый столбец с затуханиями ушли бы не туда (внешнее ревью).
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val frame = constraints.maxWidth
-            val scroll = rememberScrollState()
             val cue = tween<Float>(GpMotion.PRESS, easing = GpMotion.EaseOut)
             val measured = scroll.viewportSize > 0
             val startCue = animateFloatAsState(if (measured && scroll.canScrollBackward) 1f else 0f, cue, label = "figure.cue.start")

@@ -8,10 +8,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -160,8 +162,12 @@ class TabletSessionLayoutTest {
     }
 
     // Окно пересекло 900 dp (поворот, многоконный режим) — экран пересоздаётся (configChanges держит только uiMode) уже в
-    // другой раскладке: недописанная дробь, в модели это пустой ответ, остаётся в поле (внешнее ревью).
-    @Test fun aDraftFractionSurvivesTheWindowCrossingTheBreakpoint() {
+    // другой ветке раскладки; всё, что человек успел, остаётся (внешнее ревью).
+    private fun acrossTheBreakpoint(
+        question: Question,
+        before: () -> Unit,
+        after: () -> Unit,
+    ) {
         var width = 1280
         val restorer = StateRestorationTester(compose)
         restorer.setContent {
@@ -170,13 +176,49 @@ class TabletSessionLayoutTest {
                 object : WindowInfo by window {
                     override val containerSize: IntSize get() = IntSize(width, 800)
                 }
-            CompositionLocalProvider(LocalWindowInfo provides resized) { Session(Q.fraction) }
+            CompositionLocalProvider(LocalWindowInfo provides resized) { Session(question) }
         }
         compose.onNodeWithTag("question.left").assertExists()
-        compose.onNodeWithTag("numeric.numerator").performTextInput("3")
+        before()
         width = 600
         restorer.emulateSavedInstanceStateRestore()
         compose.onNodeWithTag("question.left").assertDoesNotExist()
-        compose.onNodeWithTag("numeric.numerator").assertTextEquals("3", includeEditableText = true)
+        after()
     }
+
+    // Недописанная дробь в модели — пустой ответ: её держит только черновик над развилкой.
+    @Test fun aDraftFractionSurvivesTheWindowCrossingTheBreakpoint() =
+        acrossTheBreakpoint(
+            Q.fraction,
+            { compose.onNodeWithTag("numeric.numerator").performTextInput("3") },
+            { compose.onNodeWithTag("numeric.numerator").assertTextEquals("3", includeEditableText = true) },
+        )
+
+    @Test fun aQuestionKeepsItsScrollAcrossTheBreakpoint() =
+        acrossTheBreakpoint(
+            Fixtures.mc.copy(prompt = List(14) { Fixtures.mc.prompt }.joinToString(" ")),
+            {
+                compose.onNodeWithTag("question.left").performTouchInput { swipeUp() }
+                assertTrue("колонку вопроса прокрутили: ${scroll("question.left")}", scroll("question.left") > 0f)
+            },
+            { assertTrue("вопрос там же, где читали: ${scroll("question")}", scroll("question") > 0f) },
+        )
+
+    @Test fun aFigureKeepsItsSideScrollAcrossTheBreakpoint() =
+        acrossTheBreakpoint(
+            Q.figureWide,
+            {
+                compose.onNodeWithTag("figure.scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(Float.MAX_VALUE, 0f) }
+                compose.waitForIdle()
+                assertTrue("рисунок пролистали: ${sideScroll()}", sideScroll() > 0f)
+            },
+            { assertTrue("рисунок там же, где смотрели: ${sideScroll()}", sideScroll() > 0f) },
+        )
+
+    private fun sideScroll() =
+        compose
+            .onNodeWithTag("figure.scroll")
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.HorizontalScrollAxisRange]
+            .value()
 }

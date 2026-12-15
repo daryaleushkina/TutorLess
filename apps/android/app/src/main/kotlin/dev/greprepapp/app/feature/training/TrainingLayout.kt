@@ -153,11 +153,16 @@ internal fun QuestionSplit(
 // Колонка материала на сайте — minmax(0, 1.1fr) против 1fr у вопроса (Training.module.css, .rcColumns).
 private const val MATERIAL_WEIGHT = 1.1f
 
-/** Прокрутка колонок QuestionSplit: колонки вопроса, разбора (справа от обычного вопроса) и материала (рисунка). */
+/**
+ * Прокрутка экрана вопроса: колонки вопроса, разбора (справа от обычного вопроса) и материала (рисунка, текста Reading),
+ * а ещё рамки рисунка вбок. Держится над развилкой раскладки: экран, пересозданный по другую сторону 900 dp, рисует
+ * вопрос другой веткой, а `rememberSaveable` восстанавливает по месту в дереве (внешнее ревью).
+ */
 internal class QuestionScrolls(
     val question: ScrollState,
     val explanation: ScrollState,
     val material: ScrollState,
+    val figure: ScrollState,
 )
 
 /**
@@ -176,13 +181,14 @@ internal fun rememberQuestionScrolls(
     val question = rememberSaveable(questionId, saver = ScrollState.Saver) { ScrollState(0) }
     val explanation = rememberSaveable(questionId, saver = ScrollState.Saver) { ScrollState(0) }
     val material = rememberSaveable(materialId, saver = ScrollState.Saver) { ScrollState(0) }
+    val figure = rememberSaveable(materialId, saver = ScrollState.Saver) { ScrollState(0) }
     var shownRevealed by rememberSaveable(questionId) { mutableStateOf(revealed) }
     val wide = Gp.isWide
     LaunchedEffect(questionId, revealed) {
         if (revealed && !shownRevealed && wide) question.scrollTo(0)
         shownRevealed = revealed
     }
-    return QuestionScrolls(question, explanation, material)
+    return QuestionScrolls(question, explanation, material, figure)
 }
 
 internal val AnswerKeys =

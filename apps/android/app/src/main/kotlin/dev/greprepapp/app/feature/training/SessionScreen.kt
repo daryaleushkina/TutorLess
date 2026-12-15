@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -583,7 +584,9 @@ private fun QuestionPane(
             // Над развилкой раскладки, как и прокрутка: смена ширины окна не теряет недописанное число.
             val numericDraft = rememberNumericDraft(s.question, s.response)
             // Рисунок — часть условия: над вердиктом и вопросом, на планшете — слева от них, как у веба (FigureQuestion).
-            val figure: @Composable () -> Unit = { s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } } }
+            val figure: @Composable () -> Unit = {
+                s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure, scroll = scrolls.figure) } }
+            }
             val question: @Composable () -> Unit = {
                 if (s.revealed) AnswerVerdict(s.question, s.training.answer(s.position), s.explanationInEnglish())
                 QuestionHeading(s.question, section, onReport = { actions.onReport(s.position) })
@@ -640,7 +643,9 @@ private fun QuestionPane(
                     question()
                 }, right = { companion(false) }, leftScroll = scrolls.question, rightScroll = scrolls.explanation)
             } else {
-                SessionColumn(padding = padding, tag = "question") {
+                // Та же колонка вопроса, что слева на планшете: смена ширины окна не теряет место, а следующее задание
+                // открывается сверху (внешнее ревью).
+                SessionColumn(padding = padding, tag = "question", scroll = scrolls.question) {
                     notice()
                     figure()
                     question()
@@ -715,6 +720,7 @@ private data class CalculatorButton(
 private fun SessionColumn(
     padding: PaddingValues,
     tag: String,
+    scroll: ScrollState = rememberScrollState(),
     content: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -724,7 +730,7 @@ private fun SessionColumn(
                     .widthIn(max = GpLayout.contentMax + GpLayout.gutter * 2)
                     .fillMaxWidth()
                     .padding(padding)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
                     .padding(horizontal = GpLayout.gutter, vertical = GpSpace.s8)
                     .testTag(tag),
             verticalArrangement = Arrangement.spacedBy(GpSpace.s20),

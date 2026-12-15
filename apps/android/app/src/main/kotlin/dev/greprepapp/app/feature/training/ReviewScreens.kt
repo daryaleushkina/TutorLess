@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
@@ -626,7 +625,10 @@ fun ReviewItemContent(
         val question = training.question(current)
         val answer = training.answer(current)
         // Рисунок — над вердиктом и вопросом, на планшете — слева от них, как в сессии (#115).
-        val figure: @Composable () -> Unit = { question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } } }
+        val scrolls = rememberQuestionScrolls(question.id, question.figure?.id, revealed = true)
+        val figure: @Composable () -> Unit = {
+            question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure, scroll = scrolls.figure) } }
+        }
         val q: @Composable () -> Unit = {
             AnswerVerdict(question, answer, english)
             if (training.isCheck) {
@@ -652,7 +654,6 @@ fun ReviewItemContent(
             topicStart.problem?.let { StatusLine(R.drawable.ic_error, startProblemText(it), Modifier.testTag("topic.problem")) }
             LinkText(stringResource(R.string.question_report), report, Modifier.testTag("question.report"))
         }
-        val scrolls = rememberQuestionScrolls(question.id, question.figure?.id, revealed = true)
         val swipe = Modifier.reviewSwipe(onNext = ::next, onPrevious = ::previous)
         Box(Modifier.fillMaxSize().then(swipe).testTag("reviewItem")) {
             if (question.passage != null && question.questionType != QuestionType.SELECT_IN_PASSAGE) {
@@ -676,11 +677,12 @@ fun ReviewItemContent(
                     rightScroll = scrolls.explanation,
                 )
             } else {
+                // Колонка вопроса та же, что на планшете: смена ширины окна не теряет место.
                 Column(
                     Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scrolls.question)
                         .padding(GpLayout.gutter),
                     verticalArrangement = Arrangement.spacedBy(GpSpace.s20),
                 ) {
