@@ -525,13 +525,28 @@ func TestMockExpiredPartKeepsItsScore(t *testing.T) {
 	}
 }
 
-// Повторный импорт формы не меняет вторую секцию начатой попытки: у попытки своя копия раскладки.
+// Повторный импорт формы не меняет вторую секцию начатой попытки: у попытки своя версия раскладки. Импорт без
+// изменений раскладки новой версии не пишет.
 func TestMockAttemptKeepsItsLayout(t *testing.T) {
 	t.Parallel()
 	e, clock, form := newMockEnv(t)
+	versions := func() int {
+		t.Helper()
+		var n int
+		if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM mock_form_layouts`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
 	token, _ := e.devSignIn(t, "layout", "")
 	id := e.startMock(t, token, "verbal")["id"].(string)
 	e.runSection(t, token, id, form, clock, "verbal1", 12) // все верно — сложный вариант
+	if _, err := mockform.Apply(t.Context(), e.pool, form, "approved"); err != nil {
+		t.Fatal(err)
+	}
+	if got := versions(); got != 1 {
+		t.Fatalf("an unchanged re-import: %d layout versions, want 1", got)
+	}
 	// Форму исправили: первый вопрос первой секции переехал в сложный вариант, его место занял вопрос оттуда.
 	changed := form
 	changed.Layout.Verbal.S1 = slices.Clone(form.Layout.Verbal.S1)
@@ -539,6 +554,9 @@ func TestMockAttemptKeepsItsLayout(t *testing.T) {
 	changed.Layout.Verbal.S1[0], changed.Layout.Verbal.Hard[0] = form.Layout.Verbal.Hard[0], form.Layout.Verbal.S1[0]
 	if _, err := mockform.Apply(t.Context(), e.pool, changed, "approved"); err != nil {
 		t.Fatal(err)
+	}
+	if got := versions(); got != 2 {
+		t.Fatalf("a changed re-import: %d layout versions, want 2", got)
 	}
 	a := e.mockPart(t, token, id, "verbal2", "start", nil)
 	got := partItems(t, partOf(t, a, "verbal2"))
@@ -859,7 +877,13 @@ func TestMockFormStorageFailures(t *testing.T) {
 			t.Fatalf("%s: dev form succeeded", sql)
 		}
 	}
+	// Версия раскладки пишется той же транзакцией: её сбой — отказ всего импорта.
 	e, _, form := newMockEnv(t)
+	e.exec(t, failWrites("mock_layout_items", "INSERT"))
+	if _, err := mockform.Apply(ctx, e.pool, realForm(form), "draft"); err == nil {
+		t.Fatal("import succeeded without its layout version")
+	}
+	e, _, form = newMockEnv(t)
 	e.exec(t, "ALTER TABLE mock_forms RENAME TO unavailable_forms")
 	if _, err := mockform.SetStatus(ctx, e.pool, form.Layout.Form, "retired"); err == nil {
 		t.Fatal("status change succeeded without the table")

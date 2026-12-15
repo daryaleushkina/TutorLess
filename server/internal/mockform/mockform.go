@@ -180,8 +180,8 @@ func Validate(f Form) error {
 }
 
 // Apply записывает задания формы (место — пробник) и раскладку одной транзакцией. Статус — как у пакета: draft в
-// бою до проверки, approved после неё; статус формы только повышается. Уже созданные попытки новую раскладку не
-// видят: у каждой своя копия (mock_attempt_items).
+// бою до проверки, approved после неё; статус формы только повышается. Изменённая раскладка — новая версия
+// (mock_form_layouts): уже созданные попытки её не видят, они помнят свою.
 func Apply(ctx context.Context, pool *pgxpool.Pool, f Form, status content.Status) (questionset.Result, error) {
 	if err := Validate(f); err != nil {
 		return questionset.Result{}, err
@@ -221,6 +221,9 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f Form, status content.Statu
 					}
 				}
 			}
+		}
+		if _, err := q.SnapshotMockFormLayout(ctx, l.Form); err != nil {
+			return fmt.Errorf("version mock form %s layout: %w", l.Form, err)
 		}
 		return nil
 	})

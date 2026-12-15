@@ -6,7 +6,7 @@
 
 -- +goose Up
 -- +goose StatementBegin
-CREATE FUNCTION score_version_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION version_rows_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION '% is versioned: % is not allowed, add a new version', TG_TABLE_NAME, TG_OP
     USING ERRCODE = 'restrict_violation';
@@ -14,7 +14,7 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE FUNCTION score_version_only_active() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION version_rows_only_active() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF to_jsonb(NEW) - 'active' IS DISTINCT FROM to_jsonb(OLD) - 'active' THEN
     RAISE EXCEPTION '% is versioned: only active may change, add a new version', TG_TABLE_NAME
@@ -25,17 +25,17 @@ END $$;
 -- +goose StatementEnd
 
 CREATE TRIGGER score_conversions_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON score_conversions
-  FOR EACH STATEMENT EXECUTE FUNCTION score_version_immutable();
+  FOR EACH STATEMENT EXECUTE FUNCTION version_rows_immutable();
 CREATE TRIGGER score_percentiles_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON score_percentiles
-  FOR EACH STATEMENT EXECUTE FUNCTION score_version_immutable();
+  FOR EACH STATEMENT EXECUTE FUNCTION version_rows_immutable();
 CREATE TRIGGER score_scales_immutable BEFORE DELETE OR TRUNCATE ON score_scales
-  FOR EACH STATEMENT EXECUTE FUNCTION score_version_immutable();
+  FOR EACH STATEMENT EXECUTE FUNCTION version_rows_immutable();
 CREATE TRIGGER score_percentile_editions_immutable BEFORE DELETE OR TRUNCATE ON score_percentile_editions
-  FOR EACH STATEMENT EXECUTE FUNCTION score_version_immutable();
+  FOR EACH STATEMENT EXECUTE FUNCTION version_rows_immutable();
 CREATE TRIGGER score_scales_only_active BEFORE UPDATE ON score_scales
-  FOR EACH ROW EXECUTE FUNCTION score_version_only_active();
+  FOR EACH ROW EXECUTE FUNCTION version_rows_only_active();
 CREATE TRIGGER score_percentile_editions_only_active BEFORE UPDATE ON score_percentile_editions
-  FOR EACH ROW EXECUTE FUNCTION score_version_only_active();
+  FOR EACH ROW EXECUTE FUNCTION version_rows_only_active();
 
 -- +goose Down
 DROP TRIGGER score_percentile_editions_only_active ON score_percentile_editions;
@@ -44,5 +44,5 @@ DROP TRIGGER score_percentile_editions_immutable ON score_percentile_editions;
 DROP TRIGGER score_scales_immutable ON score_scales;
 DROP TRIGGER score_percentiles_immutable ON score_percentiles;
 DROP TRIGGER score_conversions_immutable ON score_conversions;
-DROP FUNCTION score_version_only_active();
-DROP FUNCTION score_version_immutable();
+DROP FUNCTION version_rows_only_active();
+DROP FUNCTION version_rows_immutable();

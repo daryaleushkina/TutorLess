@@ -16,24 +16,24 @@ import (
 
 const createMockAnswers = `-- name: CreateMockAnswers :execrows
 INSERT INTO mock_answers (attempt_id, part, position, question_id)
-SELECT $1, $2, i.position, i.question_id
-FROM mock_attempt_items i
-WHERE i.attempt_id = $1 AND i.measure = $3 AND i.stage = $4
+SELECT a.id, $1, i.position, i.question_id
+FROM mock_attempts a JOIN mock_layout_items i ON i.layout_id = a.layout_id
+WHERE a.id = $2 AND i.measure = $3 AND i.stage = $4
 ORDER BY i.position
 `
 
 type CreateMockAnswersParams struct {
-	AttemptID uuid.UUID
 	Part      mock.Part
+	AttemptID uuid.UUID
 	Measure   string
 	Stage     string
 }
 
-// Вопросы секции на её старте — из раскладки, запомненной попыткой.
+// Вопросы секции на её старте — из версии раскладки, запомненной попыткой.
 func (q *Queries) CreateMockAnswers(ctx context.Context, arg CreateMockAnswersParams) (int64, error) {
 	result, err := q.db.Exec(ctx, createMockAnswers,
-		arg.AttemptID,
 		arg.Part,
+		arg.AttemptID,
 		arg.Measure,
 		arg.Stage,
 	)
@@ -44,62 +44,34 @@ func (q *Queries) CreateMockAnswers(ctx context.Context, arg CreateMockAnswersPa
 }
 
 const createMockAttempt = `-- name: CreateMockAttempt :one
-WITH form AS (
-  SELECT f.id, f.exam_id, f.title, f.position, f.status, f.essay_claim, f.essay_instructions, f.created_at, f.updated_at FROM open_mock_forms f WHERE f.id = $1
-), attempt AS (
-  INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
-  SELECT $2, f.id, $3, s.id, e.id, f.essay_claim, f.essay_instructions, $4
-  FROM form f
-  JOIN score_scales s ON s.exam_id = f.exam_id AND s.active
-  JOIN score_percentile_editions e ON e.exam_id = f.exam_id AND e.active
-  RETURNING id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high
-), layout AS (
-  INSERT INTO mock_attempt_items (attempt_id, measure, stage, position, question_id)
-  SELECT a.id, i.measure, i.stage, i.position, i.question_id
-  FROM attempt a JOIN mock_form_items i ON i.form_id = a.form_id
-)
-SELECT id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high FROM attempt
+INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, layout_id)
+SELECT $1, f.id, $2, s.id, e.id, f.essay_claim, f.essay_instructions, $3, f.layout_id
+FROM open_mock_forms f
+JOIN score_scales s ON s.exam_id = f.exam_id AND s.active
+JOIN score_percentile_editions e ON e.exam_id = f.exam_id AND e.active
+WHERE f.id = $4
+RETURNING id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high, layout_id
 `
 
 type CreateMockAttemptParams struct {
-	FormID    string
 	UserID    uuid.UUID
 	Scope     string
 	StartedAt time.Time
-}
-
-type CreateMockAttemptRow struct {
-	ID                uuid.UUID
-	UserID            uuid.UUID
-	FormID            string
-	Scope             string
-	Scale             string
-	PercentileEdition string
-	EssayClaim        string
-	EssayInstructions string
-	StartedAt         time.Time
-	FinishedAt        *time.Time
-	Abandoned         bool
-	VerbalPoint       *int
-	VerbalLow         *int
-	VerbalHigh        *int
-	QuantPoint        *int
-	QuantLow          *int
-	QuantHigh         *int
+	FormID    string
 }
 
 // Новая попытка одним запросом: форма ещё открыта (проверена, все её задания проверены), попытка помнит действующие
-// таблицы экзамена и тему эссе, а раскладка формы копируется в попытку (mock_attempt_items). Всё — из одного снимка
-// базы: снятие задания или повторный импорт между проверкой и копией не дадут попытке тему одной версии формы и
-// раскладку другой. Нет строки — форма закрыта или нет действующих таблиц.
-func (q *Queries) CreateMockAttempt(ctx context.Context, arg CreateMockAttemptParams) (CreateMockAttemptRow, error) {
+// таблицы экзамена, тему эссе и версию раскладки формы (миграция 00027, ревью s2b п. 32: раньше раскладка копировалась
+// в каждую попытку). Всё — из одного снимка базы: снятие задания или повторный импорт между проверкой и записью не
+// дадут попытке тему одной версии формы и раскладку другой. Нет строки — форма закрыта или нет действующих таблиц.
+func (q *Queries) CreateMockAttempt(ctx context.Context, arg CreateMockAttemptParams) (MockAttempt, error) {
 	row := q.db.QueryRow(ctx, createMockAttempt,
-		arg.FormID,
 		arg.UserID,
 		arg.Scope,
 		arg.StartedAt,
+		arg.FormID,
 	)
-	var i CreateMockAttemptRow
+	var i MockAttempt
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
@@ -118,6 +90,7 @@ func (q *Queries) CreateMockAttempt(ctx context.Context, arg CreateMockAttemptPa
 		&i.QuantPoint,
 		&i.QuantLow,
 		&i.QuantHigh,
+		&i.LayoutID,
 	)
 	return i, err
 }
@@ -185,7 +158,7 @@ SET finished_at = $1, abandoned = $2,
     verbal_point = $3, verbal_low = $4, verbal_high = $5,
     quant_point = $6, quant_low = $7, quant_high = $8
 WHERE id = $9 AND finished_at IS NULL
-RETURNING id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high
+RETURNING id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high, layout_id
 `
 
 type FinishMockAttemptParams struct {
@@ -232,6 +205,7 @@ func (q *Queries) FinishMockAttempt(ctx context.Context, arg FinishMockAttemptPa
 		&i.QuantPoint,
 		&i.QuantLow,
 		&i.QuantHigh,
+		&i.LayoutID,
 	)
 	return i, err
 }
@@ -283,7 +257,7 @@ func (q *Queries) GetApprovedMockForm(ctx context.Context, id string) (string, e
 }
 
 const getMockAttempt = `-- name: GetMockAttempt :one
-SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.essay_claim, a.essay_instructions, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, f.title
+SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.essay_claim, a.essay_instructions, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, a.layout_id, f.title
 FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
 WHERE a.id = $1 AND a.user_id = $2
 `
@@ -320,6 +294,7 @@ func (q *Queries) GetMockAttempt(ctx context.Context, arg GetMockAttemptParams) 
 		&i.MockAttempt.QuantPoint,
 		&i.MockAttempt.QuantLow,
 		&i.MockAttempt.QuantHigh,
+		&i.MockAttempt.LayoutID,
 		&i.Title,
 	)
 	return i, err
@@ -342,7 +317,7 @@ func (q *Queries) GetMockEssay(ctx context.Context, attemptID uuid.UUID) (MockEs
 }
 
 const getMockForm = `-- name: GetMockForm :one
-SELECT id, exam_id, title, position, status, essay_claim, essay_instructions, created_at, updated_at FROM mock_forms WHERE id = $1
+SELECT id, exam_id, title, position, status, essay_claim, essay_instructions, created_at, updated_at, layout_id FROM mock_forms WHERE id = $1
 `
 
 func (q *Queries) GetMockForm(ctx context.Context, id string) (MockForm, error) {
@@ -358,6 +333,7 @@ func (q *Queries) GetMockForm(ctx context.Context, id string) (MockForm, error) 
 		&i.EssayInstructions,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LayoutID,
 	)
 	return i, err
 }
@@ -698,7 +674,7 @@ type ListMockFormsRow struct {
 
 // Пробник GRE (макеты X1–X7): формы, попытки, части, ответы, эссе и таблицы балла (docs/SCORING.md).
 // Открытые формы — представление open_mock_forms (миграция 00024): проверена форма и все её задания; начатые попытки
-// доживают на своей копии раскладки.
+// доживают на своей версии раскладки.
 func (q *Queries) ListMockForms(ctx context.Context, examID string) ([]ListMockFormsRow, error) {
 	rows, err := q.db.Query(ctx, listMockForms, examID)
 	if err != nil {
@@ -821,7 +797,7 @@ func (q *Queries) ListScorePercentiles(ctx context.Context, edition string) ([]L
 }
 
 const lockMockAttempt = `-- name: LockMockAttempt :one
-SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.essay_claim, a.essay_instructions, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, f.title
+SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.essay_claim, a.essay_instructions, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, a.layout_id, f.title
 FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
 WHERE a.id = $1 AND a.user_id = $2
 FOR UPDATE OF a
@@ -859,13 +835,14 @@ func (q *Queries) LockMockAttempt(ctx context.Context, arg LockMockAttemptParams
 		&i.MockAttempt.QuantPoint,
 		&i.MockAttempt.QuantLow,
 		&i.MockAttempt.QuantHigh,
+		&i.MockAttempt.LayoutID,
 		&i.Title,
 	)
 	return i, err
 }
 
 const lockOpenMockAttempt = `-- name: LockOpenMockAttempt :one
-SELECT id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high FROM mock_attempts WHERE user_id = $1 AND finished_at IS NULL FOR UPDATE
+SELECT id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high, layout_id FROM mock_attempts WHERE user_id = $1 AND finished_at IS NULL FOR UPDATE
 `
 
 func (q *Queries) LockOpenMockAttempt(ctx context.Context, userID uuid.UUID) (MockAttempt, error) {
@@ -889,6 +866,7 @@ func (q *Queries) LockOpenMockAttempt(ctx context.Context, userID uuid.UUID) (Mo
 		&i.QuantPoint,
 		&i.QuantLow,
 		&i.QuantHigh,
+		&i.LayoutID,
 	)
 	return i, err
 }
@@ -1096,6 +1074,35 @@ func (q *Queries) SetMockPartStage(ctx context.Context, arg SetMockPartStagePara
 	return i, err
 }
 
+const snapshotMockFormLayout = `-- name: SnapshotMockFormLayout :execrows
+WITH changed AS (
+  SELECT f.id FROM mock_forms f
+  WHERE f.id = $1 AND (f.layout_id IS NULL OR EXISTS (
+    (SELECT measure, stage, position, question_id FROM mock_form_items WHERE form_id = f.id
+     EXCEPT SELECT measure, stage, position, question_id FROM mock_layout_items WHERE layout_id = f.layout_id)
+    UNION ALL
+    (SELECT measure, stage, position, question_id FROM mock_layout_items WHERE layout_id = f.layout_id
+     EXCEPT SELECT measure, stage, position, question_id FROM mock_form_items WHERE form_id = f.id)))
+), layout AS (
+  INSERT INTO mock_form_layouts (form_id) SELECT id FROM changed RETURNING id, form_id
+), items AS (
+  INSERT INTO mock_layout_items (layout_id, measure, stage, position, question_id)
+  SELECT l.id, i.measure, i.stage, i.position, i.question_id
+  FROM layout l JOIN mock_form_items i ON i.form_id = l.form_id
+)
+UPDATE mock_forms f SET layout_id = l.id FROM layout l WHERE f.id = l.form_id
+`
+
+// Новая версия раскладки — если действующая раскладка формы отличается от её версии (или версии ещё нет); иначе
+// ничего. Версия неизменна: новые попытки берут новую, начатые доживают на своей.
+func (q *Queries) SnapshotMockFormLayout(ctx context.Context, formID string) (int64, error) {
+	result, err := q.db.Exec(ctx, snapshotMockFormLayout, formID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const startMockPart = `-- name: StartMockPart :one
 UPDATE mock_parts SET started_at = $1, deadline = $2
 WHERE attempt_id = $3 AND part = $4 AND started_at IS NULL
@@ -1156,7 +1163,7 @@ type UpsertMockFormParams struct {
 }
 
 // Форма пробника (greprep import-mock-form): строка формы и раскладка целиком. Раскладку начатых попыток это не
-// меняет — у них свой снимок в mock_answers. Статус только повышается из draft, как у заданий.
+// меняет — у них своя версия (SnapshotMockFormLayout). Статус только повышается из draft, как у заданий.
 func (q *Queries) UpsertMockForm(ctx context.Context, arg UpsertMockFormParams) (int64, error) {
 	result, err := q.db.Exec(ctx, upsertMockForm,
 		arg.ID,

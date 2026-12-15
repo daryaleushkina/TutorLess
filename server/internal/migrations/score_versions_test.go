@@ -44,7 +44,7 @@ func TestScoreVersionsMigration(t *testing.T) {
 	exec(`UPDATE score_conversions SET scaled = 131 WHERE scale = 'sv-unused'`)
 	exec(`DELETE FROM score_percentiles WHERE edition = 'sv-unused'`)
 	var left int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_proc WHERE proname IN ('score_version_immutable', 'score_version_only_active')`).Scan(&left); err != nil || left != 0 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_proc WHERE proname IN ('version_rows_immutable', 'version_rows_only_active')`).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("after down: %d functions left, %v", left, err)
 	}
 }

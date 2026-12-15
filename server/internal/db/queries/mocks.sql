@@ -1,7 +1,7 @@
 -- Пробник GRE (макеты X1–X7): формы, попытки, части, ответы, эссе и таблицы балла (docs/SCORING.md).
 
 -- Открытые формы — представление open_mock_forms (миграция 00024): проверена форма и все её задания; начатые попытки
--- доживают на своей копии раскладки.
+-- доживают на своей версии раскладки.
 -- name: ListMockForms :many
 SELECT f.id, f.title FROM open_mock_forms f
 WHERE f.exam_id = $1
@@ -31,25 +31,17 @@ LIMIT 50;
 SELECT * FROM mock_attempts WHERE user_id = $1 AND finished_at IS NULL FOR UPDATE;
 
 -- Новая попытка одним запросом: форма ещё открыта (проверена, все её задания проверены), попытка помнит действующие
--- таблицы экзамена и тему эссе, а раскладка формы копируется в попытку (mock_attempt_items). Всё — из одного снимка
--- базы: снятие задания или повторный импорт между проверкой и копией не дадут попытке тему одной версии формы и
--- раскладку другой. Нет строки — форма закрыта или нет действующих таблиц.
+-- таблицы экзамена, тему эссе и версию раскладки формы (миграция 00027, ревью s2b п. 32: раньше раскладка копировалась
+-- в каждую попытку). Всё — из одного снимка базы: снятие задания или повторный импорт между проверкой и записью не
+-- дадут попытке тему одной версии формы и раскладку другой. Нет строки — форма закрыта или нет действующих таблиц.
 -- name: CreateMockAttempt :one
-WITH form AS (
-  SELECT f.* FROM open_mock_forms f WHERE f.id = sqlc.arg(form_id)
-), attempt AS (
-  INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
-  SELECT sqlc.arg(user_id), f.id, sqlc.arg(scope), s.id, e.id, f.essay_claim, f.essay_instructions, sqlc.arg(started_at)
-  FROM form f
-  JOIN score_scales s ON s.exam_id = f.exam_id AND s.active
-  JOIN score_percentile_editions e ON e.exam_id = f.exam_id AND e.active
-  RETURNING *
-), layout AS (
-  INSERT INTO mock_attempt_items (attempt_id, measure, stage, position, question_id)
-  SELECT a.id, i.measure, i.stage, i.position, i.question_id
-  FROM attempt a JOIN mock_form_items i ON i.form_id = a.form_id
-)
-SELECT * FROM attempt;
+INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, layout_id)
+SELECT sqlc.arg(user_id), f.id, sqlc.arg(scope), s.id, e.id, f.essay_claim, f.essay_instructions, sqlc.arg(started_at), f.layout_id
+FROM open_mock_forms f
+JOIN score_scales s ON s.exam_id = f.exam_id AND s.active
+JOIN score_percentile_editions e ON e.exam_id = f.exam_id AND e.active
+WHERE f.id = sqlc.arg(form_id)
+RETURNING *;
 
 -- name: CreateMockPart :exec
 INSERT INTO mock_parts (attempt_id, part, position, stage, time_limit_seconds) VALUES ($1, $2, $3, $4, $5);
@@ -77,12 +69,12 @@ UPDATE mock_parts SET started_at = sqlc.arg(started_at), deadline = sqlc.arg(dea
 WHERE attempt_id = sqlc.arg(attempt_id) AND part = sqlc.arg(part) AND started_at IS NULL
 RETURNING *;
 
--- Вопросы секции на её старте — из раскладки, запомненной попыткой.
+-- Вопросы секции на её старте — из версии раскладки, запомненной попыткой.
 -- name: CreateMockAnswers :execrows
 INSERT INTO mock_answers (attempt_id, part, position, question_id)
-SELECT sqlc.arg(attempt_id), sqlc.arg(part), i.position, i.question_id
-FROM mock_attempt_items i
-WHERE i.attempt_id = sqlc.arg(attempt_id) AND i.measure = sqlc.arg(measure) AND i.stage = sqlc.arg(stage)
+SELECT a.id, sqlc.arg(part), i.position, i.question_id
+FROM mock_attempts a JOIN mock_layout_items i ON i.layout_id = a.layout_id
+WHERE a.id = sqlc.arg(attempt_id) AND i.measure = sqlc.arg(measure) AND i.stage = sqlc.arg(stage)
 ORDER BY i.position;
 
 -- name: SetMockPartStage :one
@@ -197,7 +189,7 @@ SELECT measure, score::integer AS score, percentile FROM score_percentiles
 WHERE edition = $1 AND measure IN ('verbal', 'quant');
 
 -- Форма пробника (greprep import-mock-form): строка формы и раскладка целиком. Раскладку начатых попыток это не
--- меняет — у них свой снимок в mock_answers. Статус только повышается из draft, как у заданий.
+-- меняет — у них своя версия (SnapshotMockFormLayout). Статус только повышается из draft, как у заданий.
 -- name: UpsertMockForm :execrows
 INSERT INTO mock_forms (id, exam_id, title, position, status, essay_claim, essay_instructions)
 VALUES (sqlc.arg(id), sqlc.arg(exam_id), sqlc.arg(title), sqlc.arg(position), sqlc.arg(status), sqlc.arg(essay_claim), sqlc.arg(essay_instructions))
@@ -217,6 +209,26 @@ DELETE FROM mock_form_items WHERE form_id = $1;
 
 -- name: InsertMockFormItem :exec
 INSERT INTO mock_form_items (form_id, measure, stage, position, question_id) VALUES ($1, $2, $3, $4, $5);
+
+-- Новая версия раскладки — если действующая раскладка формы отличается от её версии (или версии ещё нет); иначе
+-- ничего. Версия неизменна: новые попытки берут новую, начатые доживают на своей.
+-- name: SnapshotMockFormLayout :execrows
+WITH changed AS (
+  SELECT f.id FROM mock_forms f
+  WHERE f.id = sqlc.arg(form_id) AND (f.layout_id IS NULL OR EXISTS (
+    (SELECT measure, stage, position, question_id FROM mock_form_items WHERE form_id = f.id
+     EXCEPT SELECT measure, stage, position, question_id FROM mock_layout_items WHERE layout_id = f.layout_id)
+    UNION ALL
+    (SELECT measure, stage, position, question_id FROM mock_layout_items WHERE layout_id = f.layout_id
+     EXCEPT SELECT measure, stage, position, question_id FROM mock_form_items WHERE form_id = f.id)))
+), layout AS (
+  INSERT INTO mock_form_layouts (form_id) SELECT id FROM changed RETURNING id, form_id
+), items AS (
+  INSERT INTO mock_layout_items (layout_id, measure, stage, position, question_id)
+  SELECT l.id, i.measure, i.stage, i.position, i.question_id
+  FROM layout l JOIN mock_form_items i ON i.form_id = l.form_id
+)
+UPDATE mock_forms f SET layout_id = l.id FROM layout l WHERE f.id = l.form_id;
 
 -- Статус формы напрямую — только для набора разработки (seed-dev возвращает, retire-dev-seed снимает).
 -- name: SetMockFormStatus :execrows

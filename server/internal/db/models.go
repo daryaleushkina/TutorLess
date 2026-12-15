@@ -158,6 +158,18 @@ type Identity struct {
 	CreatedAt time.Time
 }
 
+type LayoutSet struct {
+	AttemptID *uuid.UUID
+	FormID    string
+	Sig       []byte
+}
+
+type LayoutVersion struct {
+	LayoutID int64
+	FormID   string
+	Sig      []byte
+}
+
 type LearnableWord struct {
 	ID           uuid.UUID
 	ExamID       string
@@ -206,6 +218,7 @@ type MockAttempt struct {
 	QuantPoint        *int
 	QuantLow          *int
 	QuantHigh         *int
+	LayoutID          int64
 }
 
 type MockAttemptItem struct {
@@ -233,10 +246,25 @@ type MockForm struct {
 	EssayInstructions string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	LayoutID          *int64
 }
 
 type MockFormItem struct {
 	FormID     string
+	Measure    string
+	Stage      string
+	Position   int
+	QuestionID uuid.UUID
+}
+
+type MockFormLayout struct {
+	ID        int64
+	FormID    string
+	CreatedAt time.Time
+}
+
+type MockLayoutItem struct {
+	LayoutID   int64
 	Measure    string
 	Stage      string
 	Position   int
@@ -265,6 +293,7 @@ type OpenMockForm struct {
 	EssayInstructions string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	LayoutID          *int64
 }
 
 type Question struct {
