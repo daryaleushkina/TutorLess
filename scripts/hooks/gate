@@ -74,8 +74,8 @@ if [ -f package.json ] && [ -z "$ci_run" ]; then
 fi
 
 # Скрипты, workflows и миграции (gate-infra) — первыми: проверка быстрая, а сломанный workflow или занятый номер миграции
-# лучше увидеть до получаса тестов.
-if [ -z "$ci_run" ]; then
+# лучше увидеть до получаса тестов. Как и остальные части — когда она есть (её инструменты — tools/lint).
+if [ -f tools/lint/pyproject.toml ] && [ -z "$ci_run" ]; then
   ran="$ran инфраструктура"
   sh "$hooks/gate-infra"
 fi

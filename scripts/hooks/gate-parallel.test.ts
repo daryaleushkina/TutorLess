@@ -73,6 +73,8 @@ function fixture(parts: Parts, { node = '24' } = {}) {
   write('bin/node', `#!/bin/sh\necho ${node}\n`, 0o755);
   const repo = path.join(dir, 'repo');
   fs.mkdirSync(repo);
+  // Часть gate-infra включается, когда есть её инструменты.
+  write('repo/tools/lint/pyproject.toml', '');
   if (parts.apple) write('repo/apps/apple/project.yml', '');
   if (parts.android) write('repo/apps/android/settings.gradle.kts', '');
   write('repo/package.json', '{}');
