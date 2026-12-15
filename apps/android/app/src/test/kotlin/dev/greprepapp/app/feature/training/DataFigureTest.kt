@@ -94,6 +94,48 @@ class DataFigureTest {
         assertEquals(0f, frame.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value())
     }
 
+    // #116: подписи строк не уезжают от чисел — первый столбец стоит у края рамки при любой прокрутке, остальные уходят под него.
+    @Test fun theFirstTableColumnStaysWhileTheTableScrolls() {
+        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
+
+        fun left(text: String) =
+            compose
+                .onNode(hasText(text) and hasTestTag("figure.cell"))
+                .fetchSemanticsNode()
+                .positionInRoot.x // без обрезки рамкой: ушедшая за край ячейка сохраняет своё место
+        val frame =
+            compose
+                .onNodeWithTag("figure.scroll")
+                .fetchSemanticsNode()
+                .positionInRoot.x
+        val number = left("Depot 1 — weekly parcels")
+        assertEquals(frame, left("Monday"), 0.5f)
+        compose.onNodeWithTag("figure.scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(Float.MAX_VALUE, 0f) }
+        compose.waitForIdle()
+        val range = compose.onNodeWithTag("figure.scroll").fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue("прокрутка ${range.value()}", range.value() > 0f)
+        assertEquals(frame, left("Monday"), 0.5f)
+        assertEquals(frame, left("Day"), 0.5f)
+        assertEquals(number - range.value(), left("Depot 1 — weekly parcels"), 0.5f)
+    }
+
+    // Длинные подписи строк не съедают узкую рамку: закреплённый столбец не шире её половины.
+    @Test fun thePinnedColumnTakesAtMostHalfTheFrame() {
+        val long = Q.wideTable.copy(categories = listOf("Synthetic category with a very long name that wraps", "B", "C"))
+        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(long) } }
+        val frame =
+            compose
+                .onNodeWithTag("figure.scroll")
+                .fetchSemanticsNode()
+                .boundsInRoot.width
+        val cell =
+            compose
+                .onNode(hasText(long.categories[0]) and hasTestTag("figure.cell"))
+                .fetchSemanticsNode()
+                .boundsInRoot.width
+        assertTrue("столбец $cell при рамке $frame", cell <= frame / 2 + 0.5f)
+    }
+
     @Test fun malformedDataShowsTheDescription() {
         val broken = Q.parcels.copy(kind = DataFigure.Kind.LINE, series = listOf(DataSeries("s", "S", listOf(1.0))))
         compose.setContent { GpTheme(darkTheme = true) { DataFigureCard(broken) } }

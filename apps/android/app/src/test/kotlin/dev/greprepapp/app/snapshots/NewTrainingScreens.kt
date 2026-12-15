@@ -37,6 +37,7 @@ object NewTrainingScreens {
                 "formula-number" -> Q.formulaNumber to Response.Numeric(NumericAnswer(number = "3"))
                 "figure-bar", "figure-bar-answer" -> Q.figureBar to Response.Options()
                 "figure-line", "figure-line-answer" -> Q.figureLine to Response.Options()
+                "figure-line-close" -> Q.figureLineClose to Response.Options()
                 "figure-table", "figure-table-answer" -> Q.figureTable to Response.Options()
                 "figure-table-wide" -> Q.figureWide to Response.Options()
                 "calculator", "calculator-collapsed", "calculator-error" -> Q.number to Response.Options()

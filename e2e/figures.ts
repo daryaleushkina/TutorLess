@@ -145,6 +145,25 @@ export async function allTypesSession(page: Page, mode: 'practice' | 'check') {
   await expect(page.getByRole('figure', { name: session.items[9]!.question.figure!.description, exact: true })).toBeVisible();
 }
 
+/** #116: близкие и совпадающие значения двух линий — подпись нижней точки под её маркером, ничто не ложится на числа.
+ * Тот же рисунок у Android — NewQuestionFixtures.closeLines, снимок b-figure-line-close. */
+export async function figureCloseLines(page: Page) {
+  await page.clock.setFixedTime(new Date('2026-10-12T09:00:00Z'));
+  await page.route('**/api/trainings', async (route) => {
+    const request = schemas.TrainingRequest.parse(route.request().postDataJSON());
+    const response = await route.fetch({ postData: { ...request, topicIds: [], count: 50, questionTypes: QUANT_TYPES } });
+    const session = schemas.TrainingSession.parse(await response.json());
+    const line = session.items.find((i) => i.question.figure?.kind === 'line' && i.question.questionType === 'multiple_choice')!.question;
+    const figure: DataFigure = { ...line.figure!, id: 'synthetic-close-lines', title: 'Synthetic orders at two stores', categories: ['1', '2', '3', '4'],
+      series: [{ id: 'a', label: 'Store A', values: [6, 14, 9, 18] }, { id: 'b', label: 'Store B', values: [7.25, 12, 9, 15.5] }],
+      description: 'Synthetic orders at two stores over four days; Store A 6, 14, 9, 18; Store B 7.25, 12, 9, 15.5.' };
+    await route.fulfill({ response, json: { ...session, items: [{ position: 0, question: { ...line, figure, id: '00000000-0000-4000-8000-000000000094' } }] } });
+  });
+  await startSession(page, 'practice', 50, 'Quant', 'multiple_choice_multi');
+  await expect(page.getByRole('figure', { name: 'Synthetic orders at two stores over four days; Store A 6, 14, 9, 18; Store B 7.25, 12, 9, 15.5.', exact: true })).toBeVisible();
+  await checkScreen(page, 'training-figure-line-close');
+}
+
 export async function figureScreens(page: Page) {
   await page.clock.setFixedTime(new Date('2026-10-12T09:00:00Z'));
   await page.route('**/api/trainings', async (route) => {

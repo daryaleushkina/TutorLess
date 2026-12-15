@@ -317,6 +317,24 @@ object NewQuestionFixtures {
                     emptyList(),
                 ),
         )
+
+    // #116: линии с близкими и совпадающими значениями — подпись нижней точки уходит под её маркер (e2e/figures.ts, closeLines).
+    val closeLines =
+        DataFigure(
+            "synthetic-close-lines",
+            DataFigure.Kind.LINE,
+            "Synthetic orders at two stores",
+            "Day",
+            "Orders",
+            "orders",
+            listOf("1", "2", "3", "4"),
+            listOf(
+                DataSeries("a", "Store A", listOf(6.0, 14.0, 9.0, 18.0)),
+                DataSeries("b", "Store B", listOf(7.25, 12.0, 9.0, 15.5)),
+            ),
+            "Synthetic orders at two stores over four days; Store A 6, 14, 9, 18; Store B 7.25, 12, 9, 15.5.",
+        )
+    val figureLineClose = figureLine.copy(id = "00000000-0000-4000-8000-000000000094", figure = closeLines)
     val figureTable = figureBar.copy(id = "00000000-0000-4000-8000-000000000092", figure = parcelsTable)
     val figureWide = figureBar.copy(id = "00000000-0000-4000-8000-000000000093", figure = wideTable)
 }

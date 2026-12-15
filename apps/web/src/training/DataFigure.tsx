@@ -1,8 +1,8 @@
 import type { DataFigure as Figure } from '@greprep/api-client';
-import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useI18n } from '../i18n/i18n';
 import { useShell } from '../shellContext';
-import { figureLabel, figureLabelUnits, figureLabelPositions, figureScale, figureValue, validFigure } from './figureGeometry';
+import { figureLabel, figureLabelUnits, figureLineLabels, figureScale, figureValue, validFigure } from './figureGeometry';
 import styles from './DataFigure.module.css';
 
 // Цвета графики имеют ≥ 3:1 к поверхности в обеих темах; Quant остаётся первым по R12.
@@ -17,6 +17,9 @@ const MARKER_RADIUS = 4;
 const MARKER_POINT = MARKER_RADIUS * 1.25;
 const LEGEND_WIDTH = 32;
 const LEGEND_HEIGHT = 16;
+// Контур маркера — две толщины линии (--size-hairline × 2 в CSS): половина его выходит за фигуру.
+const MARKER_EXTENT = MARKER_POINT + 1;
+const EDGE_SLACK = 1;
 
 function Marker({ index, x = 0, y = 0 }: { index: number; x?: number; y?: number }) {
   const shape = index % MARKER_SHAPES;
@@ -33,12 +36,23 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
   const frame = useRef<HTMLDivElement>(null);
   const font = useRef<HTMLSpanElement>(null);
   const [size, setSize] = useState({ width: 0, fontSize: 0, overflow: false });
+  // Края, за которыми есть данные: там рисунок затухает к фону карточки (#116; решение Даши 15.12.2026 — только
+  // затухание, без подписи «листается»).
+  const [edges, setEdges] = useState({ start: false, end: false });
+  const measureEdges = useCallback(() => {
+    const element = frame.current;
+    if (!element) return;
+    // Дробная прокрутка на экранах с масштабом не дотягивает до края на доли пикселя.
+    const next = { start: element.scrollLeft > EDGE_SLACK, end: element.scrollWidth - element.clientWidth - element.scrollLeft > EDGE_SLACK };
+    setEdges((previous) => previous.start === next.start && previous.end === next.end ? previous : next);
+  }, []);
   useLayoutEffect(() => {
     const element = frame.current, metric = font.current;
     if (!element || !metric) return;
     const measure = () => {
       const next = { width: element.clientWidth, fontSize: Number.parseFloat(getComputedStyle(metric).fontSize), overflow: element.scrollWidth > element.clientWidth };
       setSize((previous) => previous.width === next.width && previous.fontSize === next.fontSize && previous.overflow === next.overflow ? previous : next);
+      measureEdges();
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -46,8 +60,10 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
     observer.observe(element);
     // Проба в 1 em меняет размер и при увеличении текста без изменения ширины рамки.
     observer.observe(metric);
+    // Содержимое (график, таблица) перестраивается уже после замера пробы: ширина прокрутки меняется без смены рамки.
+    for (const child of element.children) if (child !== metric) observer.observe(child);
     return () => observer.disconnect();
-  }, [figure]);
+  }, [figure, measureEdges]);
   const xLabel = figure.xLabel.trim();
   const axisLabel = [figure.yLabel.trim(), figure.unit.trim()].filter((label, index, labels) => label && labels.findIndex((other) => other.toLowerCase() === label.toLowerCase()) === index).join(' · ');
   return <figure className={styles.figure} aria-label={figure.description} lang="en" data-data-figure={figure.kind}>
@@ -57,12 +73,14 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
       {figure.kind !== 'table' && <ul className={styles.legend}>{figure.series.map((series, index) => <li key={index}>
         <svg viewBox={`0 0 ${LEGEND_WIDTH} ${LEGEND_HEIGHT}`} aria-hidden="true" style={seriesStyle(index)}><line x1={0} y1={LEGEND_HEIGHT / 2} x2={LEGEND_WIDTH} y2={LEGEND_HEIGHT / 2} /><Marker index={index} x={LEGEND_WIDTH / 2} y={LEGEND_HEIGHT / 2} /></svg><span>{series.label}</span>
       </li>)}</ul>}
-      <div ref={frame} data-scroll-restoration-id={`figure/${figure.id}/${scrollId}`} className={styles.scroll} tabIndex={size.overflow ? 0 : undefined} role={size.overflow ? 'region' : undefined} aria-label={size.overflow ? t.training.figure_scroll(figure.title) : undefined} lang={locale} data-figure-scroll>
+      <div className={styles.frame} data-figure-kind={figure.kind} data-fade-start={edges.start ? '' : undefined} data-fade-end={edges.end ? '' : undefined} data-figure-frame>
+      <div ref={frame} data-scroll-restoration-id={`figure/${figure.id}/${scrollId}`} className={styles.scroll} tabIndex={size.overflow ? 0 : undefined} role={size.overflow ? 'region' : undefined} aria-label={size.overflow ? t.training.figure_scroll(figure.title) : undefined} lang={locale} onScroll={measureEdges} style={{ '--figure-frame': `${size.width}px` } as CSSProperties} data-figure-scroll>
         <span ref={font} className={styles.fontMetric} aria-hidden="true" />
         {figure.kind === 'table' ? <table lang="en" aria-label={figure.title}>
           <thead><tr><th scope="col" lang={xLabel ? 'en' : locale}>{xLabel || t.training.figure_category}</th>{figure.series.map((series, index) => <th scope="col" key={index}>{series.label}</th>)}</tr></thead>
           <tbody>{figure.categories.map((category, row) => <tr key={row}><th scope="row">{category}</th>{figure.series.map((series, index) => <td key={index}>{figureValue(series.values[row]!)}</td>)}</tr>)}</tbody>
         </table> : <Chart figure={figure} frameWidth={size.width} fontSize={size.fontSize} />}
+      </div>
       </div>
       {figure.kind !== 'table' && xLabel && <p className={styles.xAxis}>{xLabel}</p>}
     </>}
@@ -85,6 +103,9 @@ const VALUE_BELOW_EM = 1.4;
 const TEXT_BASELINE_EM = 0.3;
 const TICK_GAP_EM = 0.62;
 const LABEL_TOP_EM = 1.1;
+// Подпись значения от базовой линии: цифры поднимаются на высоту прописной с запасом и почти не опускаются ниже неё.
+const VALUE_ASCENT_EM = 0.8;
+const VALUE_DESCENT_EM = 0.15;
 
 function Chart({ figure, frameWidth, fontSize }: { figure: Figure; frameWidth: number; fontSize: number }) {
   const scale = useMemo(() => figureScale(figure.series), [figure]);
@@ -106,11 +127,22 @@ function Chart({ figure, frameWidth, fontSize }: { figure: Figure; frameWidth: n
     const categoryY = top + plotHeight + fontSize * CATEGORY_OFFSET_EM;
     const labelGap = fontSize * LABEL_LINE_EM;
     const height = categoryY + Math.max(...labels.map((lines) => lines.length)) * labelGap;
-    const positions = figure.kind === 'line' ? figure.categories.map((_, category) => figureLabelPositions(figure.series.map((series) => y(series.values[category]!) - fontSize * VALUE_ABOVE_EM), fontSize * LABEL_TOP_EM, top + plotHeight - fontSize * TICK_GAP_EM, labelGap)) : [];
-    return { valueWidth, left, right, width, plotHeight, top, x, y, categoryY, labelGap, height, positions };
+    const metrics = { above: fontSize * VALUE_ABOVE_EM, below: fontSize * VALUE_BELOW_EM, ascent: fontSize * VALUE_ASCENT_EM, descent: fontSize * VALUE_DESCENT_EM,
+      marker: MARKER_EXTENT, top: fontSize * LABEL_TOP_EM, bottom: top + plotHeight - fontSize * TICK_GAP_EM, gap: labelGap };
+    const lineLabels = figure.kind === 'line' ? figure.categories.map((_, category) => figureLineLabels(figure.series.map((series) => y(series.values[category]!)), metrics)) : [];
+    // Точка значения: у линии — центр категории, у столбцов — свой столбец в группе; подпись — над точкой или под ней.
+    const points = figure.series.map((series, index) => series.values.map((value, category) => {
+      const pointX = figure.kind === 'line' ? x(category) : x(category) + (index - (figure.series.length - 1) / 2) * valueWidth;
+      const pointY = y(value);
+      return { x: pointX, y: pointY, label: figure.kind === 'line' ? lineLabels[category]![index]! : pointY + fontSize * (value < 0 ? VALUE_BELOW_EM : -VALUE_ABOVE_EM) };
+    }));
+    return { valueWidth, left, right, width, plotHeight, top, y, x, categoryY, labelGap, height, points };
   }, [figure, frameWidth, fontSize, scale, labels]);
-  const { valueWidth, left, right, width, plotHeight, top, x, y, categoryY, labelGap, height, positions } = geometry;
+  const { valueWidth, left, right, width, plotHeight, top, y, x, categoryY, labelGap, height, points } = geometry;
   const zero = y(0);
+  // Выносная линия кончается у края подписи: над точкой — под текстом, под точкой — над ним, на том же расстоянии от
+  // точки, что у подписи сверху.
+  const connectorEnd = (point: { y: number; label: number }) => point.label < point.y ? point.label + fontSize * TEXT_BASELINE_EM : point.label - fontSize * (VALUE_BELOW_EM - VALUE_ABOVE_EM + TEXT_BASELINE_EM);
   return <svg className={styles.chart} viewBox={`0 0 ${width} ${height}`} style={{ width, height }} aria-hidden="true" lang="en">
     {scale.ticks.map((tick, index) => <g key={index} className={styles.grid}>
       <line x1={left} x2={width - right} y1={top + tick.ratio * plotHeight} y2={top + tick.ratio * plotHeight} />
@@ -118,19 +150,16 @@ function Chart({ figure, frameWidth, fontSize }: { figure: Figure; frameWidth: n
     </g>)}
     <line className={styles.zero} x1={left} x2={width - right} y1={zero} y2={zero} />
     {figure.series.map((series, index) => <g key={index} style={seriesStyle(index)} data-series={series.id}>
-      {figure.kind === 'line' && <polyline className={styles.line} points={series.values.map((value, category) => `${x(category)},${y(value)}`).join(' ')} />}
-      {series.values.map((value, category) => {
-        const pointX = figure.kind === 'line' ? x(category) : x(category) + (index - (figure.series.length - 1) / 2) * valueWidth;
-        const pointY = y(value);
-        const labelY = figure.kind === 'line' ? positions[category]![index]! : pointY + fontSize * (value < 0 ? VALUE_BELOW_EM : -VALUE_ABOVE_EM);
-        return <g key={category}>
-          {figure.kind === 'bar' && <rect className={styles.bar} x={pointX - valueWidth / 3} y={Math.min(zero, pointY)} width={valueWidth * 2 / 3} height={Math.abs(zero - pointY)} />}
-          {figure.kind === 'line' && <line className={styles.connector} x1={pointX} x2={pointX} y1={pointY} y2={labelY + fontSize * TEXT_BASELINE_EM} />}
-          <Marker index={index} x={pointX} y={pointY} />
-          <text className={styles.value} x={pointX} y={labelY}>{figureValue(value)}</text>
-        </g>;
-      })}
+      {figure.kind === 'line' && <polyline className={styles.line} points={points[index]!.map((point) => `${point.x},${point.y}`).join(' ')} />}
+      {points[index]!.map((point, category) => <g key={category}>
+        {figure.kind === 'bar' && <rect className={styles.bar} x={point.x - valueWidth / 3} y={Math.min(zero, point.y)} width={valueWidth * 2 / 3} height={Math.abs(zero - point.y)} />}
+        {figure.kind === 'line' && <line className={styles.connector} x1={point.x} x2={point.x} y1={point.y} y2={connectorEnd(point)} />}
+        <Marker index={index} x={point.x} y={point.y} />
+      </g>)}
     </g>)}
+    {/* Подписи значений — поверх всех рядов и с ореолом цвета фона: чужая линия, проходящая под числом, его не режет. */}
+    <g className={styles.values}>{figure.series.map((series, index) => points[index]!.map((point, category) =>
+      <text key={`${index}/${category}`} className={styles.value} x={point.x} y={point.label} data-value-series={index}>{figureValue(series.values[category]!)}</text>))}</g>
     {labels.map((lines, category) => <text className={styles.category} key={category} x={x(category)} y={categoryY}>{lines.map((line, index) => <tspan key={index} x={x(category)} dy={index === 0 ? 0 : labelGap}>{line}</tspan>)}</text>)}
   </svg>;
 }

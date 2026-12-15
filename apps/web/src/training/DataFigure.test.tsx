@@ -187,14 +187,14 @@ for (const kind of ['bar', 'line'] as const) test(`${kind}: SVG имеет ма�
 });
 
 test('геометрия не пересчитывается от несвязанного состояния родителя; bar не разводит метки линий', async () => {
-  vi.mocked(geometry.figureScale).mockClear(); vi.mocked(geometry.figureLabelPositions).mockClear();
+  vi.mocked(geometry.figureScale).mockClear(); vi.mocked(geometry.figureLineLabels).mockClear();
   function Parent() { const [count, setCount] = useState(0); return <><button onClick={() => setCount(count + 1)}>Count {count}</button><DataFigure figure={figure} /></>; }
   const view = await render(<Parent />);
   await expect.element(view.getByRole('figure')).toBeVisible();
   const calls = vi.mocked(geometry.figureScale).mock.calls.length;
   await view.getByRole('button', { name: 'Count 0' }).click();
   expect(vi.mocked(geometry.figureScale).mock.calls.length).toBe(calls);
-  expect(geometry.figureLabelPositions).not.toHaveBeenCalled();
+  expect(geometry.figureLineLabels).not.toHaveBeenCalled();
 });
 
 for (const review of [false, true]) test(`новый рисунок сбрасывает прокрутку и фокус: ${review ? 'разбор' : 'сессия'}`, async () => {
@@ -246,4 +246,98 @@ for (const theme of ['light', 'dark']) test(`все пять цветов гра
     expect((Math.max(color, background) + 0.05) / (Math.min(color, background) + 0.05)).toBeGreaterThanOrEqual(3);
   }
   expect((view.container.querySelector('[data-series]') as SVGElement).style.color).toBe('var(--color-quant)');
+});
+
+const wideTable = (categories = figure.categories): Figure => ({ ...figure, kind: 'table', categories, series: Array.from({ length: 8 }, (_, i) => ({ id: String(i), label: `Series ${i}`, values: categories.map(() => i * 10) })) });
+const frameOf = (scroll: HTMLElement) => scroll.closest<HTMLElement>('[data-figure-frame]')!;
+const fades = (scroll: HTMLElement) => [frameOf(scroll).hasAttribute('data-fade-start'), frameOf(scroll).hasAttribute('data-fade-end')];
+
+// #116: полосы прокрутки в мобильном вебе нет — край, за которым ещё есть данные, затухает к фону карточки.
+test('затухание у того края, за которым есть данные, и ни у одного — у рисунка без прокрутки', async () => {
+  const view = await render(<DataFigure figure={wideTable()} />);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  await expect.poll(() => fades(scroll)).toEqual([false, true]);
+  scroll.scrollLeft = 40;
+  await expect.poll(() => fades(scroll)).toEqual([true, true]);
+  scroll.scrollLeft = scroll.scrollWidth;
+  await expect.poll(() => fades(scroll)).toEqual([true, false]);
+  // У таблицы левое затухание — у закреплённого столбца, не у края рамки (его занимает сам столбец).
+  const cornerFade = getComputedStyle(view.container.querySelector('tbody th')!, '::after');
+  await expect.poll(() => cornerFade.opacity).toBe('1');
+  expect(getComputedStyle(frameOf(scroll), '::before').opacity).toBe('0');
+  // Правое затухание гаснет плавно (--motion-duration-press).
+  await expect.poll(() => getComputedStyle(frameOf(scroll), '::after').opacity).toBe('0');
+  await view.unmount();
+  const chart = await render(<DataFigure figure={{ ...figure, kind: 'line', series: [{ id: 's', label: 'S', values: [1, 2, 3] }] }} />);
+  const still = chart.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  expect(still.scrollWidth).toBe(still.clientWidth);
+  expect(fades(still)).toEqual([false, false]);
+});
+
+test('график шире рамки: затухание у левого края рамки после прокрутки', async () => {
+  const categories = Array.from({ length: 12 }, (_, i) => `Category ${i}`);
+  const view = await render(<DataFigure figure={{ ...figure, kind: 'bar', categories, series: [{ id: 's', label: 'S', values: categories.map((_, i) => i) }] }} />);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  scroll.scrollLeft = 40;
+  await expect.poll(() => getComputedStyle(frameOf(scroll), '::before').opacity).toBe('1');
+});
+
+test('увеличенный текст расширяет таблицу — затухание появляется без изменения ширины рамки', async () => {
+  const view = await render(<div style={{ width: 330 }}><DataFigure figure={{ ...figure, kind: 'table', series: [0, 1].map((i) => ({ id: String(i), label: `Series ${i}`, values: [1, 2, 3] })) }} /></div>);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  expect(scroll.scrollWidth).toBe(scroll.clientWidth);
+  expect(fades(scroll)).toEqual([false, false]);
+  document.documentElement.dataset.textSize = 'large';
+  try {
+    await expect.poll(() => scroll.scrollWidth > scroll.clientWidth).toBe(true);
+    await expect.poll(() => fades(scroll)).toEqual([false, true]);
+  } finally { delete document.documentElement.dataset.textSize; }
+});
+
+test('первый столбец таблицы закреплён: подписи строк остаются у края при прокрутке, числа уходят под них', async () => {
+  const view = await render(<DataFigure figure={wideTable()} />);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  const row = view.container.querySelector('tbody tr')!;
+  const label = row.querySelector('th')!, number = row.querySelector('td')!;
+  const left = label.getBoundingClientRect().left, numberLeft = number.getBoundingClientRect().left;
+  scroll.scrollLeft = 60;
+  await expect.poll(() => number.getBoundingClientRect().left).toBeCloseTo(numberLeft - 60, 0);
+  expect(label.getBoundingClientRect().left).toBeCloseTo(left, 0);
+  expect(view.container.querySelector('thead th')!.getBoundingClientRect().left).toBeCloseTo(left, 0);
+  // Ячейка закреплённого столбца непрозрачна и выше чисел, линия строки уезжает вместе с ней.
+  expect(getComputedStyle(label).backgroundColor).toBe(getComputedStyle(view.container.querySelector('figure')!).backgroundColor);
+  expect(document.elementFromPoint(label.getBoundingClientRect().right - 2, label.getBoundingClientRect().top + 4)?.closest('th')).toBe(label);
+  expect(getComputedStyle(label).borderBottomWidth).not.toBe('0px');
+});
+
+test('закреплённый столбец с длинными подписями не шире половины рамки', async () => {
+  const view = await render(<DataFigure figure={wideTable(['Synthetic category with a very long name that wraps', 'B', 'C'])} />);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  await expect.poll(() => view.container.querySelector('tbody th')!.getBoundingClientRect().width).toBeLessThanOrEqual(scroll.clientWidth / 2 + 0.5);
+});
+
+// #116, п. 3: ряды [6, 14] и [7.25, 12] — квадрат второго ряда закрывал «6». Решение Даши 15.12.2026: нижняя из близких
+// точек подписывается под своим маркером.
+test('линии с близкими значениями: подпись не задевает маркеры, нижняя точка подписана снизу, подписи поверх рядов', async () => {
+  const view = await render(<DataFigure figure={{ ...figure, kind: 'line', categories: ['Monday', 'Tuesday'], series: [{ id: 'a', label: 'A', values: [6, 14] }, { id: 'b', label: 'B', values: [7.25, 12] }] }} />);
+  const svg = view.container.querySelector<SVGSVGElement>('[data-figure-scroll] svg')!;
+  const box = (node: Element) => node.getBoundingClientRect();
+  const values = [...svg.querySelectorAll<SVGTextElement>('[data-value-series]')];
+  const markers = [...svg.querySelectorAll('[data-series] [data-marker]')];
+  expect(values.map((node) => node.textContent)).toEqual(['6', '14', '7.25', '12']);
+  for (const value of values) for (const marker of markers) {
+    const a = box(value), b = box(marker);
+    expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${value.textContent} задевает маркер`).toBe(true);
+  }
+  const markerOf = (series: number, category: number) => box(svg.querySelectorAll('[data-series]')[series]!.querySelectorAll('[data-marker]')[category]!);
+  expect(box(values[2]!).bottom).toBeLessThanOrEqual(markerOf(1, 0).top);
+  expect(box(values[0]!).top).toBeGreaterThanOrEqual(markerOf(0, 0).bottom);
+  // Подписи — последним слоем и с ореолом цвета фона.
+  const series = [...svg.querySelectorAll('[data-series]')];
+  for (const value of values) {
+    expect(value.closest('[data-series]')).toBeNull();
+    expect(series.at(-1)!.compareDocumentPosition(value) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+  expect(getComputedStyle(values[0]!).paintOrder).toMatch(/^stroke/);
+  expect(getComputedStyle(values[0]!).stroke).toBe(getComputedStyle(view.container.querySelector('figure')!).backgroundColor);
 });

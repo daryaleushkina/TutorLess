@@ -70,6 +70,39 @@ class FigureGeometryTest {
     )
 
     @Serializable
+    private data class LineMetrics(
+        val above: Double? = null,
+        val below: Double? = null,
+        val ascent: Double? = null,
+        val descent: Double? = null,
+        val marker: Double? = null,
+        val top: Double? = null,
+        val bottom: Double? = null,
+        val gap: Double? = null,
+    )
+
+    @Serializable
+    private data class LineCase(
+        val name: String,
+        val points: List<Double>,
+        val placed: List<Double>,
+        val above: Double? = null,
+        val below: Double? = null,
+        val ascent: Double? = null,
+        val descent: Double? = null,
+        val marker: Double? = null,
+        val top: Double? = null,
+        val bottom: Double? = null,
+        val gap: Double? = null,
+    )
+
+    @Serializable
+    private data class LineLabels(
+        val metrics: LineMetrics,
+        val cases: List<LineCase>,
+    )
+
+    @Serializable
     private data class Valid(
         val name: String,
         val categories: List<String>,
@@ -87,6 +120,7 @@ class FigureGeometryTest {
         val labels: List<Label>,
         val keep: List<Keep>,
         val positions: List<Positions>,
+        val lineLabels: LineLabels,
         val valid: List<Valid>,
     )
 
@@ -137,6 +171,28 @@ class FigureGeometryTest {
 
     @Test fun pointLabelsMoveApart() {
         cases.positions.forEach { assertEquals(it.name, it.placed, FigureGeometry.labelPositions(it.positions, it.top, it.bottom, it.gap)) }
+    }
+
+    @Test fun lineLabelsKeepClearOfMarkers() {
+        val base = cases.lineLabels.metrics
+        for (case in cases.lineLabels.cases) {
+            fun pick(
+                own: Double?,
+                shared: Double?,
+            ) = checkNotNull(own ?: shared) { "${case.name}: no metric" }
+            val metrics =
+                FigureGeometry.LineLabelMetrics(
+                    above = pick(case.above, base.above),
+                    below = pick(case.below, base.below),
+                    ascent = pick(case.ascent, base.ascent),
+                    descent = pick(case.descent, base.descent),
+                    marker = pick(case.marker, base.marker),
+                    top = pick(case.top, base.top),
+                    bottom = pick(case.bottom, base.bottom),
+                    gap = pick(case.gap, base.gap),
+                )
+            assertEquals(case.name, case.placed, FigureGeometry.lineLabels(case.points, metrics))
+        }
     }
 
     @Test fun onlyWellFormedFiguresAreDrawn() {

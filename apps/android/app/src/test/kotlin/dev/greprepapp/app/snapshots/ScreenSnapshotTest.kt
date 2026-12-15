@@ -403,6 +403,9 @@ class ScreenSnapshotTest(
 
     @Test fun figureLineAnswer() = snap("b-figure-line-answer") { NewTrainingScreens.Screen("figure-line-answer") }
 
+    // #116: близкие и совпадающие значения двух линий — подписи не под чужими маркерами.
+    @Test fun figureLineClose() = snap("b-figure-line-close") { NewTrainingScreens.Screen("figure-line-close") }
+
     @Test fun figureTable() = snap("b-figure-table") { NewTrainingScreens.Screen("figure-table") }
 
     @Test fun figureTableAnswer() = snap("b-figure-table-answer") { NewTrainingScreens.Screen("figure-table-answer") }

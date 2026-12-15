@@ -9,7 +9,7 @@ import { homeNoNetworkScreen, homeStatsScreens, selectionScreens, homeFirstOffli
 import { formulaScreens, NEW_TYPES, newTypeScreens, newTypeWrongScreen, numericUnitsAndMissingKey, WRONG_NEW_TYPES } from '../training-types';
 import { wordsScreens } from '../words';
 import { calculatorScreens } from '../calculator';
-import { figureScreens } from '../figures';
+import { figureCloseLines, figureScreens } from '../figures';
 import { learnScreens, learnSummaryScreen, learnVoiceScreens } from '../learn';
 import { theoryScreens } from '../theory';
 
@@ -144,6 +144,7 @@ test('R13: калькулятор, ошибка и крупный текст', a
 test('словарь: список, пустой поиск и карточка', async ({ site }) => wordsScreens(site));
 
 test('R12: bar, line, table и широкая таблица', async ({ site }) => { await figureScreens(site); });
+test('R12: линии с близкими значениями — подписи не под чужими маркерами (#116)', async ({ site }) => { await figureCloseLines(site); });
 
 test('«Прогресс» G1 с данными', async ({ site: page, me }) => {
   await seedProgress(me);
