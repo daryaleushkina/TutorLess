@@ -17,6 +17,7 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
 	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/httpx"
+	"github.com/daryaleushkina/greprepapp/server/internal/mock"
 	"github.com/daryaleushkina/greprepapp/server/internal/today"
 )
 
@@ -36,6 +37,9 @@ type Service struct {
 	essays *essayRuntime
 	// approved — счёт заданий конструктора по экзамену до смены версии контента (approved_cache.go).
 	approved approvedCache
+	// scales и percentiles — шкалы пересчёта и издания перцентилей пробника по id (version_cache.go).
+	scales      versionCache[mock.Scale]
+	percentiles versionCache[percentileEdition]
 
 	// clientErrors — сколько отчётов об ошибках клиентов записывать (client_errors.go).
 	clientErrors *clientErrorGate

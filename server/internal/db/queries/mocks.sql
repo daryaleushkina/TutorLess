@@ -56,13 +56,13 @@ INSERT INTO mock_parts (attempt_id, part, position, stage, time_limit_seconds) V
 
 -- Своя попытка; чужая не находится, как и несуществующая.
 -- name: GetMockAttempt :one
-SELECT a.*, f.title, f.exam_id
+SELECT sqlc.embed(a), f.title
 FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
 WHERE a.id = $1 AND a.user_id = $2;
 
 -- Та же под блокировкой: старт, ответы и закрытие частей одной попытки идут по очереди.
 -- name: LockMockAttempt :one
-SELECT a.*, f.title, f.exam_id
+SELECT sqlc.embed(a), f.title
 FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
 WHERE a.id = $1 AND a.user_id = $2
 FOR UPDATE OF a;
@@ -70,9 +70,12 @@ FOR UPDATE OF a;
 -- name: ListMockParts :many
 SELECT * FROM mock_parts WHERE attempt_id = $1 ORDER BY position;
 
--- name: StartMockPart :execrows
+-- Изменения частей и попытки возвращают новую строку: попытка под блокировкой обновляется в памяти, а не
+-- перечитывается (ревью s2b п. 30).
+-- name: StartMockPart :one
 UPDATE mock_parts SET started_at = sqlc.arg(started_at), deadline = sqlc.arg(deadline)
-WHERE attempt_id = sqlc.arg(attempt_id) AND part = sqlc.arg(part) AND started_at IS NULL;
+WHERE attempt_id = sqlc.arg(attempt_id) AND part = sqlc.arg(part) AND started_at IS NULL
+RETURNING *;
 
 -- Вопросы секции на её старте — из раскладки, запомненной попыткой.
 -- name: CreateMockAnswers :execrows
@@ -82,22 +85,23 @@ FROM mock_attempt_items i
 WHERE i.attempt_id = sqlc.arg(attempt_id) AND i.measure = sqlc.arg(measure) AND i.stage = sqlc.arg(stage)
 ORDER BY i.position;
 
--- name: SetMockPartStage :exec
-UPDATE mock_parts SET stage = $3 WHERE attempt_id = $1 AND part = $2 AND stage IS NULL;
+-- name: SetMockPartStage :one
+UPDATE mock_parts SET stage = $3 WHERE attempt_id = $1 AND part = $2 AND stage IS NULL
+RETURNING *;
 
--- name: FinishMockPart :execrows
+-- name: FinishMockPart :one
 UPDATE mock_parts SET finished_at = sqlc.arg(finished_at), timed_out = sqlc.arg(timed_out)
-WHERE attempt_id = sqlc.arg(attempt_id) AND part = sqlc.arg(part) AND started_at IS NOT NULL AND finished_at IS NULL;
+WHERE attempt_id = sqlc.arg(attempt_id) AND part = sqlc.arg(part) AND started_at IS NOT NULL AND finished_at IS NULL
+RETURNING *;
 
--- name: FinishMockAttempt :execrows
-UPDATE mock_attempts SET finished_at = sqlc.arg(finished_at), abandoned = sqlc.arg(abandoned)
-WHERE id = sqlc.arg(id) AND finished_at IS NULL;
-
--- name: SaveMockScores :exec
+-- Конец попытки вместе с примерным баллом для списка попыток и «Прогресса» — одним оператором.
+-- name: FinishMockAttempt :one
 UPDATE mock_attempts
-SET verbal_point = sqlc.narg(verbal_point), verbal_low = sqlc.narg(verbal_low), verbal_high = sqlc.narg(verbal_high),
+SET finished_at = sqlc.arg(finished_at), abandoned = sqlc.arg(abandoned),
+    verbal_point = sqlc.narg(verbal_point), verbal_low = sqlc.narg(verbal_low), verbal_high = sqlc.narg(verbal_high),
     quant_point = sqlc.narg(quant_point), quant_low = sqlc.narg(quant_low), quant_high = sqlc.narg(quant_high)
-WHERE id = sqlc.arg(id) AND finished_at IS NOT NULL;
+WHERE id = sqlc.arg(id) AND finished_at IS NULL
+RETURNING *;
 
 -- Вопросы попытки с условием, ключом и разбором — по порядку частей и позиций.
 -- Ответы попытки с тем, что нужно проверке ответа, правилам балла и возможностям клиента, — без разборов, рисунков и

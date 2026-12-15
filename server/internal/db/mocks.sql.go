@@ -179,98 +179,41 @@ func (q *Queries) DeleteMockFormItems(ctx context.Context, formID string) error 
 	return err
 }
 
-const finishMockAttempt = `-- name: FinishMockAttempt :execrows
-UPDATE mock_attempts SET finished_at = $1, abandoned = $2
-WHERE id = $3 AND finished_at IS NULL
+const finishMockAttempt = `-- name: FinishMockAttempt :one
+UPDATE mock_attempts
+SET finished_at = $1, abandoned = $2,
+    verbal_point = $3, verbal_low = $4, verbal_high = $5,
+    quant_point = $6, quant_low = $7, quant_high = $8
+WHERE id = $9 AND finished_at IS NULL
+RETURNING id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at, finished_at, abandoned, verbal_point, verbal_low, verbal_high, quant_point, quant_low, quant_high
 `
 
 type FinishMockAttemptParams struct {
-	FinishedAt *time.Time
-	Abandoned  bool
-	ID         uuid.UUID
+	FinishedAt  *time.Time
+	Abandoned   bool
+	VerbalPoint *int
+	VerbalLow   *int
+	VerbalHigh  *int
+	QuantPoint  *int
+	QuantLow    *int
+	QuantHigh   *int
+	ID          uuid.UUID
 }
 
-func (q *Queries) FinishMockAttempt(ctx context.Context, arg FinishMockAttemptParams) (int64, error) {
-	result, err := q.db.Exec(ctx, finishMockAttempt, arg.FinishedAt, arg.Abandoned, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const finishMockPart = `-- name: FinishMockPart :execrows
-UPDATE mock_parts SET finished_at = $1, timed_out = $2
-WHERE attempt_id = $3 AND part = $4 AND started_at IS NOT NULL AND finished_at IS NULL
-`
-
-type FinishMockPartParams struct {
-	FinishedAt *time.Time
-	TimedOut   bool
-	AttemptID  uuid.UUID
-	Part       mock.Part
-}
-
-func (q *Queries) FinishMockPart(ctx context.Context, arg FinishMockPartParams) (int64, error) {
-	result, err := q.db.Exec(ctx, finishMockPart,
+// Конец попытки вместе с примерным баллом для списка попыток и «Прогресса» — одним оператором.
+func (q *Queries) FinishMockAttempt(ctx context.Context, arg FinishMockAttemptParams) (MockAttempt, error) {
+	row := q.db.QueryRow(ctx, finishMockAttempt,
 		arg.FinishedAt,
-		arg.TimedOut,
-		arg.AttemptID,
-		arg.Part,
+		arg.Abandoned,
+		arg.VerbalPoint,
+		arg.VerbalLow,
+		arg.VerbalHigh,
+		arg.QuantPoint,
+		arg.QuantLow,
+		arg.QuantHigh,
+		arg.ID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const getApprovedMockForm = `-- name: GetApprovedMockForm :one
-SELECT f.id FROM open_mock_forms f WHERE f.id = $1
-`
-
-func (q *Queries) GetApprovedMockForm(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRow(ctx, getApprovedMockForm, id)
-	var id_2 string
-	err := row.Scan(&id_2)
-	return id_2, err
-}
-
-const getMockAttempt = `-- name: GetMockAttempt :one
-SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.essay_claim, a.essay_instructions, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, f.title, f.exam_id
-FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
-WHERE a.id = $1 AND a.user_id = $2
-`
-
-type GetMockAttemptParams struct {
-	ID     uuid.UUID
-	UserID uuid.UUID
-}
-
-type GetMockAttemptRow struct {
-	ID                uuid.UUID
-	UserID            uuid.UUID
-	FormID            string
-	Scope             string
-	Scale             string
-	PercentileEdition string
-	EssayClaim        string
-	EssayInstructions string
-	StartedAt         time.Time
-	FinishedAt        *time.Time
-	Abandoned         bool
-	VerbalPoint       *int
-	VerbalLow         *int
-	VerbalHigh        *int
-	QuantPoint        *int
-	QuantLow          *int
-	QuantHigh         *int
-	Title             string
-	ExamID            string
-}
-
-// Своя попытка; чужая не находится, как и несуществующая.
-func (q *Queries) GetMockAttempt(ctx context.Context, arg GetMockAttemptParams) (GetMockAttemptRow, error) {
-	row := q.db.QueryRow(ctx, getMockAttempt, arg.ID, arg.UserID)
-	var i GetMockAttemptRow
+	var i MockAttempt
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
@@ -289,8 +232,95 @@ func (q *Queries) GetMockAttempt(ctx context.Context, arg GetMockAttemptParams) 
 		&i.QuantPoint,
 		&i.QuantLow,
 		&i.QuantHigh,
+	)
+	return i, err
+}
+
+const finishMockPart = `-- name: FinishMockPart :one
+UPDATE mock_parts SET finished_at = $1, timed_out = $2
+WHERE attempt_id = $3 AND part = $4 AND started_at IS NOT NULL AND finished_at IS NULL
+RETURNING attempt_id, part, position, stage, time_limit_seconds, started_at, deadline, finished_at, timed_out
+`
+
+type FinishMockPartParams struct {
+	FinishedAt *time.Time
+	TimedOut   bool
+	AttemptID  uuid.UUID
+	Part       mock.Part
+}
+
+func (q *Queries) FinishMockPart(ctx context.Context, arg FinishMockPartParams) (MockPart, error) {
+	row := q.db.QueryRow(ctx, finishMockPart,
+		arg.FinishedAt,
+		arg.TimedOut,
+		arg.AttemptID,
+		arg.Part,
+	)
+	var i MockPart
+	err := row.Scan(
+		&i.AttemptID,
+		&i.Part,
+		&i.Position,
+		&i.Stage,
+		&i.TimeLimitSeconds,
+		&i.StartedAt,
+		&i.Deadline,
+		&i.FinishedAt,
+		&i.TimedOut,
+	)
+	return i, err
+}
+
+const getApprovedMockForm = `-- name: GetApprovedMockForm :one
+SELECT f.id FROM open_mock_forms f WHERE f.id = $1
+`
+
+func (q *Queries) GetApprovedMockForm(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, getApprovedMockForm, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const getMockAttempt = `-- name: GetMockAttempt :one
+SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.essay_claim, a.essay_instructions, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, f.title
+FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
+WHERE a.id = $1 AND a.user_id = $2
+`
+
+type GetMockAttemptParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type GetMockAttemptRow struct {
+	MockAttempt MockAttempt
+	Title       string
+}
+
+// Своя попытка; чужая не находится, как и несуществующая.
+func (q *Queries) GetMockAttempt(ctx context.Context, arg GetMockAttemptParams) (GetMockAttemptRow, error) {
+	row := q.db.QueryRow(ctx, getMockAttempt, arg.ID, arg.UserID)
+	var i GetMockAttemptRow
+	err := row.Scan(
+		&i.MockAttempt.ID,
+		&i.MockAttempt.UserID,
+		&i.MockAttempt.FormID,
+		&i.MockAttempt.Scope,
+		&i.MockAttempt.Scale,
+		&i.MockAttempt.PercentileEdition,
+		&i.MockAttempt.EssayClaim,
+		&i.MockAttempt.EssayInstructions,
+		&i.MockAttempt.StartedAt,
+		&i.MockAttempt.FinishedAt,
+		&i.MockAttempt.Abandoned,
+		&i.MockAttempt.VerbalPoint,
+		&i.MockAttempt.VerbalLow,
+		&i.MockAttempt.VerbalHigh,
+		&i.MockAttempt.QuantPoint,
+		&i.MockAttempt.QuantLow,
+		&i.MockAttempt.QuantHigh,
 		&i.Title,
-		&i.ExamID,
 	)
 	return i, err
 }
@@ -791,7 +821,7 @@ func (q *Queries) ListScorePercentiles(ctx context.Context, edition string) ([]L
 }
 
 const lockMockAttempt = `-- name: LockMockAttempt :one
-SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.essay_claim, a.essay_instructions, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, f.title, f.exam_id
+SELECT a.id, a.user_id, a.form_id, a.scope, a.scale, a.percentile_edition, a.essay_claim, a.essay_instructions, a.started_at, a.finished_at, a.abandoned, a.verbal_point, a.verbal_low, a.verbal_high, a.quant_point, a.quant_low, a.quant_high, f.title
 FROM mock_attempts a JOIN mock_forms f ON f.id = a.form_id
 WHERE a.id = $1 AND a.user_id = $2
 FOR UPDATE OF a
@@ -803,25 +833,8 @@ type LockMockAttemptParams struct {
 }
 
 type LockMockAttemptRow struct {
-	ID                uuid.UUID
-	UserID            uuid.UUID
-	FormID            string
-	Scope             string
-	Scale             string
-	PercentileEdition string
-	EssayClaim        string
-	EssayInstructions string
-	StartedAt         time.Time
-	FinishedAt        *time.Time
-	Abandoned         bool
-	VerbalPoint       *int
-	VerbalLow         *int
-	VerbalHigh        *int
-	QuantPoint        *int
-	QuantLow          *int
-	QuantHigh         *int
-	Title             string
-	ExamID            string
+	MockAttempt MockAttempt
+	Title       string
 }
 
 // Та же под блокировкой: старт, ответы и закрытие частей одной попытки идут по очереди.
@@ -829,25 +842,24 @@ func (q *Queries) LockMockAttempt(ctx context.Context, arg LockMockAttemptParams
 	row := q.db.QueryRow(ctx, lockMockAttempt, arg.ID, arg.UserID)
 	var i LockMockAttemptRow
 	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.FormID,
-		&i.Scope,
-		&i.Scale,
-		&i.PercentileEdition,
-		&i.EssayClaim,
-		&i.EssayInstructions,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.Abandoned,
-		&i.VerbalPoint,
-		&i.VerbalLow,
-		&i.VerbalHigh,
-		&i.QuantPoint,
-		&i.QuantLow,
-		&i.QuantHigh,
+		&i.MockAttempt.ID,
+		&i.MockAttempt.UserID,
+		&i.MockAttempt.FormID,
+		&i.MockAttempt.Scope,
+		&i.MockAttempt.Scale,
+		&i.MockAttempt.PercentileEdition,
+		&i.MockAttempt.EssayClaim,
+		&i.MockAttempt.EssayInstructions,
+		&i.MockAttempt.StartedAt,
+		&i.MockAttempt.FinishedAt,
+		&i.MockAttempt.Abandoned,
+		&i.MockAttempt.VerbalPoint,
+		&i.MockAttempt.VerbalLow,
+		&i.MockAttempt.VerbalHigh,
+		&i.MockAttempt.QuantPoint,
+		&i.MockAttempt.QuantLow,
+		&i.MockAttempt.QuantHigh,
 		&i.Title,
-		&i.ExamID,
 	)
 	return i, err
 }
@@ -1038,36 +1050,6 @@ func (q *Queries) SaveMockEssayIfMatch(ctx context.Context, arg SaveMockEssayIfM
 	return i, err
 }
 
-const saveMockScores = `-- name: SaveMockScores :exec
-UPDATE mock_attempts
-SET verbal_point = $1, verbal_low = $2, verbal_high = $3,
-    quant_point = $4, quant_low = $5, quant_high = $6
-WHERE id = $7 AND finished_at IS NOT NULL
-`
-
-type SaveMockScoresParams struct {
-	VerbalPoint *int
-	VerbalLow   *int
-	VerbalHigh  *int
-	QuantPoint  *int
-	QuantLow    *int
-	QuantHigh   *int
-	ID          uuid.UUID
-}
-
-func (q *Queries) SaveMockScores(ctx context.Context, arg SaveMockScoresParams) error {
-	_, err := q.db.Exec(ctx, saveMockScores,
-		arg.VerbalPoint,
-		arg.VerbalLow,
-		arg.VerbalHigh,
-		arg.QuantPoint,
-		arg.QuantLow,
-		arg.QuantHigh,
-		arg.ID,
-	)
-	return err
-}
-
 const setMockFormStatus = `-- name: SetMockFormStatus :execrows
 UPDATE mock_forms SET status = $1, updated_at = now() WHERE id = $2 AND status <> $1
 `
@@ -1086,8 +1068,9 @@ func (q *Queries) SetMockFormStatus(ctx context.Context, arg SetMockFormStatusPa
 	return result.RowsAffected(), nil
 }
 
-const setMockPartStage = `-- name: SetMockPartStage :exec
+const setMockPartStage = `-- name: SetMockPartStage :one
 UPDATE mock_parts SET stage = $3 WHERE attempt_id = $1 AND part = $2 AND stage IS NULL
+RETURNING attempt_id, part, position, stage, time_limit_seconds, started_at, deadline, finished_at, timed_out
 `
 
 type SetMockPartStageParams struct {
@@ -1096,14 +1079,27 @@ type SetMockPartStageParams struct {
 	Stage     *mock.Stage
 }
 
-func (q *Queries) SetMockPartStage(ctx context.Context, arg SetMockPartStageParams) error {
-	_, err := q.db.Exec(ctx, setMockPartStage, arg.AttemptID, arg.Part, arg.Stage)
-	return err
+func (q *Queries) SetMockPartStage(ctx context.Context, arg SetMockPartStageParams) (MockPart, error) {
+	row := q.db.QueryRow(ctx, setMockPartStage, arg.AttemptID, arg.Part, arg.Stage)
+	var i MockPart
+	err := row.Scan(
+		&i.AttemptID,
+		&i.Part,
+		&i.Position,
+		&i.Stage,
+		&i.TimeLimitSeconds,
+		&i.StartedAt,
+		&i.Deadline,
+		&i.FinishedAt,
+		&i.TimedOut,
+	)
+	return i, err
 }
 
-const startMockPart = `-- name: StartMockPart :execrows
+const startMockPart = `-- name: StartMockPart :one
 UPDATE mock_parts SET started_at = $1, deadline = $2
 WHERE attempt_id = $3 AND part = $4 AND started_at IS NULL
+RETURNING attempt_id, part, position, stage, time_limit_seconds, started_at, deadline, finished_at, timed_out
 `
 
 type StartMockPartParams struct {
@@ -1113,17 +1109,28 @@ type StartMockPartParams struct {
 	Part      mock.Part
 }
 
-func (q *Queries) StartMockPart(ctx context.Context, arg StartMockPartParams) (int64, error) {
-	result, err := q.db.Exec(ctx, startMockPart,
+// Изменения частей и попытки возвращают новую строку: попытка под блокировкой обновляется в памяти, а не
+// перечитывается (ревью s2b п. 30).
+func (q *Queries) StartMockPart(ctx context.Context, arg StartMockPartParams) (MockPart, error) {
+	row := q.db.QueryRow(ctx, startMockPart,
 		arg.StartedAt,
 		arg.Deadline,
 		arg.AttemptID,
 		arg.Part,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i MockPart
+	err := row.Scan(
+		&i.AttemptID,
+		&i.Part,
+		&i.Position,
+		&i.Stage,
+		&i.TimeLimitSeconds,
+		&i.StartedAt,
+		&i.Deadline,
+		&i.FinishedAt,
+		&i.TimedOut,
+	)
+	return i, err
 }
 
 const upsertMockForm = `-- name: UpsertMockForm :execrows

@@ -811,7 +811,8 @@ func TestMockStorageFailures(t *testing.T) {
 	}
 }
 
-// Итог: сбой таблиц перцентилей и чужой результат — ошибки, пустая ячейка ETS — «< 1» (0).
+// Итог: сбой таблиц перцентилей и чужой результат — ошибки, пустая ячейка ETS — «< 1» (0). Шкалу и издание сервер
+// читает один раз (неизменяемые версии, миграция 00026): после первого итога сбой их таблиц итогу не мешает.
 func TestMockResultEdges(t *testing.T) {
 	t.Parallel()
 	e, clock, form := newMockEnv(t)
@@ -819,15 +820,23 @@ func TestMockResultEdges(t *testing.T) {
 	id := e.startMock(t, token, "verbal")["id"].(string)
 	e.runSection(t, token, id, form, clock, "verbal1", 0)
 	e.runSection(t, token, id, form, clock, "verbal2", 3)
-	res := e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id+"/result", nil)
+	result := func() resp { return e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id+"/result", nil) }
+	for _, table := range []string{"score_percentiles", "score_percentile_editions"} {
+		e.exec(t, "ALTER TABLE "+table+" RENAME TO unavailable_table")
+		wantError(t, result(), http.StatusInternalServerError, "internal")
+		e.exec(t, "ALTER TABLE unavailable_table RENAME TO "+table)
+	}
+	res := result()
 	// 0 + 3 верных на easy — 131, нижний край 130: у ETS пустая ячейка, на экране «< 1».
 	score := res.body["measures"].([]any)[0].(map[string]any)["score"].(map[string]any)
 	if score["point"] != 131.0 || score["low"] != 130.0 || score["percentileLow"] != 0.0 {
 		t.Fatalf("low score = %v", score)
 	}
-	for _, sql := range []string{"ALTER TABLE score_percentiles RENAME TO unavailable_percentiles", "ALTER TABLE score_percentile_editions RENAME TO unavailable_editions"} {
-		e.exec(t, sql)
-		wantError(t, e.mockCall(t, token, "GET", "/api/mocks/attempts/"+id+"/result", nil), http.StatusInternalServerError, "internal")
+	for _, table := range []string{"score_percentiles", "score_percentile_editions", "score_conversions", "score_scales"} {
+		e.exec(t, "ALTER TABLE "+table+" RENAME TO unavailable_"+table)
+	}
+	if again := result(); again.status != http.StatusOK || string(again.raw) != string(res.raw) {
+		t.Fatalf("result with the versions in memory: %d %s", again.status, again.raw)
 	}
 	wantError(t, e.mockCall(t, token, "GET", "/api/mocks/attempts/"+uuid.NewString()+"/result", nil), http.StatusNotFound, "not_found")
 }

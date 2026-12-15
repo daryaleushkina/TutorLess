@@ -45,21 +45,27 @@ func (c *queryCounter) total() int {
 	return c.count
 }
 
-func TestExamQueriesAndCapabilities(t *testing.T) {
-	t.Parallel()
+// countedService — сервис над своей базой с набором разработки (seed — подготовить базу до счёта), запросы которого
+// считает counter; ctx — от имени ученика.
+func countedService(t *testing.T, seed func(context.Context, *pgxpool.Pool) error) (*Service, *queryCounter, context.Context) {
+	t.Helper()
 	ctx := t.Context()
 	original := testdb.New(t)
-	q := db.New(original)
-	u, err := q.CreateUser(ctx, db.CreateUserParams{Name: "Fixture", Role: "user", Locale: "ru"})
+	u, err := db.New(original).CreateUser(ctx, db.CreateUserParams{Name: "Fixture", Role: "user", Locale: "ru"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed, err := devseed.Load()
+	set, err := devseed.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := devseed.Apply(ctx, original, seed); err != nil {
+	if err := devseed.Apply(ctx, original, set); err != nil {
 		t.Fatal(err)
+	}
+	if seed != nil {
+		if err := seed(ctx, original); err != nil {
+			t.Fatal(err)
+		}
 	}
 	counter := &queryCounter{}
 	cfg := original.Config()
@@ -70,7 +76,12 @@ func TestExamQueriesAndCapabilities(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 	s := &Service{pool: pool, q: db.New(pool), now: time.Now, log: slog.New(slog.DiscardHandler)}
-	ctx = context.WithValue(ctx, principalKey{}, principal{user: u})
+	return s, counter, context.WithValue(ctx, principalKey{}, principal{user: u})
+}
+
+func TestExamQueriesAndCapabilities(t *testing.T) {
+	t.Parallel()
+	s, counter, ctx := countedService(t, nil)
 	// Пока все значения enum относятся к GRE; техническая фикстура моделирует возможности будущего клиента.
 	options, err := s.GetTrainingOptions(ctx, api.GetTrainingOptionsParams{Exam: api.NewOptExam(api.ExamGre), Types: []api.QuestionType{api.QuestionTypeTextCompletion, api.QuestionType("future_toefl_type")}})
 	if err != nil {

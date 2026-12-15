@@ -97,7 +97,8 @@ func partState(mp db.MockPart) mock.PartState {
 // mockAttempt — попытка со всем, что нужно для изменения: части, ответы с ключами заданий (без разборов, рисунков и
 // тем — ревью s2b п. 30), текст эссе. Вид для клиента дочитывает разборы сам (mockAttemptView).
 type mockAttempt struct {
-	row     db.GetMockAttemptRow
+	row     db.MockAttempt
+	title   string
 	parts   []db.MockPart
 	answers []db.ListMockAnswerKeysRow
 	essay   *db.MockEssay
@@ -130,26 +131,17 @@ func partRows[T any](rows []T, p mock.Part, partOf func(T) mock.Part) []T {
 	return out
 }
 
-// loadMockAttempt — попытка; withView — с вопросами целиком для вида (один запрос: ключи берутся из них), иначе
-// только ключи.
+// loadMockAttempt — попытка со всем содержимым; withView — с вопросами целиком для вида.
 func loadMockAttempt(ctx context.Context, q *db.Queries, row db.GetMockAttemptRow, withView bool) (mockAttempt, error) {
-	a := mockAttempt{row: row, withView: withView}
+	a := mockAttempt{row: row.MockAttempt, title: row.Title, withView: withView}
 	var err error
-	if a.parts, err = q.ListMockParts(ctx, row.ID); err != nil {
+	if a.parts, err = q.ListMockParts(ctx, a.row.ID); err != nil {
 		return mockAttempt{}, fmt.Errorf("list mock parts: %w", err)
 	}
-	if withView {
-		if a.items, err = q.ListMockAnswers(ctx, row.ID); err != nil {
-			return mockAttempt{}, fmt.Errorf("list mock answers: %w", err)
-		}
-		a.answers = make([]db.ListMockAnswerKeysRow, len(a.items))
-		for i, r := range a.items {
-			a.answers[i] = answerKeyOfItem(r)
-		}
-	} else if a.answers, err = q.ListMockAnswerKeys(ctx, row.ID); err != nil {
-		return mockAttempt{}, fmt.Errorf("list mock answer keys: %w", err)
+	if a, err = a.loadAnswers(ctx, q); err != nil {
+		return mockAttempt{}, err
 	}
-	stored, err := q.GetMockEssay(ctx, row.ID)
+	stored, err := q.GetMockEssay(ctx, a.row.ID)
 	switch {
 	case err == nil:
 		a.essay = &stored
@@ -157,6 +149,37 @@ func loadMockAttempt(ctx context.Context, q *db.Queries, row db.GetMockAttemptRo
 		return mockAttempt{}, fmt.Errorf("get mock essay: %w", err)
 	}
 	return a, nil
+}
+
+// loadAnswers — ответы попытки: для вида — с вопросами целиком (один запрос, ключи для правил берутся из них), иначе
+// только ключи.
+func (a mockAttempt) loadAnswers(ctx context.Context, q *db.Queries) (mockAttempt, error) {
+	var err error
+	if !a.withView {
+		if a.answers, err = q.ListMockAnswerKeys(ctx, a.row.ID); err != nil {
+			return a, fmt.Errorf("list mock answer keys: %w", err)
+		}
+		return a, nil
+	}
+	if a.items, err = q.ListMockAnswers(ctx, a.row.ID); err != nil {
+		return a, fmt.Errorf("list mock answers: %w", err)
+	}
+	a.answers = make([]db.ListMockAnswerKeysRow, len(a.items))
+	for i, r := range a.items {
+		a.answers[i] = answerKeyOfItem(r)
+	}
+	return a, nil
+}
+
+// withPart — попытка с новой строкой части (UPDATE … RETURNING): попытка под блокировкой не перечитывается.
+func (a mockAttempt) withPart(mp db.MockPart) mockAttempt {
+	a.parts = slices.Clone(a.parts)
+	for i := range a.parts {
+		if a.parts[i].Part == mp.Part {
+			a.parts[i] = mp
+		}
+	}
+	return a
 }
 
 // lockMockAttempt — своя попытка под блокировкой со всем содержимым.
@@ -311,7 +334,7 @@ func (s *Service) StartMockAttempt(ctx context.Context, req *api.MockStart, para
 			if a, err = s.closeExpiredParts(tctx, q, a, now, 0); err != nil {
 				return err
 			}
-			if err := s.finishMockAttempt(tctx, q, a, now, true); err != nil {
+			if _, err := s.finishMockAttempt(tctx, q, a, now, true); err != nil {
 				return err
 			}
 		}
@@ -376,9 +399,11 @@ func (s *Service) StartMockPart(ctx context.Context, params api.StartMockPartPar
 			return a, err
 		}
 		deadline := now.Add(time.Duration(target.TimeLimitSeconds) * time.Second)
-		if _, err := q.StartMockPart(ctx, db.StartMockPartParams{AttemptID: a.row.ID, Part: target.Part, StartedAt: &now, Deadline: &deadline}); err != nil {
+		started, err := q.StartMockPart(ctx, db.StartMockPartParams{AttemptID: a.row.ID, Part: target.Part, StartedAt: &now, Deadline: &deadline})
+		if err != nil {
 			return a, fmt.Errorf("start mock part: %w", err)
 		}
+		a = a.withPart(started)
 		if measure, ok := mock.MeasureOf(part); ok {
 			if target.Stage == nil {
 				return a, fmt.Errorf("mock part %s has no stage before start", part)
@@ -392,8 +417,9 @@ func (s *Service) StartMockPart(ctx context.Context, params api.StartMockPartPar
 			if int(n) != mock.Questions(part) {
 				return a, fmt.Errorf("mock form %s has %d questions for %s %s, want %d", a.row.FormID, n, measure, *target.Stage, mock.Questions(part))
 			}
+			return a.loadAnswers(ctx, q)
 		}
-		return reloadMockAttempt(ctx, q, a)
+		return a, nil
 	})
 }
 
@@ -590,10 +616,7 @@ func (s *Service) AbandonMockAttempt(ctx context.Context, params api.AbandonMock
 		if err != nil || a.row.FinishedAt != nil {
 			return a, err
 		}
-		if err := s.finishMockAttempt(ctx, q, a, now, true); err != nil {
-			return a, err
-		}
-		return reloadMockAttempt(ctx, q, a)
+		return s.finishMockAttempt(ctx, q, a, now, true)
 	})
 }
 
@@ -681,14 +704,16 @@ func (s *Service) closeExpiredParts(ctx context.Context, q *db.Queries, a mockAt
 }
 
 // closeMockPart закрывает часть: после первой секции меры — маршрут второй, после последней части — конец попытки.
+// Попытка под блокировкой не перечитывается: части и попытка обновляются строками из UPDATE … RETURNING.
 func (s *Service) closeMockPart(ctx context.Context, q *db.Queries, a mockAttempt, target db.MockPart, end time.Time, timedOut bool) (mockAttempt, error) {
-	n, err := q.FinishMockPart(ctx, db.FinishMockPartParams{AttemptID: a.row.ID, Part: target.Part, FinishedAt: &end, TimedOut: timedOut})
-	if err != nil {
+	finished, err := q.FinishMockPart(ctx, db.FinishMockPartParams{AttemptID: a.row.ID, Part: target.Part, FinishedAt: &end, TimedOut: timedOut})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return a, nil
+	case err != nil:
 		return a, fmt.Errorf("finish mock part: %w", err)
 	}
-	if n == 0 {
-		return a, nil
-	}
+	a = a.withPart(finished)
 	part := target.Part
 	if measure, ok := mock.MeasureOf(part); ok && mock.First(part) {
 		correct := 0
@@ -698,41 +723,34 @@ func (s *Service) closeMockPart(ctx context.Context, q *db.Queries, a mockAttemp
 			}
 		}
 		if _, has := a.part(mock.Second(part)); has {
-			if err := q.SetMockPartStage(ctx, db.SetMockPartStageParams{
+			routed, err := q.SetMockPartStage(ctx, db.SetMockPartStageParams{
 				AttemptID: a.row.ID, Part: mock.Second(part), Stage: new(mock.Route(measure, correct)),
-			}); err != nil {
+			})
+			switch {
+			case err == nil:
+				a = a.withPart(routed)
+			case !errors.Is(err, pgx.ErrNoRows): // нет строки — маршрут уже выбран, он остаётся
 				return a, fmt.Errorf("route second section: %w", err)
 			}
 		}
 	}
-	a, err = reloadMockAttempt(ctx, q, a)
-	if err != nil {
-		return a, err
-	}
 	if a.rules().Last(target.Part) {
-		if err := s.finishMockAttempt(ctx, q, a, end, false); err != nil {
-			return a, err
-		}
-		return reloadMockAttempt(ctx, q, a)
+		return s.finishMockAttempt(ctx, q, a, end, false)
 	}
 	return a, nil
 }
 
-// finishMockAttempt заканчивает попытку и запоминает примерный балл для списка попыток и «Прогресса».
-func (s *Service) finishMockAttempt(ctx context.Context, q *db.Queries, a mockAttempt, at time.Time, abandoned bool) error {
-	n, err := q.FinishMockAttempt(ctx, db.FinishMockAttemptParams{ID: a.row.ID, FinishedAt: &at, Abandoned: abandoned})
-	if err != nil {
-		return fmt.Errorf("finish mock attempt: %w", err)
+// finishMockAttempt заканчивает попытку и запоминает примерный балл для списка попыток и «Прогресса» — тем же
+// оператором.
+func (s *Service) finishMockAttempt(ctx context.Context, q *db.Queries, a mockAttempt, at time.Time, abandoned bool) (mockAttempt, error) {
+	if a.row.FinishedAt != nil {
+		return a, nil // закончена закрытием последней части по таймеру
 	}
-	if n == 0 {
-		return nil
-	}
-	a.row.FinishedAt, a.row.Abandoned = &at, abandoned
 	measures, err := s.mockMeasures(ctx, q, a)
 	if err != nil {
-		return err
+		return a, err
 	}
-	params := db.SaveMockScoresParams{ID: a.row.ID}
+	params := db.FinishMockAttemptParams{ID: a.row.ID, FinishedAt: &at, Abandoned: abandoned}
 	for _, m := range measures {
 		if m.Estimate == nil || m.Careless {
 			continue
@@ -744,23 +762,20 @@ func (s *Service) finishMockAttempt(ctx context.Context, q *db.Queries, a mockAt
 			params.QuantPoint, params.QuantLow, params.QuantHigh = &point, &low, &high
 		}
 	}
-	if err := q.SaveMockScores(ctx, params); err != nil {
-		return fmt.Errorf("save mock scores: %w", err)
+	row, err := q.FinishMockAttempt(ctx, params)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return a, nil
+	case err != nil:
+		return a, fmt.Errorf("finish mock attempt: %w", err)
 	}
-	return nil
-}
-
-func reloadMockAttempt(ctx context.Context, q *db.Queries, a mockAttempt) (mockAttempt, error) {
-	row, err := q.GetMockAttempt(ctx, db.GetMockAttemptParams{ID: a.row.ID, UserID: a.row.UserID})
-	if err != nil {
-		return a, mockLookupError(err)
-	}
-	return loadMockAttempt(ctx, q, row, a.withView)
+	a.row = row
+	return a, nil
 }
 
 // mockMeasures — итог мер охвата по закрытым секциям (docs/SCORING.md, §2–6).
 func (s *Service) mockMeasures(ctx context.Context, q *db.Queries, a mockAttempt) ([]mock.MeasureResult, error) {
-	scale, err := loadScale(ctx, q, a.row.Scale)
+	scale, err := s.scales.load(a.row.Scale, func() (mock.Scale, error) { return loadScale(ctx, q, a.row.Scale) })
 	if err != nil {
 		return nil, err
 	}
@@ -851,7 +866,7 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 	if err != nil {
 		return nil, mockLookupError(err)
 	}
-	if row.FinishedAt == nil {
+	if row.MockAttempt.FinishedAt == nil {
 		return nil, apperr.New(apperr.MockInProgress, "mock attempt is not finished", nil)
 	}
 	a, err := loadMockAttempt(qctx, s.q, row, false)
@@ -862,15 +877,13 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 	if err != nil {
 		return nil, err
 	}
-	edition, err := s.q.GetPercentileEdition(qctx, row.PercentileEdition)
-	if err != nil {
-		return nil, fmt.Errorf("get percentile edition: %w", err)
-	}
-	percentiles, err := loadPercentiles(qctx, s.q, edition.ID)
+	edition, err := s.percentiles.load(a.row.PercentileEdition, func() (percentileEdition, error) {
+		return loadPercentiles(qctx, s.q, a.row.PercentileEdition)
+	})
 	if err != nil {
 		return nil, err
 	}
-	repeatedParts, err := s.q.MockRepeatedParts(qctx, db.MockRepeatedPartsParams{UserID: p.user.ID, FormID: row.FormID, StartedAt: row.StartedAt, ID: row.ID})
+	repeatedParts, err := s.q.MockRepeatedParts(qctx, db.MockRepeatedPartsParams{UserID: p.user.ID, FormID: a.row.FormID, StartedAt: a.row.StartedAt, ID: a.row.ID})
 	if err != nil {
 		return nil, fmt.Errorf("mock repeated parts: %w", err)
 	}
@@ -881,9 +894,9 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 		}
 	}
 	out := &api.MockResult{
-		AttemptId: row.ID, FormId: row.FormID, Title: row.Title, Scope: api.MockScope(row.Scope), StartedAt: row.StartedAt,
-		FinishedAt: *row.FinishedAt, DurationSeconds: mockDuration(a), Abandoned: row.Abandoned,
-		Percentiles: api.MockPercentileEdition{ID: edition.ID, WindowStart: edition.WindowStart.Time, WindowEnd: edition.WindowEnd.Time},
+		AttemptId: a.row.ID, FormId: a.row.FormID, Title: a.title, Scope: api.MockScope(a.row.Scope), StartedAt: a.row.StartedAt,
+		FinishedAt: *a.row.FinishedAt, DurationSeconds: mockDuration(a), Abandoned: a.row.Abandoned,
+		Percentiles: api.MockPercentileEdition{ID: edition.table.Edition, WindowStart: edition.windowStart, WindowEnd: edition.windowEnd},
 		Measures:    make([]api.MockMeasureResult, 0, len(measures)),
 	}
 	for _, m := range measures {
@@ -896,10 +909,10 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 		}
 		if e := m.Estimate; e != nil {
 			score := api.MockScoreRange{Point: e.Point, Low: e.Low, High: e.High}
-			if v, ok := percentiles.Percentile(m.Measure, e.Low); ok {
+			if v, ok := edition.table.Percentile(m.Measure, e.Low); ok {
 				score.PercentileLow = api.NewOptInt(percentileValue(v))
 			}
-			if v, ok := percentiles.Percentile(m.Measure, e.High); ok {
+			if v, ok := edition.table.Percentile(m.Measure, e.High); ok {
 				score.PercentileHigh = api.NewOptInt(percentileValue(v))
 			}
 			r.Score = api.NewOptMockScoreRange(score)
@@ -913,7 +926,7 @@ func (s *Service) GetMockResult(ctx context.Context, params api.GetMockResultPar
 		}
 		res := api.MockEssayResult{Words: words}
 		// Оценка эссе пробника — по кнопке на экране итога (evaluateMockEssay): она идёт в лимит.
-		scored, err := s.q.GetMockEssayBand(qctx, db.GetMockEssayBandParams{MockAttemptID: &row.ID, UserID: p.user.ID})
+		scored, err := s.q.GetMockEssayBand(qctx, db.GetMockEssayBandParams{MockAttemptID: &a.row.ID, UserID: p.user.ID})
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 		case err != nil:
@@ -937,18 +950,31 @@ func percentileValue(v *int) int {
 	return *v
 }
 
-func loadPercentiles(ctx context.Context, q *db.Queries, edition string) (mock.Percentiles, error) {
-	rows, err := q.ListScorePercentiles(ctx, edition)
+// percentileEdition — издание перцентилей ETS: окно сдававших для экрана и таблица (без active: он у версии меняется).
+type percentileEdition struct {
+	windowStart, windowEnd time.Time
+	table                  mock.Percentiles
+}
+
+func loadPercentiles(ctx context.Context, q *db.Queries, id string) (percentileEdition, error) {
+	row, err := q.GetPercentileEdition(ctx, id)
 	if err != nil {
-		return mock.Percentiles{}, fmt.Errorf("list score percentiles: %w", err)
+		return percentileEdition{}, fmt.Errorf("get percentile edition %s: %w", id, err)
 	}
-	out := mock.Percentiles{Edition: edition, Table: map[training.Section]map[int]*int{}}
+	rows, err := q.ListScorePercentiles(ctx, id)
+	if err != nil {
+		return percentileEdition{}, fmt.Errorf("list score percentiles: %w", err)
+	}
+	out := percentileEdition{
+		windowStart: row.WindowStart.Time, windowEnd: row.WindowEnd.Time,
+		table: mock.Percentiles{Edition: row.ID, Table: map[training.Section]map[int]*int{}},
+	}
 	for _, r := range rows {
 		m := training.Section(r.Measure)
-		if out.Table[m] == nil {
-			out.Table[m] = map[int]*int{}
+		if out.table.Table[m] == nil {
+			out.table.Table[m] = map[int]*int{}
 		}
-		out.Table[m][r.Score] = r.Percentile
+		out.table.Table[m][r.Score] = r.Percentile
 	}
 	return out, nil
 }
@@ -976,7 +1002,7 @@ func mockAttemptView(ctx context.Context, q *db.Queries, a mockAttempt, now time
 		}
 	}
 	out := &api.MockAttempt{
-		ID: a.row.ID, FormId: a.row.FormID, Title: a.row.Title, Scope: api.MockScope(a.row.Scope), StartedAt: a.row.StartedAt,
+		ID: a.row.ID, FormId: a.row.FormID, Title: a.title, Scope: api.MockScope(a.row.Scope), StartedAt: a.row.StartedAt,
 		Abandoned: a.row.Abandoned, ServerNow: now, Parts: make([]api.MockPart, 0, len(a.parts)),
 	}
 	if a.row.FinishedAt != nil {
