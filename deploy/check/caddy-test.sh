@@ -18,6 +18,8 @@ if [ -z "$runtime_dir" ] || [ "$runtime_mode" != 0700 ]; then
 fi
 install -d -m "$runtime_mode" "/run/$runtime_dir"
 printf 'app\n' >"$web/index.html"
+# Политика CSP сборки (apps/web/src/csp.ts) — с переводом строки в конце: Caddy его срезает, в заголовок он не попадёт.
+printf "default-src 'self'; script-src 'self' 'sha256-AbC='\n" >"$web/csp-policy.txt"
 printf 'landing-ru\n' >"$web/landing.html"
 printf 'brotli\n' >"$web/landing.html.br"
 printf 'landing-en\n' >"$web/landing-en.html"
@@ -92,6 +94,18 @@ for page in landing.html landing-en.html; do
 done
 r="$(get "$base/tg/home")"
 expect "/tg/home — приложение" "$r" '^app$'
+# CSP страниц — политика сборки из файла (меняется вместе со сборкой), пока только отчёты; мини-апп встраивает только
+# Telegram Web, остальное — никто.
+policy="default-src 'self'; script-src 'self' 'sha256-AbC='"
+reports="report-uri /api/csp-reports; report-to csp"
+expect "/tg/home — CSP" "$r" "^content-security-policy-report-only: $policy; frame-ancestors https://web.telegram.org; $reports\$"
+expect "страница — адрес отчётов" "$r" '^reporting-endpoints: csp="https://localhost/api/csp-reports"$'
+expect "страница — Permissions-Policy" "$r" '^permissions-policy: camera=\(\), geolocation=\(\), microphone=\(self\), '
+reject "страница — строгая CSP раньше времени" "$r" '^content-security-policy:'
+r="$(get -H 'Accept-Language: ru' "$base/")"
+expect "/ — CSP" "$r" "^content-security-policy-report-only: $policy; frame-ancestors 'none'; $reports\$"
+r="$(get "$base/training")"
+expect "/training — CSP" "$r" "^content-security-policy-report-only: $policy; frame-ancestors 'none'; $reports\$"
 expect "страница — HSTS" "$r" '^strict-transport-security: max-age=63072000; includeSubDomains; preload$'
 expect "страница — Referrer-Policy" "$r" '^referrer-policy: strict-origin-when-cross-origin$'
 reject "страница — Server" "$r" '^server:'

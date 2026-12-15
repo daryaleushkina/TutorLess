@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Connect, Plugin } from 'vite';
+import { extractInlineStyles } from './inlineStyles.ts';
 import { fillTemplate } from './template.ts';
 import { landingTexts, type LandingLocale } from './texts.ts';
 
@@ -98,12 +99,15 @@ export function landingHead(locale: LandingLocale): string {
 ${locale === 'ru' ? '    <link rel="preload" href="/node_modules/@fontsource-variable/onest/files/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin />\n' : ''}    <link rel="preload" href="/node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />`;
 }
 
-/** Страница лендинга целиком: оболочка landing.html или en/index.html с головой и телом на её языке. */
+/**
+ * Страница лендинга целиком: оболочка landing.html или en/index.html с головой и телом на её языке. Атрибуты style
+ * тела — классами (inlineStyles.ts), их правила плагин дописывает в landing.css.
+ */
 export function renderLanding(shell: string, locale: LandingLocale, body: string): string {
   return shell
     // Заменитель — функция: в строке-замене «$&» и подобные значили бы шаблон, а не текст.
     .replace('<!--landing-head-->', () => landingHead(locale))
-    .replace('<!--landing-body-->', () => fillTemplate(body, landingTexts[locale]));
+    .replace('<!--landing-body-->', () => fillTemplate(extractInlineStyles(body).html, landingTexts[locale]));
 }
 
 function localeOf(file: string): LandingLocale | null {
@@ -112,6 +116,7 @@ function localeOf(file: string): LandingLocale | null {
 }
 
 const BODY = fileURLToPath(new URL('./body.html', import.meta.url));
+const LANDING_CSS = fileURLToPath(new URL('./landing.css', import.meta.url));
 
 /** Плагин Vite: тексты в страницы лендинга и выбор страницы на / в dev и preview. */
 export function landingPages(): Plugin {
@@ -142,6 +147,15 @@ export function landingPages(): Plugin {
       handler(html, ctx) {
         const locale = localeOf(ctx.path);
         return locale ? renderLanding(html, locale, readFileSync(BODY, 'utf8')) : html;
+      },
+    },
+    // Правила классов из атрибутов style тела — в конец landing.css, до обработки CSS Vite (order: 'pre').
+    transform: {
+      order: 'pre',
+      handler(code, id) {
+        if (id.split('?')[0] !== LANDING_CSS) return;
+        this.addWatchFile(BODY);
+        return { code: `${code}\n/* Из атрибутов style body.html (inlineStyles.ts). */\n${extractInlineStyles(readFileSync(BODY, 'utf8')).css}\n`, map: null };
       },
     },
   };

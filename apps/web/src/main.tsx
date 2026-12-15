@@ -1,4 +1,6 @@
 // Точка входа: выбрать оболочку по адресу (shell.ts), в мини-аппе — запустить SDK Telegram, затем приложение.
+// zod без eval — до всех модулей, которые могут разбирать данные при загрузке (zodConfig.ts).
+import './zodConfig';
 import '@greprep/tokens/generated/web/tokens.css';
 import './styles/fonts.css';
 import './styles/base.css';
@@ -16,11 +18,6 @@ import { configureHttp } from '@greprep/api-client';
 import { prefetchMiniAppSession } from './session/session';
 import { HOME_PATH } from './homePath';
 import { startEarlyHome } from './screens/home/earlyHome';
-import { z } from 'zod';
-
-// zod 4 при первом разборе пробует Function('') ради быстрого пути: под CSP без unsafe-eval это нарушение в каждой
-// загрузке. Без eval разбор чуть медленнее, но ответы небольшие (обзор 10.12.2026; замер — порция 3).
-z.config({ jitless: true });
 
 async function bootstrap(): Promise<void> {
   const container = document.getElementById('root');

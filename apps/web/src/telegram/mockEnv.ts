@@ -132,7 +132,11 @@ export async function mockTelegramEnvForDev(): Promise<void> {
   // Единственный нативный элемент, который остаётся у клиента, — BackButton.
   const back = drawChrome ? createChrome() : undefined;
   const render = (): void => {
-    if (back) back.hidden = !backVisible;
+    if (!back) return;
+    back.hidden = !backVisible;
+    // display — прямо на кнопке: общий стиль кнопок перебил бы display: none у [hidden], а своего правила в <style>
+    // здесь нет (createChrome).
+    back.style.display = backVisible ? '' : 'none';
   };
   restoreChrome = () => { backVisible = backButton.isVisible(); render(); };
   back?.addEventListener('click', () => emitEvent('back_button_pressed'));
@@ -271,16 +275,16 @@ function cloudResult(p: Record<string, unknown>, cloud: {
 }
 
 function createChrome(): HTMLButtonElement {
-  const style = document.createElement('style');
-  style.textContent = `
-    #tg-mock-back[hidden] { display: none; }
-    #tg-mock-back { position: fixed; top: var(--space-8); left: var(--space-8); z-index: 5;
-      border: 0; border-radius: var(--radius-full); min-height: var(--size-icon-button);
-      padding: var(--space-6) var(--space-12); font: var(--font-action); font-family: var(--font-family-system);
-      background: var(--color-surface); color: var(--color-text); }`;
-  document.head.append(style);
+  // Стили — через CSSOM, а не <style>: сборка e2e идёт под строгой CSP (style-src 'self', src/csp.ts), а свойства
+  // элемента CSP не ограничивает.
   const back = document.createElement('button');
   back.id = 'tg-mock-back'; back.textContent = '‹ Назад'; back.hidden = true;
+  Object.assign(back.style, {
+    display: 'none', position: 'fixed', top: 'var(--space-8)', left: 'var(--space-8)', zIndex: '5',
+    border: '0', borderRadius: 'var(--radius-full)', minHeight: 'var(--size-icon-button)',
+    padding: 'var(--space-6) var(--space-12)', font: 'var(--font-action)', fontFamily: 'var(--font-family-system)',
+    background: 'var(--color-surface)', color: 'var(--color-text)',
+  });
   const attach = (): void => { document.body.append(back); };
   if (document.body) attach();
   else document.addEventListener('DOMContentLoaded', attach, { once: true });

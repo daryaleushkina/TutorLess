@@ -116,6 +116,9 @@ function lookAt(what: string) {
 
 const siteUsers = new WeakMap<BrowserContext, User>();
 
+/** Сообщение WebKit о заблокированном <style> — его вызывает и вставка инспектора Playwright (watch). */
+const WEBKIT_INSPECTOR_STYLE = /^Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive/u;
+
 export const test = base.extend<Fixtures>({
   tgTheme: ['light', { option: true }],
   tgPlatform: ['ios', { option: true }],
@@ -195,13 +198,23 @@ export const test = base.extend<Fixtures>({
         }
         problems.push(`ошибка страницы: ${e.message}`);
       });
+      page.on('console', (message) => {
+        // Стенд e2e отдаёт страницы под строгой CSP (apps/web/src/csp.ts): заблокированное браузер пишет в консоль —
+        // каждый своими словами, но со словами Content Security Policy. Кроме одного: инспектор WebKit, через который
+        // работает Playwright, сам вставляет <style>body {}</style> (web-inspector://bootstrap.js), и WebKit
+        // сообщает о нём этими словами. Настоящий <style> приложения ловят проекты Chromium — там этой вставки нет.
+        const text = message.text();
+        if (!/Content[- ]Security[- ]Policy/iu.test(text)) return;
+        if (WEBKIT_INSPECTOR_STYLE.test(text) && page.context().browser()?.browserType().name() === 'webkit') return;
+        problems.push(`CSP: ${text}`);
+      });
       page.on('response', (r) => {
         if (r.url().includes('/api/') && r.status() >= 500 && !testInfo.annotations.some((a) => a.type === 'expects-5xx')) {
           problems.push(`сервер ${r.status()}: ${r.request().method()} ${new URL(r.url()).pathname}`);
         }
       });
     });
-    expect(problems, 'ошибки страницы и сервера').toEqual([]);
+    expect(problems, 'ошибки страницы, сервера и CSP').toEqual([]);
   },
 
   miniApp: async ({ page, tgUser, tgTheme, tgPlatform, tgInsets, watch, me }, use) => {

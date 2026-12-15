@@ -4,6 +4,7 @@ import babel from '@rolldown/plugin-babel';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { cspPolicy } from './src/csp.ts';
 import { landingPages } from './src/landing/pages.ts';
 
 // Одно приложение на мини-апп Telegram (/tg/…) и сайт (всё остальное): оболочка выбирается при запуске
@@ -53,6 +54,8 @@ export default defineConfig({
     basicSsl(),
     // Лендинг на / — статическая страница на языке человека (src/landing/pages.ts).
     landingPages(),
+    // CSP по готовым страницам — csp-policy.txt для Caddy и строгий заголовок в preview для e2e (src/csp.ts).
+    cspPolicy(),
   ],
   define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(process.env.GP_APP_VERSION ?? gitSha()) },
   // Переменные сборки — только из окружения процесса (playwright.config.ts, deploy/release.sh): файлы .env веб не
@@ -73,7 +76,15 @@ export default defineConfig({
       },
       output: {
         // React меняется реже экранов и кэшируется отдельно. SDK Telegram сюда не входит: сайт его не скачивает.
-        codeSplitting: { groups: [{ name: 'react', test: /\/node_modules\/(react|react-dom|scheduler)\// }] },
+        // zod — своим куском вместе с его настройкой (src/zodConfig.ts): кусок выполняется раньше любого, кто его
+        // импортирует, и схемы клиента API создаются уже без eval. Настройка в точке входа опаздывала: общий кусок со
+        // схемами выполнялся раньше тела точки входа (e2e под строгой CSP, D3).
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /\/node_modules\/(react|react-dom|scheduler)\// },
+            { name: 'zod', test: /\/node_modules\/zod\/|\/src\/zodConfig\.ts$/ },
+          ],
+        },
       },
     },
   },

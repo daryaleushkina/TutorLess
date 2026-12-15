@@ -81,6 +81,20 @@
 		root * /opt/tutorless/{args[0]}/current/web
 		# index.html и остальное — сверять каждый раз, иначе после выкладки браузер держит старую сборку.
 		header Cache-Control "no-cache"
+		# CSP страниц — политика сборки (apps/web/src/csp.ts: хэши встроенных скриптов темы из готовых страниц). Файл
+		# csp-policy.txt лежит рядом со страницами, Caddy читает его на каждый запрос страницы ({file.…}), поэтому
+		# политика меняется вместе со сборкой, без bootstrap. Пока — только отчёты (сводка D3 принята Дашей 15.12.2026):
+		# через 1–2 недели без нарушений в журнале сервера (msg «csp violation», server/internal/cspreport) — включить,
+		# сменив имя заголовка на Content-Security-Policy. Встраивать в рамку можно только мини-апп и только в Telegram
+		# Web, остальное — никому (ревью s5, п. 17).
+		@miniapp path /tg /tg/*
+		@not_miniapp not path /tg /tg/*
+		header @not_miniapp Content-Security-Policy-Report-Only "{file./opt/tutorless/{args[0]}/current/web/csp-policy.txt}; frame-ancestors 'none'; report-uri /api/csp-reports; report-to csp"
+		header @miniapp Content-Security-Policy-Report-Only "{file./opt/tutorless/{args[0]}/current/web/csp-policy.txt}; frame-ancestors https://web.telegram.org; report-uri /api/csp-reports; report-to csp"
+		header Reporting-Endpoints `csp="https://{host}/api/csp-reports"`
+		# Возможности браузера, которых приложению не нужно, — выключены; микрофон — только своему сайту («Сказать
+		# вслух» в словах, learn/speech.ts).
+		header Permissions-Policy "camera=(), geolocation=(), microphone=(self), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=(), browsing-topics=()"
 		# Лендинг (apps/web/src/landing/pages.ts, то же правило в Vite для e2e): / — всем, вошёл человек или нет
 		# (решение Даши 09.12.2026, кабинет — на своих адресах). Адрес один, страница — на языке человека: выбор
 		# переключателя (кука greprep.locale), без выбора — английская, только если браузер первым просит английский и

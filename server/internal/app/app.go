@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/time/rate"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/api"
 	"github.com/daryaleushkina/greprepapp/server/internal/apperr"
 	"github.com/daryaleushkina/greprepapp/server/internal/auth"
 	"github.com/daryaleushkina/greprepapp/server/internal/config"
+	"github.com/daryaleushkina/greprepapp/server/internal/cspreport"
 	"github.com/daryaleushkina/greprepapp/server/internal/httpx"
 	"github.com/daryaleushkina/greprepapp/server/internal/service"
 )
@@ -75,6 +77,10 @@ func New(cfg config.Config, pool *pgxpool.Pool, oidc *auth.OIDC, log *slog.Logge
 	h = signIn.Limit(operations(srv, signInOperations), h)
 	h = reports.Limit(operations(srv, map[string]bool{api.ReportClientErrorOperation: true}), h)
 	h = httpx.MaxBody(maxBody, h)
+	// Отчёты CSP браузеров — мимо договора и проверки межсайтовых запросов (cspreport.Route), но с журналом запросов,
+	// заголовками безопасности и квотами.
+	h = cspreport.Route(cspreport.Handler(log, httpx.NewLimiter(cspReportsEvery, cspReportsBurst),
+		rate.NewLimiter(rate.Every(time.Hour/cspReportsPerHour), cspReportsBurst)), h)
 	// Внутри SecureHeaders: свой Cache-Control успешного ответа ложится поверх общего no-store.
 	h = browserCache(srv, h)
 	h = httpx.SecureHeaders(h)
@@ -110,12 +116,17 @@ func NewHTTPServer(addr string, h http.Handler) *http.Server {
 // посреди оценки; выводится из бюджета сервиса, а не задаётся отдельно (ревью s2b п. 1).
 var EssayWriteTimeout = service.EssayRequestBudget() + 5*time.Second
 
-// Квоты открытых путей с одного адреса: вход — 30 в минуту, подряд 10; отчёты об ошибках — 20 в минуту, подряд 20.
+// Квоты открытых путей с одного адреса: вход — 30 в минуту, подряд 10; отчёты об ошибках — 20 в минуту, подряд 20;
+// нарушения CSP — строка журнала раз в 30 с, подряд 20 (страница при загрузке шлёт несколько), а всех вместе — не
+// больше 600 строк в час: журнал не забьёт ни один адрес, ни тысячи.
 const (
 	signInEvery       = time.Minute / 30
 	signInBurst       = 10
 	clientErrorsEvery = time.Minute / 20
 	clientErrorsBurst = 20
+	cspReportsEvery   = 30 * time.Second
+	cspReportsBurst   = 20
+	cspReportsPerHour = 600
 )
 
 // Наборы операций для обёрток — по имени операции договора, а не по строке пути: переименованный путь или новый вход

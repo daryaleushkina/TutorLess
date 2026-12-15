@@ -1,0 +1,38 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { contentSecurityPolicy, inlineScriptHashes } from './csp';
+
+const sha = (text: string) => `sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}`;
+
+describe('contentSecurityPolicy', () => {
+  it('всё со своего адреса, скрипты — ещё по хэшам, встроенных стилей нет', () => {
+    expect(contentSecurityPolicy(['sha256-a', 'sha256-b'])).toBe(
+      "default-src 'self'; script-src 'self' 'sha256-a' 'sha256-b'; style-src 'self'; img-src 'self' data:; "
+      + "font-src 'self' data:; media-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'self'",
+    );
+    expect(contentSecurityPolicy([])).toContain("script-src 'self'; ");
+  });
+});
+
+describe('inlineScriptHashes', () => {
+  it('хэш встроенного скрипта — по тексту между тегами, как у браузера; скрипты с src и комментарии не в счёт', () => {
+    const theme = "\n      (() => { document.documentElement.dataset.theme = 'dark'; })();\n    ";
+    const html = `<!doctype html><html><head><!-- <script>old()</script> --><script>${theme}</script>`
+      + '<script type="module" crossorigin src="/assets/app.js"></script></head><body data-page="landing"></body></html>';
+    expect(inlineScriptHashes(html, 'index.html')).toEqual([sha(theme)]);
+  });
+
+  it.each([
+    ['атрибут style', '<div class="a" style="color: red"></div>'],
+    ['элемент <style>', '<style>p { color: red }</style>'],
+    ['обработчик on…=', '<img src="/a.png" onerror="alert(1)">'],
+    ['адрес javascript:', '<a href="javascript:alert(1)">x</a>'],
+  ])('ошибка сборки: %s', (problem, html) => {
+    expect(() => inlineScriptHashes(`<body>${html}</body>`, 'landing.html')).toThrow(`landing.html: строгая CSP (src/csp.ts) не пропустит: ${problem}`);
+  });
+
+  it('слова style и onclick в тексте и в коде скрипта — не атрибуты', () => {
+    const script = "el.setAttribute('data-x', 'style=1'); const onclick = 2;";
+    expect(inlineScriptHashes(`<p>style="x" и onclick=…</p><script>${script}</script>`, 'a.html')).toEqual([sha(script)]);
+  });
+});
