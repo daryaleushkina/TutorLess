@@ -1,19 +1,34 @@
 # Caddy на сервере Tutorless: сертификаты HTTPS получает и продлевает сам, отдаёт собранный веб и пускает /api
-# к серверу на Go. Ставит deploy/server/setup.sh; правка — здесь, в git, и повторный bootstrap.
+# к серверу на Go. Ставит deploy/server/setup.sh; правка — здесь, в git, и повторный bootstrap. Проверка до сервера —
+# deploy/check-server.sh (caddy fmt и validate в Debian 13, задание infra в Actions).
+{
+	# API администрирования — unix-сокет в папке, которую видят только caddy и root (RuntimeDirectoryMode=0700,
+	# deploy/server/caddy.service.conf). На localhost:2019 его читал и менял любой пользователь сервера — вместе с хэшем
+	# пароля стенда (ревью s5, п. 12). systemctl reload caddy находит сокет по этой строке.
+	admin unix//run/caddy/admin.sock
+}
+
+# Заголовки безопасности всех ответов — и обычных, и ошибок (handle_errors сюда не доходит без import, ревью s5,
+# п. 17). Referrer-Policy — только если её не поставил сервер: у API своя, строже (no-referrer, httpx.SecureHeaders).
+(security_headers) {
+	header {
+		# .app и так в списке HSTS браузеров; заголовок — для поддоменов и старых клиентов.
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		# X-Frame-Options не ставим: мини-апп открывается во фрейме Telegram Web.
+		-Server
+	}
+}
 
 # Общее для боя и стенда: {args[0]} — среда (prod|stage), {args[1]} — порт живой копии сервера. Строку «import app
 # <среда> <порт>» держит /etc/caddy/tutorless-<среда>.caddy: его переписывает tutorless-activate при переключении
 # копий и перезагружает Caddy (без обрыва идущих запросов; grace_period не задаём — по умолчанию он не ограничен).
 (app) {
+	# Сжатие на лету — для ответов API; файлы веба лежат уже сжатыми (precompressed ниже, deploy/build.sh), и encode
+	# их не трогает: у ответа уже есть Content-Encoding.
 	encode zstd gzip
-	header {
-		# .app и так в списке HSTS браузеров; заголовок — для поддоменов и старых клиентов.
-		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		# X-Frame-Options не ставим: мини-апп открывается во фрейме Telegram Web.
-		-Server
-	}
+	import security_headers
 	handle /api/* {
 		reverse_proxy 127.0.0.1:{args[1]} {
 			# Страховка: выкладка переключает копии без паузы (tutorless-activate), но если копия перезапускается
@@ -35,11 +50,16 @@
 		@other not path_regexp ^/assets/.+-[A-Za-z0-9_-]{8}\.(js|css|woff2?|ttf|svg|png|jpe?g|webp|avif|gif|ico|wasm)$
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		header @other Cache-Control "no-cache"
-		file_server
+		# br и zstd сжаты при сборке на максимум (deploy/build.sh); нет такого файла — отдаётся несжатый, и его сжимает
+		# encode.
+		file_server {
+			precompressed br zstd
+		}
 	}
 	# Ошибка файла (нет такого в assets) не кэшируется: заголовок «на год» выше ставится до ответа, и без этого
 	# браузер запомнил бы 404 на чанк, пропавший на миг во время выкладки.
 	handle_errors {
+		import security_headers
 		header Cache-Control "no-store"
 		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
@@ -50,9 +70,14 @@
 		# Лендинг (apps/web/src/landing/pages.ts, то же правило в Vite для e2e): / — всем, вошёл человек или нет
 		# (решение Даши 09.12.2026, кабинет — на своих адресах). Адрес один, страница — на языке человека: выбор
 		# переключателя (кука greprep.locale), без выбора — английская, только если браузер первым просит английский и
-		# русского не знает (правило browserLocale приложения). Ответ зависит от них — Vary, чтобы кэш не смешал.
+		# русского не знает (правило browserLocale приложения). Ответ зависит от них — Vary, чтобы кэш не смешал; CDN
+		# перед сайтом нет, а отдельные адреса языков Даша не выбрала (ревью s5, п. 43 — оставлено так).
 		@landing path /
 		header @landing Vary "Cookie, Accept-Language"
+		# Файлы страниц лендинга сами по себе — дубли адреса / (каноническая — /, ревью s5, п. 44): прямой запрос
+		# уходит на /, где выбирается язык. redir в Caddy срабатывает раньше rewrite, поэтому видит адрес запроса.
+		@landing_file path /landing.html /landing-en.html
+		redir @landing_file / permanent
 		@landing_en expression <<CEL
 			path('/') && (
 				header_regexp('Cookie', r'(^|;\s*)greprep\.locale=en(;|$)') || (
@@ -62,22 +87,17 @@
 				)
 			)
 			CEL
-		@landing_ru {
-			path /
-			not expression <<CEL
-				header_regexp('Cookie', r'(^|;\s*)greprep\.locale=en(;|$)') || (
-					!header_regexp('Cookie', r'(^|;\s*)greprep\.locale=(ru|en)(;|$)') &&
-					header_regexp('Accept-Language', r'(?i)^\s*en([-;,]|$)') &&
-					!header_regexp('Accept-Language', r'(?i)(^|,)\s*ru([-;,]|$)')
-				)
-				CEL
+		# Внутри route порядок — как записано (вне его Caddy сортирует директивы сам): английская страница уже
+		# переписала адрес, и вторая строка его не видит. Так условие языка записано один раз (ревью s5, п. 39).
+		route {
+			rewrite @landing_en /landing-en.html
+			rewrite / /landing.html
+			# Одно приложение на сайт и мини-апп (/tg/…): любой путь без файла — index.html, маршрут решает роутер.
+			try_files {path} /index.html
 		}
-		# Условия взаимоисключающие: порядок двух rewrite в Caddy от записи не зависит.
-		rewrite @landing_en /landing-en.html
-		rewrite @landing_ru /landing.html
-		# Одно приложение на сайт и мини-апп (/tg/…): любой путь без файла — index.html, маршрут решает роутер.
-		try_files {path} /index.html
-		file_server
+		file_server {
+			precompressed br zstd
+		}
 	}
 }
 

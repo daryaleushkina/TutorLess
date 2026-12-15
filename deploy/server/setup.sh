@@ -11,6 +11,7 @@
 #   /opt/tutorless/<prod|stage>/current               ссылка на действующую сборку — её веб (меняет tutorless-activate)
 #   /opt/tutorless/slots/<prod|stage>-<blue|green>    сборка каждой из двух копий сервера (tutorless-api@…)
 #   /etc/caddy/tutorless-<prod|stage>.caddy           адрес живой копии для Caddy (переписывает tutorless-activate)
+#   /run/caddy/admin.sock                             API администрирования Caddy: только caddy и root
 #   /etc/tutorless/<prod|stage>.env                   настройки и секреты (root:tutorless 640, вне git)
 #   /var/backups/tutorless/                           ночные копии баз (pg_dump), 14 дней
 #   /etc/pgbackrest/pgbackrest.conf, conf.d/repo.conf копия у другого провайдера (pgBackRest → Backblaze B2);
@@ -329,8 +330,23 @@ if [ ! -f /etc/caddy/stage-dev-auth ]; then
   chmod 640 /etc/caddy/stage-dev-auth
 fi
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# Вставка в юнит (папка сокета API администрирования) действует только после перезапуска: reload по новой настройке
+# искал бы сокет, которого у работающего Caddy ещё нет. Поэтому её смена — перезапуск (секунда без сайта), иначе —
+# перечитать настройку без обрыва запросов.
+caddy_unit=/etc/systemd/system/caddy.service.d/tutorless.conf
+restart_caddy=no
+if ! cmp -s "$here/caddy.service.conf" "$caddy_unit"; then
+  install -d -m 755 "${caddy_unit%/*}"
+  install -m 644 "$here/caddy.service.conf" "$caddy_unit"
+  systemctl daemon-reload
+  restart_caddy=yes
+fi
 systemctl enable caddy >/dev/null
-systemctl reload-or-restart caddy
+if [ "$restart_caddy" = yes ]; then
+  systemctl restart caddy
+else
+  systemctl reload-or-restart caddy
+fi
 
 log "обновления безопасности"
 cat >/etc/apt/apt.conf.d/20auto-upgrades <<'EOF'

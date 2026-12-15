@@ -159,6 +159,23 @@ jobs:
           TEST_DATABASE_URL: postgres://greprep:greprep@127.0.0.1:55432/greprep?sslmode=disable
         run: sh scripts/hooks/gate-mutations
 
+  # Настройка сервера (deploy/server) до bootstrap: Caddyfile — формат, синтаксис и ответы живого Caddy, юниты systemd,
+  # файрвол — в контейнере Debian 13 с пакетами сервера (deploy/check-server.sh, ревью s5, D3). Своим заданием рядом с
+  # gate: ему нужен только Docker, и прогон не удлиняется.
+  infra:
+    needs: verified
+    if: ${{ !cancelled() && vars.DEPLOY_ENABLED == 'true' && needs.verified.outputs.run == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Настройка сервера (deploy/check-server.sh)
+        run: sh deploy/check-server.sh
+
   # Сквозные тесты веба — шесть машин, каждая гоняет свою часть (playwright --shard). На одной машине в два потока
   # они шли 30–46 минут и упирались в лимит; шардами — несколько минут. Репозиторий публичный — минуты бесплатны.
   # Число шардов — длина списка shard; Playwright делит тесты поровну по числу, в порядке проектов
@@ -204,15 +221,16 @@ jobs:
             playwright-report/
           retention-days: 7
 
-  # Сборка — после зелёных gate, e2e и мутаций здесь или по проверенному прогону ветки (verified). Отдельным заданием
-  # без секретов и без кэша (кэш общий со всеми ветками — его можно отравить, zizmor cache-poisoning): стенд и бой
-  # выкладывают этот артефакт, в бой уходит тот же сервер, что прошёл проверку на стенде (ревью s5, п. 11).
+  # Сборка — после зелёных gate, e2e, мутаций и infra здесь или по проверенному прогону ветки (verified). Отдельным
+  # заданием без секретов и без кэша (кэш общий со всеми ветками — его можно отравить, zizmor cache-poisoning): стенд
+  # и бой выкладывают этот артефакт, в бой уходит тот же сервер, что прошёл проверку на стенде (ревью s5, п. 11).
   build:
-    needs: [verified, gate, e2e, mutations]
+    needs: [verified, gate, e2e, mutations, infra]
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
       && (needs.verified.outputs.run != ''
-      || (needs.gate.result == 'success' && needs.e2e.result == 'success' && needs.mutations.result == 'success')) }}
+      || (needs.gate.result == 'success' && needs.e2e.result == 'success' && needs.mutations.result == 'success'
+      && needs.infra.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

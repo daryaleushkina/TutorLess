@@ -1,8 +1,9 @@
 # Обновления версий — только для того, что не задевает приложения (лучшие практики, решение Даши 15.12.2026):
 # действия GitHub (закреплены полными хэшами — Dependabot меняет хэш вместе с комментарием версии), инструменты гейта
-# tools/lint (uv) и инструменты Go server/tools. Зависимости самих приложений (pnpm, server/go.mod, Gradle, Swift)
-# поднимаются в задачах через полный гейт с Apple и Android: у них open-pull-requests-limit: 0 — версий Dependabot не
-# предлагает, а записи нужны для обновлений безопасности (их включает настройка репозитория, лимит 0 их не трогает).
+# tools/lint (uv), инструменты Go server/tools и образ проверки настройки сервера deploy/check (закреплён хэшем).
+# Зависимости самих приложений (pnpm, server/go.mod, Gradle, Swift) поднимаются в задачах через полный гейт с Apple и
+# Android: у них open-pull-requests-limit: 0 — версий Dependabot не предлагает, а записи нужны для обновлений
+# безопасности (их включает настройка репозитория, лимит 0 их не трогает).
 # Обновления безопасности приходят одним PR на экосистему (группы applies-to: security-updates), без выдержки.
 # PR проверяет Deploy (pull_request — без выкладки), вливает сессия Claude пушем через гейт на Маке
 # (docs/HANDOFF.md, «Dependabot»).
@@ -53,6 +54,21 @@ updates:
       go-tools:
         patterns: ["*"]
       go-tools-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /deploy/check
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Moscow
+    cooldown:
+      default-days: 7
+    groups:
+      server-check:
+        patterns: ["*"]
+      server-check-security:
         applies-to: security-updates
         patterns: ["*"]
   - package-ecosystem: npm

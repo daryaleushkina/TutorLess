@@ -31,6 +31,8 @@ for env in stage prod; do
   )
   rm -rf "$out/web-$env"
   cp -R apps/web/dist "$out/web-$env"
+  # .br и .zst рядом с текстовыми файлами — Caddy отдаёт их без сжатия на лету (scripts/precompress.ts).
+  node scripts/precompress.ts "$out/web-$env"
 done
 printf 'APP_VERSION=%s\n' "$sha" >"$out/release.env"
 echo "build: $sha — готово в $out" >&2
