@@ -47,7 +47,7 @@ type Essay struct {
 	StartedAt     time.Time
 	SavedAt       time.Time
 	CreatedAt     time.Time
-	Words         *int
+	Words         int
 	Revision      int64
 }
 

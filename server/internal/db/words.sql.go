@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/google/uuid"
@@ -44,7 +45,8 @@ func (q *Queries) ExistingWordLemmas(ctx context.Context, arg ExistingWordLemmas
 }
 
 const getWord = `-- name: GetWord :one
-SELECT id, exam_id, lemma, rank, status, part_of_speech, ipa, audio_key, senses, synonyms, antonyms, created_at, updated_at FROM words WHERE id = $1 AND exam_id = $2 AND status = 'approved'
+SELECT id, exam_id, lemma, rank, status, part_of_speech, ipa, senses, synonyms, antonyms, created_at, updated_at
+FROM words WHERE id = $1 AND exam_id = $2 AND status = 'approved'
 `
 
 type GetWordParams struct {
@@ -52,9 +54,25 @@ type GetWordParams struct {
 	ExamID string
 }
 
-func (q *Queries) GetWord(ctx context.Context, arg GetWordParams) (Word, error) {
+type GetWordRow struct {
+	ID           uuid.UUID
+	ExamID       string
+	Lemma        string
+	Rank         int
+	Status       content.Status
+	PartOfSpeech *string
+	Ipa          *string
+	Senses       []byte
+	Synonyms     []string
+	Antonyms     []string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// Столбцы перечислены: audio_key (озвучка — в word_audio) эта сборка не читает, его удаляет следующая выкладка (#119).
+func (q *Queries) GetWord(ctx context.Context, arg GetWordParams) (GetWordRow, error) {
 	row := q.db.QueryRow(ctx, getWord, arg.ID, arg.ExamID)
-	var i Word
+	var i GetWordRow
 	err := row.Scan(
 		&i.ID,
 		&i.ExamID,
@@ -63,7 +81,6 @@ func (q *Queries) GetWord(ctx context.Context, arg GetWordParams) (Word, error) 
 		&i.Status,
 		&i.PartOfSpeech,
 		&i.Ipa,
-		&i.AudioKey,
 		&i.Senses,
 		&i.Synonyms,
 		&i.Antonyms,

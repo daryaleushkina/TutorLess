@@ -49,20 +49,11 @@ UPDATE essays SET body = @body, words = @words, saved_at = @saved_at,
 WHERE id = @id
 RETURNING revision;
 
--- name: ListEssaysWithoutWords :many
--- Уборщик: строки без числа слов (до 00019 или после правки старым кодом); считает их сервер тем же правилом, что
--- клиенты (essay.CountWords).
-SELECT id, body FROM essays WHERE words IS NULL LIMIT 500;
-
--- name: SetEssayWords :execrows
--- Только если текст тот же, что прочитан: правка между чтением и записью получила своё число сама.
-UPDATE essays SET words = @words WHERE id = @id AND body = @body AND words IS NULL;
-
 -- name: ListEssays :many
 -- «Мои эссе»: с последней оценкой, все эссе человека — и с пустым текстом на сервере: его текст может лежать
 -- только на устройстве (писал без сети), и без строки в списке эссе не открыть (обзор 10.12.2026).
--- Текст читается только у строки без числа слов (до 00019): число слов — столбец (ревью s2b п. 9).
-SELECT e.id, e.kind, e.claim, e.words, (CASE WHEN e.words IS NULL THEN e.body ELSE '' END)::text AS legacy_body, e.created_at,
+-- Текст не читается: число слов — столбец (ревью s2b п. 9).
+SELECT e.id, e.kind, e.claim, e.words, e.created_at,
        s.band_low, s.band_high, s.point, s.finished_at AS evaluated_at,
        EXISTS (SELECT 1 FROM essay_evaluations p
                WHERE p.essay_id = e.id AND p.status = 'pending' AND p.created_at > @pending_after)::boolean AS evaluating

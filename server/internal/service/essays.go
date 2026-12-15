@@ -125,7 +125,7 @@ func (s *Service) StartEssay(ctx context.Context, req *api.EssayStart, params ap
 	// границе сохранений.
 	now := s.now()
 	create := db.CreateEssayParams{
-		UserID: p.user.ID, Kind: essay.KindTraining, Words: new(0), Timed: req.Timed, StartedAt: now,
+		UserID: p.user.ID, Kind: essay.KindTraining, Words: 0, Timed: req.Timed, StartedAt: now,
 		SavedAt: now.Add(-essaySaveSkew).Truncate(time.Second),
 	}
 	if hasClaim {
@@ -213,7 +213,7 @@ func (s *Service) SaveEssay(ctx context.Context, req *api.EssayBody, params api.
 	// затёрло его. Границы — только от нелепых часов (сутки в обе стороны). Целыми секундами: договор отдаёт date-time
 	// без долей секунды, и клиент сравнивает свой черновик ровно с тем, что хранится.
 	savedAt := clampTime(req.SavedAt, e.StartedAt.Add(-essaySaveSkew), s.now().Add(essaySaveSkew)).Truncate(time.Second)
-	words := new(essay.CountWords(req.Body))
+	words := essay.CountWords(req.Body)
 	if cond != nil {
 		row, err := s.q.SaveEssayBodyIfMatch(qctx, db.SaveEssayBodyIfMatchParams{
 			Body: req.Body, Words: words, SavedAt: savedAt, ID: e.ID, UserID: p.user.ID, Revisions: cond.match(),
@@ -254,7 +254,7 @@ func (s *Service) ListEssays(ctx context.Context) (*api.EssayList, error) {
 	out := &api.EssayList{Items: make([]api.EssaySummary, 0, len(rows)), Quota: quota}
 	for _, r := range rows {
 		item := api.EssaySummary{
-			ID: r.ID, Kind: api.EssayKind(r.Kind), Claim: r.Claim, CreatedAt: r.CreatedAt, Words: essayWords(r.Words, r.LegacyBody),
+			ID: r.ID, Kind: api.EssayKind(r.Kind), Claim: r.Claim, CreatedAt: r.CreatedAt, Words: r.Words,
 			Evaluating: r.Evaluating,
 		}
 		if b, ok := storedBand(r.BandLow, r.BandHigh, r.Point); ok {
@@ -365,7 +365,7 @@ func (s *Service) EvaluateMockEssay(ctx context.Context, params api.EvaluateMock
 		}
 		e, err = s.q.CreateEssay(qctx, db.CreateEssayParams{
 			UserID: p.user.ID, Kind: essay.KindMock, MockAttemptID: &m.ID, Claim: m.EssayClaim,
-			Instructions: m.EssayInstructions, Body: m.Body, Words: new(essay.CountWords(m.Body)), Timed: true,
+			Instructions: m.EssayInstructions, Body: m.Body, Words: essay.CountWords(m.Body), Timed: true,
 			StartedAt: *m.EssayStartedAt, SavedAt: *m.EssayStartedAt,
 		})
 		if isUniqueViolation(err) {

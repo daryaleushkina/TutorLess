@@ -155,21 +155,21 @@ WHERE id IN (
 
 -- Строки слов занятия — одним запросом и по порядку id (блокировки берутся в порядке выдачи): так же, как старт
 -- (IntroduceWords) и отметки «Уже знаю», иначе два занятия с общими словами могли бы взять их навстречу друг другу.
+-- Столбцы перечислены: due_at (переходный, 00018) эта сборка не читает — его удаляет следующая выкладка (#119).
 -- name: LockUserWords :many
-SELECT * FROM user_words WHERE user_id = sqlc.arg(user_id) AND word_id = ANY (sqlc.arg(word_ids)::uuid[])
+SELECT user_id, word_id, exam_id, state, stability, difficulty, due_on, reps, lapses, last_review_at, queued_at,
+       introduced_at, known_at
+FROM user_words WHERE user_id = sqlc.arg(user_id) AND word_id = ANY (sqlc.arg(word_ids)::uuid[])
 ORDER BY word_id
 FOR UPDATE;
 
--- Оценка слова: память FSRS после повторения. due_at — полночь UTC дня срока: его читает только старый код (откат
--- выкладки), а триггер 00018 получает из него ту же дату и due_on не трогает.
+-- Оценка слова: память FSRS после повторения, срок — местный день.
 -- Пакетом (pgx.Batch): оценки всех слов занятия — один круг к базе.
 -- name: SaveUserWordReview :batchexec
-INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_on, due_at, reps, lapses, last_review_at, introduced_at)
+INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_on, reps, lapses, last_review_at, introduced_at)
 VALUES (sqlc.arg(user_id), sqlc.arg(word_id), sqlc.arg(exam_id), sqlc.arg(state), sqlc.arg(stability), sqlc.arg(difficulty),
-        sqlc.arg(due_on)::date, sqlc.arg(due_on)::date::timestamp AT TIME ZONE 'UTC', sqlc.arg(reps), sqlc.arg(lapses),
-        sqlc.arg(last_review_at), sqlc.arg(last_review_at))
+        sqlc.arg(due_on)::date, sqlc.arg(reps), sqlc.arg(lapses), sqlc.arg(last_review_at), sqlc.arg(last_review_at))
 ON CONFLICT (user_id, word_id) DO UPDATE
 SET state = EXCLUDED.state, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, due_on = EXCLUDED.due_on,
-    due_at = EXCLUDED.due_at,
     reps = EXCLUDED.reps, lapses = EXCLUDED.lapses, last_review_at = EXCLUDED.last_review_at,
     introduced_at = coalesce(user_words.introduced_at, EXCLUDED.introduced_at);

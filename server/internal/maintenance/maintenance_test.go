@@ -124,7 +124,7 @@ func TestOnceTrimsWordSnapshots(t *testing.T) {
 	}
 }
 
-// База недоступна, а срок прохода ещё идёт: и пачечные шаги (снимки слов, число слов эссе) пишут свою ошибку, а не
+// База недоступна, а срок прохода ещё идёт: и пачечный шаг (снимки слов) пишет свою ошибку, а не
 // крутятся вхолостую; отменённый контекст Run проверяет run_test.go.
 func TestOnceLogsEveryFailedStep(t *testing.T) {
 	t.Parallel()
@@ -135,7 +135,7 @@ func TestOnceLogsEveryFailedStep(t *testing.T) {
 	pool.Close()
 	var out bytes.Buffer
 	maintenance.Once(t.Context(), slog.New(slog.NewTextHandler(&out, nil)), db.New(pool))
-	for _, step := range []string{"sessions", "client errors", "used id tokens", "idempotency keys", "word session snapshots", "abandoned essay evaluations", "essay words"} {
+	for _, step := range []string{"sessions", "client errors", "used id tokens", "idempotency keys", "word session snapshots", "abandoned essay evaluations"} {
 		if !strings.Contains(out.String(), `level=ERROR msg="cleanup `+step+`"`) {
 			t.Errorf("no error logged for %q:\n%s", step, out.String())
 		}

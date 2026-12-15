@@ -66,14 +66,6 @@ func (s *Service) essayView(ctx context.Context, q *db.Queries, userID, id uuid.
 	return apiEssay(e, evaluating, &last, rewrites, now)
 }
 
-// essayWords — число слов строки «Моих эссе»: из столбца, а у строки без него (до 00019) — по тексту.
-func essayWords(words *int, legacyBody string) int {
-	if words != nil {
-		return *words
-	}
-	return essay.CountWords(legacyBody)
-}
-
 // essayEvaluated — ответ оценки: сама оценка и остаток лимита на сейчас.
 func (s *Service) essayEvaluated(ctx context.Context, u db.User, row db.EssayEvaluation) (*api.EssayEvaluated, error) {
 	ev, err := apiEvaluation(row)

@@ -5,8 +5,10 @@ WHERE exam_id = sqlc.arg(exam_id) AND status = 'approved'
   AND (rank, id) > (sqlc.arg(after_rank)::integer, sqlc.arg(after_id)::uuid)
 ORDER BY rank, id LIMIT sqlc.arg(page_size)::integer;
 
+-- Столбцы перечислены: audio_key (озвучка — в word_audio) эта сборка не читает, его удаляет следующая выкладка (#119).
 -- name: GetWord :one
-SELECT * FROM words WHERE id = sqlc.arg(id) AND exam_id = sqlc.arg(exam_id) AND status = 'approved';
+SELECT id, exam_id, lemma, rank, status, part_of_speech, ipa, senses, synonyms, antonyms, created_at, updated_at
+FROM words WHERE id = sqlc.arg(id) AND exam_id = sqlc.arg(exam_id) AND status = 'approved';
 
 -- name: ImportWord :execrows
 INSERT INTO words (exam_id, lemma, rank, status)

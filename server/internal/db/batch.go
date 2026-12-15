@@ -20,13 +20,11 @@ var (
 )
 
 const saveUserWordReview = `-- name: SaveUserWordReview :batchexec
-INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_on, due_at, reps, lapses, last_review_at, introduced_at)
+INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_on, reps, lapses, last_review_at, introduced_at)
 VALUES ($1, $2, $3, $4, $5, $6,
-        $7::date, $7::date::timestamp AT TIME ZONE 'UTC', $8, $9,
-        $10, $10)
+        $7::date, $8, $9, $10, $10)
 ON CONFLICT (user_id, word_id) DO UPDATE
 SET state = EXCLUDED.state, stability = EXCLUDED.stability, difficulty = EXCLUDED.difficulty, due_on = EXCLUDED.due_on,
-    due_at = EXCLUDED.due_at,
     reps = EXCLUDED.reps, lapses = EXCLUDED.lapses, last_review_at = EXCLUDED.last_review_at,
     introduced_at = coalesce(user_words.introduced_at, EXCLUDED.introduced_at)
 `
@@ -50,8 +48,7 @@ type SaveUserWordReviewParams struct {
 	LastReviewAt *time.Time
 }
 
-// Оценка слова: память FSRS после повторения. due_at — полночь UTC дня срока: его читает только старый код (откат
-// выкладки), а триггер 00018 получает из него ту же дату и due_on не трогает.
+// Оценка слова: память FSRS после повторения, срок — местный день.
 // Пакетом (pgx.Batch): оценки всех слов занятия — один круг к базе.
 func (q *Queries) SaveUserWordReview(ctx context.Context, arg []SaveUserWordReviewParams) *SaveUserWordReviewBatchResults {
 	batch := &pgx.Batch{}

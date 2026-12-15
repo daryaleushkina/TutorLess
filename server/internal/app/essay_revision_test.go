@@ -204,16 +204,15 @@ func TestMockEssayIsReadOnlyInTraining(t *testing.T) {
 	}
 }
 
-// Эссе, текст которого записал старый код (числа слов нет, уборщик ещё не дошёл): «Мои эссе» считают слова по тексту.
-func TestEssayListCountsLegacyWords(t *testing.T) {
+// «Мои эссе» берут число слов из столбца, который сервер пишет с каждым текстом, — сам текст список не читает.
+func TestEssayListCountsWords(t *testing.T) {
 	t.Parallel()
 	e, clock := newEssayEnv(t, fakeScorer)
-	token, _ := e.devSignIn(t, "essay-legacy-words", "")
+	token, _ := e.devSignIn(t, "essay-list-words", "")
 	id := e.startEssay(t, token, map[string]any{"topicId": "cars", "timed": true})["id"].(string)
 	e.writeEssay(t, token, id, essayText(300), clock.Now())
-	e.exec(t, `UPDATE essays SET words = NULL WHERE id = $1`, id)
 	items := list(e.essayCall(t, token, "GET", "/api/essays", nil).body["items"])
 	if len(items) != 1 || num(items[0]["words"]) != essay.CountWords(essayText(300)) {
-		t.Fatalf("legacy essay in the list: %v", items)
+		t.Fatalf("essay in the list: %v", items)
 	}
 }

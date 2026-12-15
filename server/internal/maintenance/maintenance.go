@@ -1,5 +1,5 @@
 // Package maintenance — фоновая уборка базы сервера: истёкшие сессии и id_token, старые ошибки клиентов, ключи
-// повторов старта, снимки давно законченных занятий словами, брошенные оценки эссе, число слов старых эссе. Живёт
+// повторов старта, снимки давно законченных занятий словами, брошенные оценки эссе. Живёт
 // вместе с serve; отдельно от main, чтобы её проверяли тесты и порог покрытия.
 package maintenance
 
@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/db"
-	"github.com/daryaleushkina/greprepapp/server/internal/essay"
 	"github.com/daryaleushkina/greprepapp/server/internal/service"
 )
 
@@ -53,7 +52,6 @@ func Once(ctx context.Context, log *slog.Logger, q *db.Queries) {
 	}
 	trimWordSessions(cctx, log, q)
 	closeAbandonedEssays(cctx, log, q)
-	countEssayWords(cctx, log, q)
 }
 
 // trimWordSessions стирает снимки давно законченных занятий словами пачками, пока есть что стирать и не вышел срок
@@ -85,37 +83,5 @@ func closeAbandonedEssays(ctx context.Context, log *slog.Logger, q *db.Queries) 
 		log.Error("cleanup abandoned essay evaluations", slog.String("error", err.Error()))
 	} else if n > 0 {
 		log.Warn("cleanup abandoned essay evaluations", slog.Int64("closed", n))
-	}
-}
-
-// countEssayWords ставит число слов эссе, у которых его нет (до 00019 или после правки старым кодом), тем же
-// правилом, что клиенты (essay.CountWords): в SQL его не повторить. Пачками, пока есть что считать и не вышел срок
-// уборки; пачка без единой записи (все строки правятся прямо сейчас) — до следующего раза, а не круг вхолостую.
-func countEssayWords(ctx context.Context, log *slog.Logger, q *db.Queries) {
-	var total int
-	defer func() {
-		if total > 0 {
-			log.Info("cleanup essay words", slog.Int("counted", total))
-		}
-	}()
-	for ctx.Err() == nil {
-		rows, err := q.ListEssaysWithoutWords(ctx)
-		if err != nil {
-			log.Error("cleanup essay words", slog.String("error", err.Error()))
-			return
-		}
-		counted := 0
-		for _, r := range rows {
-			n, err := q.SetEssayWords(ctx, db.SetEssayWordsParams{Words: new(essay.CountWords(r.Body)), ID: r.ID, Body: r.Body})
-			if err != nil {
-				log.Error("cleanup essay words", slog.String("essay", r.ID.String()), slog.String("error", err.Error()))
-				return
-			}
-			counted += int(n)
-		}
-		total += counted
-		if counted == 0 {
-			return
-		}
 	}
 }

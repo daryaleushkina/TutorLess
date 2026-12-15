@@ -76,7 +76,7 @@ type CreateEssayParams struct {
 	Claim         string
 	Instructions  string
 	Body          string
-	Words         *int
+	Words         int
 	Timed         bool
 	StartedAt     time.Time
 	SavedAt       time.Time
@@ -805,7 +805,7 @@ func (q *Queries) ListEssayTopicsForImport(ctx context.Context, ids []string) ([
 }
 
 const listEssays = `-- name: ListEssays :many
-SELECT e.id, e.kind, e.claim, e.words, (CASE WHEN e.words IS NULL THEN e.body ELSE '' END)::text AS legacy_body, e.created_at,
+SELECT e.id, e.kind, e.claim, e.words, e.created_at,
        s.band_low, s.band_high, s.point, s.finished_at AS evaluated_at,
        EXISTS (SELECT 1 FROM essay_evaluations p
                WHERE p.essay_id = e.id AND p.status = 'pending' AND p.created_at > $1)::boolean AS evaluating
@@ -831,8 +831,7 @@ type ListEssaysRow struct {
 	ID          uuid.UUID
 	Kind        essay.Kind
 	Claim       string
-	Words       *int
-	LegacyBody  string
+	Words       int
 	CreatedAt   time.Time
 	BandLow     *float64
 	BandHigh    *float64
@@ -843,7 +842,7 @@ type ListEssaysRow struct {
 
 // «Мои эссе»: с последней оценкой, все эссе человека — и с пустым текстом на сервере: его текст может лежать
 // только на устройстве (писал без сети), и без строки в списке эссе не открыть (обзор 10.12.2026).
-// Текст читается только у строки без числа слов (до 00019): число слов — столбец (ревью s2b п. 9).
+// Текст не читается: число слов — столбец (ревью s2b п. 9).
 func (q *Queries) ListEssays(ctx context.Context, arg ListEssaysParams) ([]ListEssaysRow, error) {
 	rows, err := q.db.Query(ctx, listEssays, arg.PendingAfter, arg.UserID)
 	if err != nil {
@@ -858,7 +857,6 @@ func (q *Queries) ListEssays(ctx context.Context, arg ListEssaysParams) ([]ListE
 			&i.Kind,
 			&i.Claim,
 			&i.Words,
-			&i.LegacyBody,
 			&i.CreatedAt,
 			&i.BandLow,
 			&i.BandHigh,
@@ -866,37 +864,6 @@ func (q *Queries) ListEssays(ctx context.Context, arg ListEssaysParams) ([]ListE
 			&i.EvaluatedAt,
 			&i.Evaluating,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listEssaysWithoutWords = `-- name: ListEssaysWithoutWords :many
-SELECT id, body FROM essays WHERE words IS NULL LIMIT 500
-`
-
-type ListEssaysWithoutWordsRow struct {
-	ID   uuid.UUID
-	Body string
-}
-
-// Уборщик: строки без числа слов (до 00019 или после правки старым кодом); считает их сервер тем же правилом, что
-// клиенты (essay.CountWords).
-func (q *Queries) ListEssaysWithoutWords(ctx context.Context) ([]ListEssaysWithoutWordsRow, error) {
-	rows, err := q.db.Query(ctx, listEssaysWithoutWords)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListEssaysWithoutWordsRow{}
-	for rows.Next() {
-		var i ListEssaysWithoutWordsRow
-		if err := rows.Scan(&i.ID, &i.Body); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -947,7 +914,7 @@ RETURNING revision, saved_at
 
 type SaveEssayBodyParams struct {
 	Body    string
-	Words   *int
+	Words   int
 	SavedAt time.Time
 	ID      uuid.UUID
 	UserID  uuid.UUID
@@ -983,7 +950,7 @@ RETURNING revision, saved_at
 
 type SaveEssayBodyIfMatchParams struct {
 	Body      string
-	Words     *int
+	Words     int
 	SavedAt   time.Time
 	ID        uuid.UUID
 	UserID    uuid.UUID
@@ -1020,7 +987,7 @@ RETURNING revision
 
 type SetEssayBodyParams struct {
 	Body    string
-	Words   *int
+	Words   int
 	SavedAt time.Time
 	ID      uuid.UUID
 }
@@ -1036,25 +1003,6 @@ func (q *Queries) SetEssayBody(ctx context.Context, arg SetEssayBodyParams) (int
 	var revision int64
 	err := row.Scan(&revision)
 	return revision, err
-}
-
-const setEssayWords = `-- name: SetEssayWords :execrows
-UPDATE essays SET words = $1 WHERE id = $2 AND body = $3 AND words IS NULL
-`
-
-type SetEssayWordsParams struct {
-	Words *int
-	ID    uuid.UUID
-	Body  string
-}
-
-// Только если текст тот же, что прочитан: правка между чтением и записью получила своё число сама.
-func (q *Queries) SetEssayWords(ctx context.Context, arg SetEssayWordsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setEssayWords, arg.Words, arg.ID, arg.Body)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const suggestEssayTopics = `-- name: SuggestEssayTopics :many

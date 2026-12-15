@@ -464,7 +464,7 @@ func reviewWords(ctx context.Context, q *db.Queries, userID uuid.UUID, exam stri
 	if err != nil {
 		return nil, fmt.Errorf("lock user words: %w", err)
 	}
-	byID := make(map[uuid.UUID]db.UserWord, len(rows))
+	byID := make(map[uuid.UUID]db.LockUserWordsRow, len(rows))
 	for _, r := range rows {
 		byID[r.WordID] = r
 	}
@@ -505,7 +505,7 @@ func batchError(name string, exec func(func(int, error))) error {
 	return first
 }
 
-func memoryOf(row db.UserWord) wordlearn.Memory {
+func memoryOf(row db.LockUserWordsRow) wordlearn.Memory {
 	m := wordlearn.Memory{State: wordlearn.State(row.State), Reps: row.Reps, Lapses: row.Lapses}
 	if row.Stability != nil {
 		m.Stability = *row.Stability

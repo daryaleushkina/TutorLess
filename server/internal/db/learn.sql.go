@@ -474,7 +474,9 @@ func (q *Queries) ListWordSessionKnown(ctx context.Context, sessionID uuid.UUID)
 }
 
 const lockUserWords = `-- name: LockUserWords :many
-SELECT user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, lapses, last_review_at, queued_at, introduced_at, known_at, due_on FROM user_words WHERE user_id = $1 AND word_id = ANY ($2::uuid[])
+SELECT user_id, word_id, exam_id, state, stability, difficulty, due_on, reps, lapses, last_review_at, queued_at,
+       introduced_at, known_at
+FROM user_words WHERE user_id = $1 AND word_id = ANY ($2::uuid[])
 ORDER BY word_id
 FOR UPDATE
 `
@@ -484,17 +486,34 @@ type LockUserWordsParams struct {
 	WordIds []uuid.UUID
 }
 
+type LockUserWordsRow struct {
+	UserID       uuid.UUID
+	WordID       uuid.UUID
+	ExamID       string
+	State        string
+	Stability    *float64
+	Difficulty   *float64
+	DueOn        pgtype.Date
+	Reps         int
+	Lapses       int
+	LastReviewAt *time.Time
+	QueuedAt     *time.Time
+	IntroducedAt *time.Time
+	KnownAt      *time.Time
+}
+
 // Строки слов занятия — одним запросом и по порядку id (блокировки берутся в порядке выдачи): так же, как старт
 // (IntroduceWords) и отметки «Уже знаю», иначе два занятия с общими словами могли бы взять их навстречу друг другу.
-func (q *Queries) LockUserWords(ctx context.Context, arg LockUserWordsParams) ([]UserWord, error) {
+// Столбцы перечислены: due_at (переходный, 00018) эта сборка не читает — его удаляет следующая выкладка (#119).
+func (q *Queries) LockUserWords(ctx context.Context, arg LockUserWordsParams) ([]LockUserWordsRow, error) {
 	rows, err := q.db.Query(ctx, lockUserWords, arg.UserID, arg.WordIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []UserWord{}
+	items := []LockUserWordsRow{}
 	for rows.Next() {
-		var i UserWord
+		var i LockUserWordsRow
 		if err := rows.Scan(
 			&i.UserID,
 			&i.WordID,
@@ -502,14 +521,13 @@ func (q *Queries) LockUserWords(ctx context.Context, arg LockUserWordsParams) ([
 			&i.State,
 			&i.Stability,
 			&i.Difficulty,
-			&i.DueAt,
+			&i.DueOn,
 			&i.Reps,
 			&i.Lapses,
 			&i.LastReviewAt,
 			&i.QueuedAt,
 			&i.IntroducedAt,
 			&i.KnownAt,
-			&i.DueOn,
 		); err != nil {
 			return nil, err
 		}

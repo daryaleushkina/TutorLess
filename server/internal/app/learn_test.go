@@ -403,15 +403,14 @@ func TestLearnWordsComposition(t *testing.T) {
 	e.exec(t, `INSERT INTO words (exam_id, lemma, rank, status, part_of_speech, senses) VALUES
 		('gre', 'zdraft', 1, 'draft', 'adjective', $1), ('gre', 'zbare', 1, 'approved', 'adjective', '[]'),
 		('gre', 'zretired', 1, 'retired', 'adjective', $1), ('toefl', 'zforeign', 1, 'approved', 'adjective', $1)`, card)
-	// Знакомые: шесть со сроком в прошлые дни (у рейтинга 15 — самый ранний), одно — завтра. Срок — день: старый код
-	// пишет только due_at, триггер 00018 ставит due_on по дате UTC.
+	// Знакомые: шесть со сроком в прошлые дни (у рейтинга 15 — самый ранний), одно — завтра. Срок — день (дата UTC).
 	for rank := 10; rank <= 16; rank++ {
 		due := now.AddDate(0, 0, -(rank - 9))
 		if rank == 16 {
 			due = now.AddDate(0, 0, 1)
 		}
-		e.exec(t, `INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, last_review_at)
-			SELECT $1, id, exam_id, 'review', 3, 5, $2::timestamptz, 1, $2::timestamptz - interval '3 days' FROM words WHERE exam_id = 'gre' AND rank = $3`, user, due, rank)
+		e.exec(t, `INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_on, reps, last_review_at)
+			SELECT $1, id, exam_id, 'review', 3, 5, ($2::timestamptz AT TIME ZONE 'UTC')::date, 1, $2::timestamptz - interval '3 days' FROM words WHERE exam_id = 'gre' AND rank = $3`, user, due, rank)
 	}
 	// «Учить»: рейтинг 28 добавлен позже рейтинга 27.
 	for rank, ago := range map[int]time.Duration{27: 2 * time.Hour, 28: time.Hour} {
@@ -777,8 +776,8 @@ func TestLearnWordsKnownRejections(t *testing.T) {
 	e.seedWords(t)
 	token, user := e.devSignIn(t, "known-rejects", "")
 	// Знакомое слово занятия: срок наступил.
-	e.exec(t, `INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_at, reps, last_review_at)
-		SELECT $1, id, exam_id, 'review', 3, 5, $2::timestamptz, 1, $2::timestamptz - interval '3 days' FROM words WHERE exam_id = 'gre' AND lemma = 'zeal'`, user, now.Add(-time.Hour))
+	e.exec(t, `INSERT INTO user_words (user_id, word_id, exam_id, state, stability, difficulty, due_on, reps, last_review_at)
+		SELECT $1, id, exam_id, 'review', 3, 5, ($2::timestamptz AT TIME ZONE 'UTC')::date, 1, $2::timestamptz - interval '3 days' FROM words WHERE exam_id = 'gre' AND lemma = 'zeal'`, user, now.Add(-time.Hour))
 	session := e.startWords(t, token)
 	id := session["id"].(string)
 	var familiar, fresh string

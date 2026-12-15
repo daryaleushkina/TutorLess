@@ -186,7 +186,7 @@ func (s *Service) finishRewrite(ctx context.Context, id uuid.UUID, e db.Essay, p
 			if !cur.SavedAt.Before(saved) {
 				saved = cur.SavedAt.Truncate(time.Second).Add(time.Second)
 			}
-			rev, err := q.SetEssayBody(tctx, db.SetEssayBodyParams{Body: body, Words: new(essay.CountWords(body)), SavedAt: saved, ID: e.ID})
+			rev, err := q.SetEssayBody(tctx, db.SetEssayBodyParams{Body: body, Words: essay.CountWords(body), SavedAt: saved, ID: e.ID})
 			if err != nil {
 				return fmt.Errorf("set essay body: %w", err)
 			}
