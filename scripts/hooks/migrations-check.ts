@@ -66,9 +66,10 @@ export function upSection(sql: string): string {
   return sql
     .split('\n')
     .map((line) => {
-      const marker = /^--\s*\+goose\s+(Up|Down)\b/.exec(line);
+      // goose сравнивает пометки без учёта регистра: «-- +goose up» тоже раздел Up.
+      const marker = /^--\s*\+goose\s+(up|down)\b/i.exec(line);
       if (marker) {
-        inUp = marker[1] === 'Up';
+        inUp = marker[1]?.toLowerCase() === 'up';
         return '';
       }
       return inUp ? line : '';
@@ -77,20 +78,21 @@ export function upSection(sql: string): string {
 }
 
 export function withoutTransaction(sql: string): boolean {
-  return /^--\s*\+goose\s+NO TRANSACTION\b/m.test(sql);
+  return /^--\s*\+goose\s+no\s+transaction\b/im.test(sql);
 }
 
 function git(root: string, ...args: string[]) {
   return spawnSync('git', args, { cwd: root, encoding: 'utf8' });
 }
 
-/** Файлы миграций в коммите: `git ls-tree` — имя и блоб, без рабочей папки. */
+/** Файлы миграций в коммите: `git ls-tree -z` — имя и блоб, без рабочей папки. Записи через нулевой байт: имя с
+ *  кириллицей иначе пришло бы в кавычках и выпало из проверки. */
 export function readTree(root: string, rev: string): Tree {
-  const r = git(root, 'ls-tree', rev, '--', `${DIR}/`);
+  const r = git(root, 'ls-tree', '-z', rev, '--', `${DIR}/`);
   if (r.status !== 0) throw new Error(`git ls-tree ${rev}: ${r.stderr.trim()}`);
   const tree: Tree = new Map();
-  for (const line of r.stdout.split('\n')) {
-    const [, blob, file] = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line) ?? [];
+  for (const entry of r.stdout.split('\0')) {
+    const [, blob, file] = /^\d+ blob ([0-9a-f]+)\t(.+)$/s.exec(entry) ?? [];
     if (!blob || !file) continue;
     const name = file.slice(DIR.length + 1);
     if (name.endsWith('.sql')) tree.set(name, blob);

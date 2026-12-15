@@ -28,19 +28,27 @@ for path in /training /tg/ /progress; do
   esac
 done
 
-# Каждый файл, на который ссылаются кабинет, мини-апп и лендинг, отдаётся: без своего JS страница — белый экран, а
-# /training при этом зелёный (ревью s5, п. 7). Несуществующий файл — 404, а не страница приложения.
-pages="$(mktemp)"
-trap 'rm -f "$pages"' EXIT
+# Каждая страница — кабинет, мини-апп, лендинг — ссылается хотя бы на один свой скрипт /assets/*.js, и каждый файл, на
+# который она ссылается, отдаётся: без своего JS страница — белый экран, а /training при этом зелёный (ревью s5, п. 7).
+# Несуществующий файл — 404, а не страница приложения.
+assets=""
 for path in /training /tg/ /; do
-  curl -fsS --max-time 10 "$base$path" >>"$pages" || fail "$path не открылся"
+  body="$(curl -fsS --max-time 10 "$base$path")" || fail "$path не открылся"
+  found="$(printf '%s\n' "$body" | grep -oE '"/assets/[A-Za-z0-9._-]+"')" || fail "$path — нет ссылок на /assets/"
+  case "$found" in
+    *'.js"'*) ;;
+    *) fail "$path — нет ни одного скрипта /assets/*.js" ;;
+  esac
+  assets="$assets $found"
 done
-assets="$(grep -oE '"/assets/[A-Za-z0-9._-]+"' "$pages" | tr -d '"' | sort -u)" || fail "в страницах нет ссылок на /assets/"
 for asset in $assets; do
-  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$base$asset")"
+  asset="${asset#\"}"
+  asset="${asset%\"}"
+  # Срок с запасом: крупные скрипты по медленной сети идут дольше 10 с.
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$base$asset")" || code="нет ответа"
   [ "$code" = 200 ] || fail "$asset отвечает $code"
 done
-code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$base/assets/smoke-missing-$sha.js")"
+code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$base/assets/smoke-missing-$sha.js")" || code="нет ответа"
 [ "$code" = 404 ] || fail "несуществующий файл в /assets/ отвечает $code, а не 404"
 
 # Главная — лендинг всем (решение Даши 09.12.2026), язык — по выбору или браузеру (deploy/server/Caddyfile). Нет
@@ -54,7 +62,7 @@ for lang in ru en; do
 done
 
 dev='{"name":"smoke","transport":"bearer"}'
-code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'content-type: application/json' --data "$dev" "$base/api/auth/dev")"
+code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'content-type: application/json' --data "$dev" "$base/api/auth/dev")" || code="нет ответа"
 if [ "$env" = prod ]; then
   [ "$code" = 404 ] || fail "вход подменой в бою отвечает $code, а не 404"
 else

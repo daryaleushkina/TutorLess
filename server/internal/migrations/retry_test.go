@@ -16,11 +16,13 @@ import (
 	"github.com/daryaleushkina/greprepapp/server/internal/testdb"
 )
 
-// lockTimedOut — так goose отдаёт миграцию, не дождавшуюся блокировки: PartialError вокруг ошибки Postgres 55P03.
-func lockTimedOut(version int64) error {
+// lockTimedOut — так goose (Provider.Up) отдаёт миграцию, не дождавшуюся блокировки: результата нет, применённые до
+// неё — в PartialError.Applied, причина — ошибка Postgres 55P03.
+func lockTimedOut(version int64, done ...*goose.MigrationResult) error {
 	return &goose.PartialError{
-		Failed: &goose.MigrationResult{Source: &goose.Source{Version: version}},
-		Err:    &pgconn.PgError{Code: pgerrcode.LockNotAvailable, Message: "canceling statement due to lock timeout"},
+		Applied: done,
+		Failed:  &goose.MigrationResult{Source: &goose.Source{Version: version}},
+		Err:     &pgconn.PgError{Code: pgerrcode.LockNotAvailable, Message: "canceling statement due to lock timeout"},
 	}
 }
 
@@ -36,7 +38,7 @@ func TestUpRetriesLockTimeoutAndKeepsEveryAppliedMigration(t *testing.T) {
 		calls++
 		switch calls {
 		case 1:
-			return []*goose.MigrationResult{applied(1)}, lockTimedOut(2)
+			return nil, lockTimedOut(2, applied(1))
 		case 2:
 			return nil, lockTimedOut(2)
 		default:

@@ -56,6 +56,11 @@ describe('migrations-check — правила', () => {
     expect(upSection(sql).split('\n')).toHaveLength(sql.split('\n').length);
   });
 
+  it('пометки goose без учёта регистра, как у самого goose', () => {
+    expect(upSection('-- +goose up\nCREATE INDEX i ON t (c);\n-- +goose down\nDROP INDEX i;')).toBe('\nCREATE INDEX i ON t (c);\n\n');
+    expect(withoutTransaction('-- +goose no transaction\n-- +goose up\nSELECT 1;')).toBe(true);
+  });
+
   it('«-- +goose NO TRANSACTION» — без допущения о транзакции', () => {
     expect(withoutTransaction('-- +goose NO TRANSACTION\n-- +goose Up\nCREATE INDEX CONCURRENTLY i ON t (c);')).toBe(true);
     expect(withoutTransaction('-- +goose Up\nSELECT 1;')).toBe(false);
@@ -120,6 +125,14 @@ describe('migrations-check — вход целиком', () => {
     expect(r.code).toBe(1);
     expect(r.stderr).toContain('gate: миграции — 00001_a.sql: применённая миграция изменена');
     expect(lint).not.toHaveBeenCalled();
+  });
+
+  it('имя с кириллицей не выпадает из проверки (git ls-tree без кавычек)', () => {
+    const { dir, base } = repo();
+    commit(dir, '00003_индекс.sql', '-- +goose Up\nSELECT 1;\n');
+    const r = runIn(dir, [base], vi.fn<Squawk>());
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('00003_индекс.sql: имя не по образцу 00001_snake_case.sql');
   });
 
   it('без новых миграций — зелёный; базы нет в клоне — красный с просьбой git fetch', () => {

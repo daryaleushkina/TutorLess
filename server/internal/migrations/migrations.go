@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"time"
@@ -59,13 +60,17 @@ func Up(ctx context.Context, db *sql.DB) ([]*goose.MigrationResult, error) {
 	return res, nil
 }
 
-// upWithRetry повторяет up, пока он отказывает по lock_timeout, — не больше upAttempts раз; результаты всех попыток
-// складываются. Другая ошибка и отмена ctx — сразу.
+// upWithRetry повторяет up, пока он отказывает по lock_timeout, — не больше upAttempts раз; применённые миграции всех
+// попыток складываются (при отказе goose отдаёт их не результатом, а в PartialError.Applied). Другая ошибка и отмена
+// ctx — сразу.
 func upWithRetry(ctx context.Context, up func(context.Context) ([]*goose.MigrationResult, error), pause func(attempt int) time.Duration) ([]*goose.MigrationResult, error) {
 	var all []*goose.MigrationResult
 	for attempt := 1; ; attempt++ {
 		res, err := up(ctx)
 		all = append(all, res...)
+		if partial, ok := errors.AsType[*goose.PartialError](err); ok {
+			all = append(all, partial.Applied...)
+		}
 		if err == nil || !pgerr.Is(err, pgerrcode.LockNotAvailable) || attempt == upAttempts {
 			return all, err
 		}

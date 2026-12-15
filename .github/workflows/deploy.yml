@@ -241,8 +241,11 @@ jobs:
 
   # Стенд — первым; красный smoke стенда в бой не пускает. Окружение stage: секреты выкладки — у окружения
   # (настройки GitHub — docs/HANDOFF.md, «Выкладка из Actions»).
+  # Условие явное: неявное success() смотрит на всю цепочку, и пропущенные gate и e2e (коммит уже проверен на ветке,
+  # verified) пропустили бы и выкладку (actions/runner#2205).
   stage:
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: stage
@@ -271,17 +274,18 @@ jobs:
         run: sh deploy/smoke-retry.sh stage https://stage.tutorless.app "$GITHUB_SHA"
 
   # Бой — после зелёного стенда. Коммит старее живого не выкладывается (ревью s5, п. 27): Deploy прошлого коммита,
-  # перезапущенный руками, затёр бы новый. Красный smoke после выкладки — откат: прежняя живая версия собирается из
-  # git и выкладывается заново (схема её понимает — миграции совместимы с прошлой сборкой, AGENTS.md), ревью s5, п. 6.
+  # перезапущенный руками, затёр бы новый. Красный smoke после переключения — откат на прежнюю сборку, которая лежит на
+  # сервере (deploy/rollback.sh), ревью s5, п. 6.
   prod:
     needs: stage
+    if: ${{ !cancelled() && needs.stage.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     environment: production
     permissions:
       contents: read
     steps:
-      # История без содержимого файлов — для сверки с живой версией; файлы прошлой версии git докачает при откате.
+      # История без содержимого файлов — сверить живую сборку с выкладываемым коммитом.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -291,44 +295,37 @@ jobs:
         with:
           name: release
           path: ${{ runner.temp }}/release
-      - name: Живая версия — предок этого коммита
-        id: live
-        run: sh deploy/live-before.sh https://tutorless.app "$GITHUB_SHA" >>"$GITHUB_OUTPUT"
       - name: Ключ выкладки
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: sh deploy/ci-ssh-key.sh
+      - name: Живая сборка — предок этого коммита
+        id: live
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+        run: sh deploy/live-before.sh "deploy@$DEPLOY_HOST" "$GITHUB_SHA" >>"$GITHUB_OUTPUT"
       - name: Выкладка
         id: release
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-        run: sh deploy/release.sh prod "deploy@$DEPLOY_HOST" "$RUNNER_TEMP/release"
+        run: |
+          rc=0
+          sh deploy/release.sh prod "deploy@$DEPLOY_HOST" "$RUNNER_TEMP/release" || rc=$?
+          # 0 — новая сборка живая; 4 — живая, но не удался хвост переключения (ссылка веба, уборка): её проверяет smoke,
+          # а задание всё равно красное. Другой код — люди на прежней копии, проверять и откатывать нечего.
+          if [ "$rc" = 0 ] || [ "$rc" = 4 ]; then echo "switched=true" >>"$GITHUB_OUTPUT"; fi
+          exit "$rc"
       - name: Проверка (smoke, до трёх попыток)
+        id: smoke
+        if: ${{ !cancelled() && steps.release.outputs.switched == 'true' }}
         run: sh deploy/smoke-retry.sh prod https://tutorless.app "$GITHUB_SHA"
-      # Откат — только когда новая сборка встала, а smoke красный (упавшее переключение tutorless-activate откатывает
-      # само), и было на что откатываться.
-      - if: ${{ failure() && steps.release.outcome == 'success' && steps.live.outputs.sha != '' && steps.live.outputs.sha != github.sha }}
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - if: ${{ failure() && steps.release.outcome == 'success' && steps.live.outputs.sha != '' && steps.live.outputs.sha != github.sha }}
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: server/go.mod
-          cache: false
-      - if: ${{ failure() && steps.release.outcome == 'success' && steps.live.outputs.sha != '' && steps.live.outputs.sha != github.sha }}
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Откат на прежнюю живую версию
-        if: ${{ failure() && steps.release.outcome == 'success' && steps.live.outputs.sha != '' && steps.live.outputs.sha != github.sha }}
+      - name: Откат на прежнюю сборку
+        if: ${{ !cancelled() && steps.smoke.outcome == 'failure' && steps.live.outputs.sha != github.sha }}
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           PREVIOUS: ${{ steps.live.outputs.sha }}
         run: |
-          git worktree add --detach "$RUNNER_TEMP/previous" "$PREVIOUS"
-          cd "$RUNNER_TEMP/previous"
-          pnpm install --frozen-lockfile
-          sh deploy/release.sh prod "deploy@$DEPLOY_HOST"
-          sh "$GITHUB_WORKSPACE/deploy/smoke-retry.sh" prod https://tutorless.app "$PREVIOUS"
+          sh deploy/rollback.sh "deploy@$DEPLOY_HOST" "$GITHUB_SHA" "$PREVIOUS"
+          sh deploy/smoke-retry.sh prod https://tutorless.app "$PREVIOUS"
           echo "::error::smoke боя на $GITHUB_SHA красный — бой откатан на $PREVIOUS"
