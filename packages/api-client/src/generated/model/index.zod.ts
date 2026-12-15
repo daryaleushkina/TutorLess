@@ -34,12 +34,13 @@ export const SessionTransport = zod.enum(['bearer', 'cookie']);
 export type SessionTransport = zod.input<typeof SessionTransport>;
 export type SessionTransportOutput = zod.output<typeof SessionTransport>;
 
+export const telegramMiniAppSignInInitDataMin = 1;
 export const telegramMiniAppSignInInitDataMax = 4096;
 
 
 
 export const TelegramMiniAppSignIn = zod.object({
-  "initData": zod.string().min(1).max(telegramMiniAppSignInInitDataMax)
+  "initData": zod.string().min(telegramMiniAppSignInInitDataMin).max(telegramMiniAppSignInInitDataMax)
 });
 
 export type TelegramMiniAppSignIn = zod.input<typeof TelegramMiniAppSignIn>;
@@ -60,6 +61,7 @@ export const Locale = zod.enum(['ru', 'en']);
 export type Locale = zod.input<typeof Locale>;
 export type LocaleOutput = zod.output<typeof Locale>;
 
+export const idTokenSignInIdTokenMin = 1;
 export const idTokenSignInIdTokenMax = 8192;
 
 
@@ -73,7 +75,7 @@ export const idTokenSignInDisplayNameMax = 128;
 
 export const IdTokenSignIn = zod.object({
   "provider": IdentityProvider,
-  "idToken": zod.string().min(1).max(idTokenSignInIdTokenMax).regex(idTokenSignInIdTokenRegExp),
+  "idToken": zod.string().min(idTokenSignInIdTokenMin).max(idTokenSignInIdTokenMax).regex(idTokenSignInIdTokenRegExp),
   "nonce": zod.string().min(idTokenSignInNonceMin).max(idTokenSignInNonceMax),
   "displayName": zod.string().max(idTokenSignInDisplayNameMax).optional(),
   "transport": SessionTransport,
@@ -84,11 +86,13 @@ export const IdTokenSignIn = zod.object({
 export type IdTokenSignIn = zod.input<typeof IdTokenSignIn>;
 export type IdTokenSignInOutput = zod.output<typeof IdTokenSignIn>;
 
+export const authorizationCodeSignInCodeMin = 1;
 export const authorizationCodeSignInCodeMax = 2048;
 
 export const authorizationCodeSignInCodeVerifierMin = 43;
 export const authorizationCodeSignInCodeVerifierMax = 128;
 
+export const authorizationCodeSignInRedirectUriMin = 1;
 export const authorizationCodeSignInRedirectUriMax = 512;
 
 export const authorizationCodeSignInNonceMin = 16;
@@ -98,9 +102,9 @@ export const authorizationCodeSignInNonceMax = 128;
 
 export const AuthorizationCodeSignIn = zod.object({
   "provider": IdentityProvider,
-  "code": zod.string().min(1).max(authorizationCodeSignInCodeMax),
+  "code": zod.string().min(authorizationCodeSignInCodeMin).max(authorizationCodeSignInCodeMax),
   "codeVerifier": zod.string().min(authorizationCodeSignInCodeVerifierMin).max(authorizationCodeSignInCodeVerifierMax),
-  "redirectUri": zod.string().min(1).max(authorizationCodeSignInRedirectUriMax),
+  "redirectUri": zod.string().min(authorizationCodeSignInRedirectUriMin).max(authorizationCodeSignInRedirectUriMax),
   "nonce": zod.string().min(authorizationCodeSignInNonceMin).max(authorizationCodeSignInNonceMax).optional(),
   "transport": SessionTransport,
   "clientKind": ClientKind.optional(),
@@ -115,12 +119,13 @@ export const Role = zod.enum(['user', 'admin']);
 export type Role = zod.input<typeof Role>;
 export type RoleOutput = zod.output<typeof Role>;
 
+export const devSignInNameMin = 1;
 export const devSignInNameMax = 64;
 
 
 
 export const DevSignIn = zod.object({
-  "name": zod.string().min(1).max(devSignInNameMax),
+  "name": zod.string().min(devSignInNameMin).max(devSignInNameMax),
   "role": Role.optional(),
   "transport": SessionTransport,
   "clientKind": ClientKind.optional(),
@@ -213,10 +218,12 @@ export const TrainingMode = zod.enum(['practice', 'check']);
 export type TrainingMode = zod.input<typeof TrainingMode>;
 export type TrainingModeOutput = zod.output<typeof TrainingMode>;
 
+export const trainingRequestQuestionTypesMin = 1;
 export const trainingRequestQuestionTypesMax = 7;
 
 export const trainingRequestTopicIdsMax = 50;
 
+export const trainingRequestCountMin = 1;
 export const trainingRequestCountMax = 50;
 
 
@@ -225,23 +232,24 @@ export const TrainingRequest = zod.object({
   "source": TrainingSource.optional(),
   "exam": Exam,
   "section": Section,
-  "questionTypes": zod.array(QuestionType).min(1).max(trainingRequestQuestionTypesMax),
+  "questionTypes": zod.array(QuestionType).min(trainingRequestQuestionTypesMin).max(trainingRequestQuestionTypesMax),
   "topicIds": zod.array(TopicId).max(trainingRequestTopicIdsMax).optional(),
   "difficulty": Difficulty.optional(),
-  "count": zod.int().min(1).max(trainingRequestCountMax),
+  "count": zod.int().min(trainingRequestCountMin).max(trainingRequestCountMax),
   "mode": TrainingMode
 });
 
 export type TrainingRequest = zod.input<typeof TrainingRequest>;
 export type TrainingRequestOutput = zod.output<typeof TrainingRequest>;
 
+export const lastTrainingSizeMin = 1;
 export const lastTrainingSizeMax = 50;
 
 
 
 export const LastTraining = zod.object({
   "request": TrainingRequest,
-  "size": zod.int().min(1).max(lastTrainingSizeMax)
+  "size": zod.int().min(lastTrainingSizeMin).max(lastTrainingSizeMax)
 }).nullable();
 
 export type LastTraining = zod.input<typeof LastTraining>;
@@ -359,6 +367,7 @@ export const ProgressSection = zod.object({
 export type ProgressSection = zod.input<typeof ProgressSection>;
 export type ProgressSectionOutput = zod.output<typeof ProgressSection>;
 
+export const progressTypeTotalMin = 1;
 
 export const progressTypeCorrectMin = 0;
 
@@ -367,7 +376,7 @@ export const progressTypeCorrectMin = 0;
 export const ProgressType = zod.object({
   "section": Section,
   "questionType": QuestionType,
-  "total": zod.int().min(1),
+  "total": zod.int().min(progressTypeTotalMin),
   "correct": zod.int().min(progressTypeCorrectMin)
 });
 
@@ -424,6 +433,7 @@ export const Month = zod.string().regex(MonthRegExp);
 export type Month = zod.input<typeof Month>;
 export type MonthOutput = zod.output<typeof Month>;
 
+export const calendarDayDayMin = 1;
 export const calendarDayDayMax = 31;
 
 export const calendarDayMinutesMin = 0;
@@ -431,7 +441,7 @@ export const calendarDayMinutesMin = 0;
 
 
 export const CalendarDay = zod.object({
-  "day": zod.int().min(1).max(calendarDayDayMax),
+  "day": zod.int().min(calendarDayDayMin).max(calendarDayDayMax),
   "minutes": zod.int().min(calendarDayMinutesMin)
 });
 
@@ -455,10 +465,12 @@ export const ProgressCalendar = zod.object({
 export type ProgressCalendar = zod.input<typeof ProgressCalendar>;
 export type ProgressCalendarOutput = zod.output<typeof ProgressCalendar>;
 
+export const trainingHistoryItemQuestionTypesMin = 1;
 export const trainingHistoryItemQuestionTypesMax = 7;
 
 export const trainingHistoryItemDurationSecondsMin = 0;
 
+export const trainingHistoryItemSizeMin = 1;
 export const trainingHistoryItemSizeMax = 50;
 
 export const trainingHistoryItemAnsweredMin = 0;
@@ -472,12 +484,12 @@ export const trainingHistoryItemCorrectMax = 50;
 export const TrainingHistoryItem = zod.object({
   "id": zod.uuid(),
   "section": Section,
-  "questionTypes": zod.array(QuestionType).min(1).max(trainingHistoryItemQuestionTypesMax),
+  "questionTypes": zod.array(QuestionType).min(trainingHistoryItemQuestionTypesMin).max(trainingHistoryItemQuestionTypesMax),
   "mode": TrainingMode,
   "startedAt": zod.iso.datetime({"offset":true}),
   "finishedAt": zod.iso.datetime({"offset":true}).optional(),
   "durationSeconds": zod.int().min(trainingHistoryItemDurationSecondsMin).optional(),
-  "size": zod.int().min(1).max(trainingHistoryItemSizeMax),
+  "size": zod.int().min(trainingHistoryItemSizeMin).max(trainingHistoryItemSizeMax),
   "answered": zod.int().min(trainingHistoryItemAnsweredMin).max(trainingHistoryItemAnsweredMax),
   "correct": zod.int().min(trainingHistoryItemCorrectMin).max(trainingHistoryItemCorrectMax),
   "resumable": zod.boolean()
@@ -500,16 +512,18 @@ export const TrainingHistory = zod.object({
 export type TrainingHistory = zod.input<typeof TrainingHistory>;
 export type TrainingHistoryOutput = zod.output<typeof TrainingHistory>;
 
+export const wordListItemLemmaMin = 1;
 export const wordListItemLemmaMax = 128;
 
+export const wordListItemPartOfSpeechMin = 1;
 export const wordListItemPartOfSpeechMax = 128;
 
 
 
 export const WordListItem = zod.object({
   "id": zod.uuid(),
-  "lemma": zod.string().min(1).max(wordListItemLemmaMax),
-  "partOfSpeech": zod.string().min(1).max(wordListItemPartOfSpeechMax).optional()
+  "lemma": zod.string().min(wordListItemLemmaMin).max(wordListItemLemmaMax),
+  "partOfSpeech": zod.string().min(wordListItemPartOfSpeechMin).max(wordListItemPartOfSpeechMax).optional()
 });
 
 export type WordListItem = zod.input<typeof WordListItem>;
@@ -517,13 +531,14 @@ export type WordListItemOutput = zod.output<typeof WordListItem>;
 
 export const wordListWordsMax = 100;
 
+export const wordListNextCursorMin = 1;
 export const wordListNextCursorMax = 512;
 
 
 
 export const WordList = zod.object({
   "words": zod.array(WordListItem).max(wordListWordsMax),
-  "nextCursor": zod.string().min(1).max(wordListNextCursorMax).optional()
+  "nextCursor": zod.string().min(wordListNextCursorMin).max(wordListNextCursorMax).optional()
 });
 
 export type WordList = zod.input<typeof WordList>;
@@ -537,43 +552,53 @@ export const AudioKey = zod.string().regex(AudioKeyRegExp);
 export type AudioKey = zod.input<typeof AudioKey>;
 export type AudioKeyOutput = zod.output<typeof AudioKey>;
 
+export const wordSenseDefinitionMin = 1;
 export const wordSenseDefinitionMax = 4096;
 
+export const wordSenseTranslationMin = 1;
 export const wordSenseTranslationMax = 4096;
 
+export const wordSenseExampleMin = 1;
 export const wordSenseExampleMax = 4096;
 
+export const wordSenseExampleTranslationMin = 1;
 export const wordSenseExampleTranslationMax = 4096;
 
+export const wordSensePartOfSpeechMin = 1;
 export const wordSensePartOfSpeechMax = 128;
 
 
 
 export const WordSense = zod.object({
-  "definition": zod.string().min(1).max(wordSenseDefinitionMax),
-  "translation": zod.string().min(1).max(wordSenseTranslationMax),
-  "example": zod.string().min(1).max(wordSenseExampleMax).optional(),
-  "exampleTranslation": zod.string().min(1).max(wordSenseExampleTranslationMax).optional(),
+  "definition": zod.string().min(wordSenseDefinitionMin).max(wordSenseDefinitionMax),
+  "translation": zod.string().min(wordSenseTranslationMin).max(wordSenseTranslationMax),
+  "example": zod.string().min(wordSenseExampleMin).max(wordSenseExampleMax).optional(),
+  "exampleTranslation": zod.string().min(wordSenseExampleTranslationMin).max(wordSenseExampleTranslationMax).optional(),
   "definitionAudioKey": AudioKey.optional(),
   "exampleAudioKey": AudioKey.optional(),
-  "partOfSpeech": zod.string().min(1).max(wordSensePartOfSpeechMax).optional()
+  "partOfSpeech": zod.string().min(wordSensePartOfSpeechMin).max(wordSensePartOfSpeechMax).optional()
 });
 
 export type WordSense = zod.input<typeof WordSense>;
 export type WordSenseOutput = zod.output<typeof WordSense>;
 
+export const wordLemmaMin = 1;
 export const wordLemmaMax = 128;
 
+export const wordPartOfSpeechMin = 1;
 export const wordPartOfSpeechMax = 128;
 
+export const wordIpaMin = 1;
 export const wordIpaMax = 256;
 
 export const wordSensesMax = 100;
 
+export const wordSynonymsItemMin = 1;
 export const wordSynonymsItemMax = 128;
 
 export const wordSynonymsMax = 100;
 
+export const wordAntonymsItemMin = 1;
 export const wordAntonymsItemMax = 128;
 
 export const wordAntonymsMax = 100;
@@ -582,13 +607,13 @@ export const wordAntonymsMax = 100;
 
 export const Word = zod.object({
   "id": zod.uuid(),
-  "lemma": zod.string().min(1).max(wordLemmaMax),
-  "partOfSpeech": zod.string().min(1).max(wordPartOfSpeechMax).optional(),
-  "ipa": zod.string().min(1).max(wordIpaMax).optional(),
+  "lemma": zod.string().min(wordLemmaMin).max(wordLemmaMax),
+  "partOfSpeech": zod.string().min(wordPartOfSpeechMin).max(wordPartOfSpeechMax).optional(),
+  "ipa": zod.string().min(wordIpaMin).max(wordIpaMax).optional(),
   "audioKey": AudioKey.optional(),
   "senses": zod.array(WordSense).max(wordSensesMax),
-  "synonyms": zod.array(zod.string().min(1).max(wordSynonymsItemMax)).max(wordSynonymsMax),
-  "antonyms": zod.array(zod.string().min(1).max(wordAntonymsItemMax)).max(wordAntonymsMax),
+  "synonyms": zod.array(zod.string().min(wordSynonymsItemMin).max(wordSynonymsItemMax)).max(wordSynonymsMax),
+  "antonyms": zod.array(zod.string().min(wordAntonymsItemMin).max(wordAntonymsItemMax)).max(wordAntonymsMax),
   "inStudy": zod.boolean(),
   "known": zod.boolean()
 });
@@ -625,18 +650,24 @@ export const WordSessionRequest = zod.object({
 export type WordSessionRequest = zod.input<typeof WordSessionRequest>;
 export type WordSessionRequestOutput = zod.output<typeof WordSessionRequest>;
 
+export const wordCardLemmaMin = 1;
 export const wordCardLemmaMax = 128;
 
+export const wordCardPartOfSpeechMin = 1;
 export const wordCardPartOfSpeechMax = 128;
 
+export const wordCardIpaMin = 1;
 export const wordCardIpaMax = 256;
 
+export const wordCardSensesMin = 1;
 export const wordCardSensesMax = 100;
 
+export const wordCardSynonymsItemMin = 1;
 export const wordCardSynonymsItemMax = 128;
 
 export const wordCardSynonymsMax = 100;
 
+export const wordCardAntonymsItemMin = 1;
 export const wordCardAntonymsItemMax = 128;
 
 export const wordCardAntonymsMax = 100;
@@ -645,13 +676,13 @@ export const wordCardAntonymsMax = 100;
 
 export const WordCard = zod.object({
   "id": zod.uuid(),
-  "lemma": zod.string().min(1).max(wordCardLemmaMax),
-  "partOfSpeech": zod.string().min(1).max(wordCardPartOfSpeechMax).optional(),
-  "ipa": zod.string().min(1).max(wordCardIpaMax).optional(),
+  "lemma": zod.string().min(wordCardLemmaMin).max(wordCardLemmaMax),
+  "partOfSpeech": zod.string().min(wordCardPartOfSpeechMin).max(wordCardPartOfSpeechMax).optional(),
+  "ipa": zod.string().min(wordCardIpaMin).max(wordCardIpaMax).optional(),
   "audioKey": AudioKey.optional(),
-  "senses": zod.array(WordSense).min(1).max(wordCardSensesMax),
-  "synonyms": zod.array(zod.string().min(1).max(wordCardSynonymsItemMax)).max(wordCardSynonymsMax),
-  "antonyms": zod.array(zod.string().min(1).max(wordCardAntonymsItemMax)).max(wordCardAntonymsMax),
+  "senses": zod.array(WordSense).min(wordCardSensesMin).max(wordCardSensesMax),
+  "synonyms": zod.array(zod.string().min(wordCardSynonymsItemMin).max(wordCardSynonymsItemMax)).max(wordCardSynonymsMax),
+  "antonyms": zod.array(zod.string().min(wordCardAntonymsItemMin).max(wordCardAntonymsItemMax)).max(wordCardAntonymsMax),
   "isNew": zod.boolean()
 });
 
@@ -669,10 +700,13 @@ export const wordStepPositionMax = 49;
 export const wordStepSenseMin = 0;
 export const wordStepSenseMax = 99;
 
+export const wordStepPromptMin = 1;
 export const wordStepPromptMax = 4096;
 
+export const wordStepGapSentenceMin = 1;
 export const wordStepGapSentenceMax = 4096;
 
+export const wordStepOptionsItemMin = 1;
 export const wordStepOptionsItemMax = 4096;
 
 export const wordStepOptionsMin = 4;
@@ -681,15 +715,19 @@ export const wordStepOptionsMax = 4;
 export const wordStepAnswerIndexMin = 0;
 export const wordStepAnswerIndexMax = 3;
 
+export const wordStepLettersItemMin = 1;
 export const wordStepLettersItemMax = 1;
 
 export const wordStepLettersMin = 3;
 export const wordStepLettersMax = 20;
 
+export const wordStepAcceptedItemMin = 1;
 export const wordStepAcceptedItemMax = 4096;
 
+export const wordStepAcceptedMin = 1;
 export const wordStepAcceptedMax = 400;
 
+export const wordStepTilesItemMin = 1;
 export const wordStepTilesItemMax = 4096;
 
 export const wordStepTilesMin = 4;
@@ -708,13 +746,13 @@ export const WordStep = zod.object({
   "wordId": zod.uuid(),
   "kind": WordStepKind,
   "sense": zod.int().min(wordStepSenseMin).max(wordStepSenseMax).optional(),
-  "prompt": zod.string().min(1).max(wordStepPromptMax).optional(),
-  "gapSentence": zod.string().min(1).max(wordStepGapSentenceMax).optional(),
-  "options": zod.array(zod.string().min(1).max(wordStepOptionsItemMax)).min(wordStepOptionsMin).max(wordStepOptionsMax).optional(),
+  "prompt": zod.string().min(wordStepPromptMin).max(wordStepPromptMax).optional(),
+  "gapSentence": zod.string().min(wordStepGapSentenceMin).max(wordStepGapSentenceMax).optional(),
+  "options": zod.array(zod.string().min(wordStepOptionsItemMin).max(wordStepOptionsItemMax)).min(wordStepOptionsMin).max(wordStepOptionsMax).optional(),
   "answerIndex": zod.int().min(wordStepAnswerIndexMin).max(wordStepAnswerIndexMax).optional(),
-  "letters": zod.array(zod.string().min(1).max(wordStepLettersItemMax)).min(wordStepLettersMin).max(wordStepLettersMax).optional(),
-  "accepted": zod.array(zod.string().min(1).max(wordStepAcceptedItemMax)).min(1).max(wordStepAcceptedMax).optional(),
-  "tiles": zod.array(zod.string().min(1).max(wordStepTilesItemMax)).min(wordStepTilesMin).max(wordStepTilesMax).optional(),
+  "letters": zod.array(zod.string().min(wordStepLettersItemMin).max(wordStepLettersItemMax)).min(wordStepLettersMin).max(wordStepLettersMax).optional(),
+  "accepted": zod.array(zod.string().min(wordStepAcceptedItemMin).max(wordStepAcceptedItemMax)).min(wordStepAcceptedMin).max(wordStepAcceptedMax).optional(),
+  "tiles": zod.array(zod.string().min(wordStepTilesItemMin).max(wordStepTilesItemMax)).min(wordStepTilesMin).max(wordStepTilesMax).optional(),
   "tileOrder": zod.array(zod.int().min(wordStepTileOrderItemMin).max(wordStepTileOrderItemMax)).min(wordStepTileOrderMin).max(wordStepTileOrderMax).optional()
 });
 
@@ -729,6 +767,7 @@ export type WordVerdictOutput = zod.output<typeof WordVerdict>;
 export const wordAnswerResultPositionMin = 0;
 export const wordAnswerResultPositionMax = 49;
 
+export const wordAnswerResultAttemptMin = 1;
 export const wordAnswerResultAttemptMax = 100;
 
 export const wordAnswerResultValueMax = 512;
@@ -737,7 +776,7 @@ export const wordAnswerResultValueMax = 512;
 
 export const WordAnswerResult = zod.object({
   "position": zod.int().min(wordAnswerResultPositionMin).max(wordAnswerResultPositionMax),
-  "attempt": zod.int().min(1).max(wordAnswerResultAttemptMax),
+  "attempt": zod.int().min(wordAnswerResultAttemptMin).max(wordAnswerResultAttemptMax),
   "value": zod.string().max(wordAnswerResultValueMax),
   "hinted": zod.boolean(),
   "answeredAt": zod.iso.datetime({"offset":true}),
@@ -755,8 +794,10 @@ export const WordKnownMark = zod.object({
 export type WordKnownMark = zod.input<typeof WordKnownMark>;
 export type WordKnownMarkOutput = zod.output<typeof WordKnownMark>;
 
+export const wordSessionWordsMin = 1;
 export const wordSessionWordsMax = 10;
 
+export const wordSessionStepsMin = 1;
 export const wordSessionStepsMax = 50;
 
 export const wordSessionAnswersMax = 5000;
@@ -770,8 +811,8 @@ export const WordSession = zod.object({
   "exam": Exam,
   "startedAt": zod.iso.datetime({"offset":true}),
   "finishedAt": zod.iso.datetime({"offset":true}).optional(),
-  "words": zod.array(WordCard).min(1).max(wordSessionWordsMax),
-  "steps": zod.array(WordStep).min(1).max(wordSessionStepsMax),
+  "words": zod.array(WordCard).min(wordSessionWordsMin).max(wordSessionWordsMax),
+  "steps": zod.array(WordStep).min(wordSessionStepsMin).max(wordSessionStepsMax),
   "answers": zod.array(WordAnswerResult).max(wordSessionAnswersMax),
   "known": zod.array(WordKnownMark).max(wordSessionKnownMax)
 });
@@ -782,6 +823,7 @@ export type WordSessionOutput = zod.output<typeof WordSession>;
 export const wordAnswerPositionMin = 0;
 export const wordAnswerPositionMax = 49;
 
+export const wordAnswerAttemptMin = 1;
 export const wordAnswerAttemptMax = 100;
 
 export const wordAnswerValueMax = 512;
@@ -790,7 +832,7 @@ export const wordAnswerHintedDefault = false;
 
 export const WordAnswer = zod.object({
   "position": zod.int().min(wordAnswerPositionMin).max(wordAnswerPositionMax),
-  "attempt": zod.int().min(1).max(wordAnswerAttemptMax),
+  "attempt": zod.int().min(wordAnswerAttemptMin).max(wordAnswerAttemptMax),
   "value": zod.string().max(wordAnswerValueMax),
   "hinted": zod.boolean().default(wordAnswerHintedDefault),
   "answeredAt": zod.iso.datetime({"offset":true})
@@ -820,16 +862,18 @@ export const WordSessionFinish = zod.object({
 export type WordSessionFinish = zod.input<typeof WordSessionFinish>;
 export type WordSessionFinishOutput = zod.output<typeof WordSessionFinish>;
 
+export const wordResultLemmaMin = 1;
 export const wordResultLemmaMax = 128;
 
+export const wordResultTranslationMin = 1;
 export const wordResultTranslationMax = 4096;
 
 
 
 export const WordResult = zod.object({
   "wordId": zod.uuid(),
-  "lemma": zod.string().min(1).max(wordResultLemmaMax),
-  "translation": zod.string().min(1).max(wordResultTranslationMax),
+  "lemma": zod.string().min(wordResultLemmaMin).max(wordResultLemmaMax),
+  "translation": zod.string().min(wordResultTranslationMin).max(wordResultTranslationMax),
   "result": zod.enum(['learned', 'again', 'unfinished', 'known'])
 });
 
@@ -863,12 +907,13 @@ export const ExamChoice = zod.object({
 export type ExamChoice = zod.input<typeof ExamChoice>;
 export type ExamChoiceOutput = zod.output<typeof ExamChoice>;
 
+export const examInfoSectionsMin = 1;
 
 
 
 export const ExamInfo = zod.object({
   "id": Exam,
-  "sections": zod.array(Section).min(1)
+  "sections": zod.array(Section).min(examInfoSectionsMin)
 });
 
 export type ExamInfo = zod.input<typeof ExamInfo>;
@@ -886,6 +931,7 @@ export const StepState = zod.enum(['done', 'current', 'next']);
 export type StepState = zod.input<typeof StepState>;
 export type StepStateOutput = zod.output<typeof StepState>;
 
+export const todayStepMinutesMin = 1;
 export const todayStepMinutesMax = 240;
 
 
@@ -894,7 +940,7 @@ export const TodayStep = zod.object({
   "id": zod.string(),
   "section": Section,
   "title": zod.string(),
-  "minutes": zod.int().min(1).max(todayStepMinutesMax),
+  "minutes": zod.int().min(todayStepMinutesMin).max(todayStepMinutesMax),
   "state": StepState
 });
 
@@ -913,6 +959,7 @@ export const Today = zod.object({
 export type Today = zod.input<typeof Today>;
 export type TodayOutput = zod.output<typeof Today>;
 
+export const clientErrorMessageMin = 1;
 export const clientErrorMessageMax = 2000;
 
 export const clientErrorStackMax = 16000;
@@ -921,17 +968,18 @@ export const clientErrorRouteMax = 512;
 
 export const clientErrorRequestIdMax = 64;
 
+export const clientErrorAppVersionMin = 1;
 export const clientErrorAppVersionMax = 64;
 
 
 
 export const ClientError = zod.object({
-  "message": zod.string().min(1).max(clientErrorMessageMax),
+  "message": zod.string().min(clientErrorMessageMin).max(clientErrorMessageMax),
   "stack": zod.string().max(clientErrorStackMax).optional(),
   "route": zod.string().max(clientErrorRouteMax).optional(),
   "requestId": zod.string().max(clientErrorRequestIdMax).optional(),
   "clientKind": ClientKind,
-  "appVersion": zod.string().min(1).max(clientErrorAppVersionMax),
+  "appVersion": zod.string().min(clientErrorAppVersionMin).max(clientErrorAppVersionMax),
   "occurredAt": zod.iso.datetime({"offset":true})
 });
 
@@ -993,6 +1041,7 @@ export const TrainingTopic = zod.object({
 export type TrainingTopic = zod.input<typeof TrainingTopic>;
 export type TrainingTopicOutput = zod.output<typeof TrainingTopic>;
 
+export const trainingTypePaceSecondsMin = 1;
 
 export const trainingTypeTopicsMax = 100;
 
@@ -1001,7 +1050,7 @@ export const trainingTypeTopicsMax = 100;
 export const TrainingType = zod.object({
   "section": Section,
   "questionType": QuestionType,
-  "paceSeconds": zod.int().min(1),
+  "paceSeconds": zod.int().min(trainingTypePaceSecondsMin),
   "topics": zod.array(TrainingTopic).max(trainingTypeTopicsMax)
 });
 
@@ -1024,6 +1073,7 @@ export const trainingOptionsTypesMax = 20;
 
 export const trainingOptionsPresetsMax = 10;
 
+export const trainingOptionsMaxQuestionsMin = 1;
 
 
 
@@ -1031,7 +1081,7 @@ export const TrainingOptions = zod.object({
   "exam": Exam.optional(),
   "types": zod.array(TrainingType).max(trainingOptionsTypesMax),
   "presets": zod.array(TrainingPreset).max(trainingOptionsPresetsMax),
-  "maxQuestions": zod.int().min(1)
+  "maxQuestions": zod.int().min(trainingOptionsMaxQuestionsMin)
 });
 
 export type TrainingOptions = zod.input<typeof TrainingOptions>;
@@ -1090,8 +1140,10 @@ export type ExplanationOutput = zod.output<typeof Explanation>;
 export const numericEntryDecimalPlacesMin = 0;
 export const numericEntryDecimalPlacesMax = 12;
 
+export const numericEntryUnitBeforeMin = 1;
 export const numericEntryUnitBeforeMax = 16;
 
+export const numericEntryUnitAfterMin = 1;
 export const numericEntryUnitAfterMax = 16;
 
 
@@ -1099,88 +1151,101 @@ export const numericEntryUnitAfterMax = 16;
 export const NumericEntry = zod.object({
   "format": zod.enum(['number', 'fraction']),
   "decimalPlaces": zod.int().min(numericEntryDecimalPlacesMin).max(numericEntryDecimalPlacesMax).optional(),
-  "unitBefore": zod.string().min(1).max(numericEntryUnitBeforeMax).optional(),
-  "unitAfter": zod.string().min(1).max(numericEntryUnitAfterMax).optional()
+  "unitBefore": zod.string().min(numericEntryUnitBeforeMin).max(numericEntryUnitBeforeMax).optional(),
+  "unitAfter": zod.string().min(numericEntryUnitAfterMin).max(numericEntryUnitAfterMax).optional()
 });
 
 export type NumericEntry = zod.input<typeof NumericEntry>;
 export type NumericEntryOutput = zod.output<typeof NumericEntry>;
 
+export const numericAnswerNumberMin = 1;
 export const numericAnswerNumberMax = 128;
 
+export const numericAnswerNumeratorMin = 1;
 export const numericAnswerNumeratorMax = 128;
 
+export const numericAnswerDenominatorMin = 1;
 export const numericAnswerDenominatorMax = 128;
 
 
 
 export const NumericAnswer = zod.object({
-  "number": zod.string().min(1).max(numericAnswerNumberMax).optional(),
-  "numerator": zod.string().min(1).max(numericAnswerNumeratorMax).optional(),
-  "denominator": zod.string().min(1).max(numericAnswerDenominatorMax).optional()
+  "number": zod.string().min(numericAnswerNumberMin).max(numericAnswerNumberMax).optional(),
+  "numerator": zod.string().min(numericAnswerNumeratorMin).max(numericAnswerNumeratorMax).optional(),
+  "denominator": zod.string().min(numericAnswerDenominatorMin).max(numericAnswerDenominatorMax).optional()
 });
 
 export type NumericAnswer = zod.input<typeof NumericAnswer>;
 export type NumericAnswerOutput = zod.output<typeof NumericAnswer>;
 
+export const passageSentenceIdMin = 1;
 export const passageSentenceIdMax = 16;
 
+export const passageSentenceTextMin = 1;
 export const passageSentenceTextMax = 4000;
 
 
 
 export const PassageSentence = zod.object({
-  "id": zod.string().min(1).max(passageSentenceIdMax),
-  "text": zod.string().min(1).max(passageSentenceTextMax)
+  "id": zod.string().min(passageSentenceIdMin).max(passageSentenceIdMax),
+  "text": zod.string().min(passageSentenceTextMin).max(passageSentenceTextMax)
 });
 
 export type PassageSentence = zod.input<typeof PassageSentence>;
 export type PassageSentenceOutput = zod.output<typeof PassageSentence>;
 
+export const passageParagraphSentencesMin = 1;
 export const passageParagraphSentencesMax = 50;
 
 
 
 export const PassageParagraph = zod.object({
-  "sentences": zod.array(PassageSentence).min(1).max(passageParagraphSentencesMax)
+  "sentences": zod.array(PassageSentence).min(passageParagraphSentencesMin).max(passageParagraphSentencesMax)
 });
 
 export type PassageParagraph = zod.input<typeof PassageParagraph>;
 export type PassageParagraphOutput = zod.output<typeof PassageParagraph>;
 
+export const passageIdMin = 1;
 export const passageIdMax = 64;
 
+export const passageParagraphsMin = 1;
 export const passageParagraphsMax = 20;
 
 
 
 export const Passage = zod.object({
-  "id": zod.string().min(1).max(passageIdMax),
-  "paragraphs": zod.array(PassageParagraph).min(1).max(passageParagraphsMax)
+  "id": zod.string().min(passageIdMin).max(passageIdMax),
+  "paragraphs": zod.array(PassageParagraph).min(passageParagraphsMin).max(passageParagraphsMax)
 });
 
 export type Passage = zod.input<typeof Passage>;
 export type PassageOutput = zod.output<typeof Passage>;
 
+export const dataSeriesIdMin = 1;
 export const dataSeriesIdMax = 16;
 
+export const dataSeriesLabelMin = 1;
 export const dataSeriesLabelMax = 200;
 
+export const dataSeriesValuesMin = 1;
 export const dataSeriesValuesMax = 100;
 
 
 
 export const DataSeries = zod.object({
-  "id": zod.string().min(1).max(dataSeriesIdMax),
-  "label": zod.string().min(1).max(dataSeriesLabelMax),
-  "values": zod.array(zod.number()).min(1).max(dataSeriesValuesMax)
+  "id": zod.string().min(dataSeriesIdMin).max(dataSeriesIdMax),
+  "label": zod.string().min(dataSeriesLabelMin).max(dataSeriesLabelMax),
+  "values": zod.array(zod.number()).min(dataSeriesValuesMin).max(dataSeriesValuesMax)
 });
 
 export type DataSeries = zod.input<typeof DataSeries>;
 export type DataSeriesOutput = zod.output<typeof DataSeries>;
 
+export const dataFigureIdMin = 1;
 export const dataFigureIdMax = 64;
 
+export const dataFigureTitleMin = 1;
 export const dataFigureTitleMax = 200;
 
 export const dataFigureXLabelMax = 200;
@@ -1189,26 +1254,30 @@ export const dataFigureYLabelMax = 200;
 
 export const dataFigureUnitMax = 100;
 
+export const dataFigureCategoriesItemMin = 1;
 export const dataFigureCategoriesItemMax = 200;
 
+export const dataFigureCategoriesMin = 1;
 export const dataFigureCategoriesMax = 100;
 
+export const dataFigureSeriesMin = 1;
 export const dataFigureSeriesMax = 20;
 
+export const dataFigureDescriptionMin = 1;
 export const dataFigureDescriptionMax = 8000;
 
 
 
 export const DataFigure = zod.object({
-  "id": zod.string().min(1).max(dataFigureIdMax),
+  "id": zod.string().min(dataFigureIdMin).max(dataFigureIdMax),
   "kind": zod.enum(['bar', 'line', 'table']),
-  "title": zod.string().min(1).max(dataFigureTitleMax),
+  "title": zod.string().min(dataFigureTitleMin).max(dataFigureTitleMax),
   "xLabel": zod.string().max(dataFigureXLabelMax),
   "yLabel": zod.string().max(dataFigureYLabelMax),
   "unit": zod.string().max(dataFigureUnitMax),
-  "categories": zod.array(zod.string().min(1).max(dataFigureCategoriesItemMax)).min(1).max(dataFigureCategoriesMax),
-  "series": zod.array(DataSeries).min(1).max(dataFigureSeriesMax),
-  "description": zod.string().min(1).max(dataFigureDescriptionMax)
+  "categories": zod.array(zod.string().min(dataFigureCategoriesItemMin).max(dataFigureCategoriesItemMax)).min(dataFigureCategoriesMin).max(dataFigureCategoriesMax),
+  "series": zod.array(DataSeries).min(dataFigureSeriesMin).max(dataFigureSeriesMax),
+  "description": zod.string().min(dataFigureDescriptionMin).max(dataFigureDescriptionMax)
 });
 
 export type DataFigure = zod.input<typeof DataFigure>;
@@ -1233,6 +1302,7 @@ export const questionAnswerItemMax = 16;
 export const questionAnswerMin = 0;
 export const questionAnswerMax = 10;
 
+export const questionTheoryMinutesMin = 1;
 export const questionTheoryMinutesMax = 8;
 
 
@@ -1257,7 +1327,7 @@ export const Question = zod.object({
   "figure": DataFigure.optional(),
   "explanation": Explanation,
   "hasTheory": zod.boolean().optional(),
-  "theoryMinutes": zod.int().min(1).max(questionTheoryMinutesMax).optional()
+  "theoryMinutes": zod.int().min(questionTheoryMinutesMin).max(questionTheoryMinutesMax).optional()
 });
 
 export type Question = zod.input<typeof Question>;
@@ -1270,6 +1340,7 @@ export const givenAnswerOptionIdsItemMax = 16;
 
 export const givenAnswerOptionIdsMax = 10;
 
+export const givenAnswerSentenceIdMin = 1;
 export const givenAnswerSentenceIdMax = 16;
 
 export const givenAnswerElapsedMsMin = 0;
@@ -1281,7 +1352,7 @@ export const GivenAnswer = zod.object({
   "position": zod.int().min(givenAnswerPositionMin).max(givenAnswerPositionMax),
   "optionIds": zod.array(zod.string().max(givenAnswerOptionIdsItemMax)).max(givenAnswerOptionIdsMax),
   "numericAnswer": NumericAnswer.optional(),
-  "sentenceId": zod.string().min(1).max(givenAnswerSentenceIdMax).optional(),
+  "sentenceId": zod.string().min(givenAnswerSentenceIdMin).max(givenAnswerSentenceIdMax).optional(),
   "dontKnow": zod.boolean(),
   "flagged": zod.boolean(),
   "answeredAt": zod.iso.datetime({"offset":true}),
@@ -1306,9 +1377,12 @@ export const TrainingItem = zod.object({
 export type TrainingItem = zod.input<typeof TrainingItem>;
 export type TrainingItemOutput = zod.output<typeof TrainingItem>;
 
+export const trainingSessionQuestionTypesMin = 1;
 export const trainingSessionQuestionTypesMax = 7;
 
+export const trainingSessionTimeLimitSecondsMin = 1;
 
+export const trainingSessionItemsMin = 1;
 export const trainingSessionItemsMax = 50;
 
 
@@ -1318,24 +1392,25 @@ export const TrainingSession = zod.object({
   "exam": Exam.optional(),
   "mode": TrainingMode,
   "section": Section,
-  "questionTypes": zod.array(QuestionType).min(1).max(trainingSessionQuestionTypesMax),
+  "questionTypes": zod.array(QuestionType).min(trainingSessionQuestionTypesMin).max(trainingSessionQuestionTypesMax),
   "startedAt": zod.iso.datetime({"offset":true}),
   "serverNow": zod.iso.datetime({"offset":true}).optional(),
-  "timeLimitSeconds": zod.int().min(1).optional(),
+  "timeLimitSeconds": zod.int().min(trainingSessionTimeLimitSecondsMin).optional(),
   "finishedAt": zod.iso.datetime({"offset":true}).optional(),
   "timedOut": zod.boolean().optional(),
-  "items": zod.array(TrainingItem).min(1).max(trainingSessionItemsMax)
+  "items": zod.array(TrainingItem).min(trainingSessionItemsMin).max(trainingSessionItemsMax)
 });
 
 export type TrainingSession = zod.input<typeof TrainingSession>;
 export type TrainingSessionOutput = zod.output<typeof TrainingSession>;
 
+export const answerBatchAnswersMin = 1;
 export const answerBatchAnswersMax = 50;
 
 
 
 export const AnswerBatch = zod.object({
-  "answers": zod.array(GivenAnswer).min(1).max(answerBatchAnswersMax)
+  "answers": zod.array(GivenAnswer).min(answerBatchAnswersMin).max(answerBatchAnswersMax)
 });
 
 export type AnswerBatch = zod.input<typeof AnswerBatch>;
@@ -1349,11 +1424,13 @@ export const TrainingFinish = zod.object({
 export type TrainingFinish = zod.input<typeof TrainingFinish>;
 export type TrainingFinishOutput = zod.output<typeof TrainingFinish>;
 
+export const topicToReviewMistakesMin = 1;
 
 export const topicToReviewPositionsItemMin = 0;
 
 export const topicToReviewPositionsMax = 50;
 
+export const topicToReviewTheoryMinutesMin = 1;
 export const topicToReviewTheoryMinutesMax = 8;
 
 
@@ -1361,10 +1438,10 @@ export const topicToReviewTheoryMinutesMax = 8;
 export const TopicToReview = zod.object({
   "topicId": TopicId,
   "title": LocalizedText,
-  "mistakes": zod.int().min(1),
+  "mistakes": zod.int().min(topicToReviewMistakesMin),
   "positions": zod.array(zod.int().min(topicToReviewPositionsItemMin)).max(topicToReviewPositionsMax),
   "hasTheory": zod.boolean().optional(),
-  "theoryMinutes": zod.int().min(1).max(topicToReviewTheoryMinutesMax).optional()
+  "theoryMinutes": zod.int().min(topicToReviewTheoryMinutesMin).max(topicToReviewTheoryMinutesMax).optional()
 });
 
 export type TopicToReview = zod.input<typeof TopicToReview>;
@@ -1372,6 +1449,7 @@ export type TopicToReviewOutput = zod.output<typeof TopicToReview>;
 
 export const trainingSummaryCorrectMin = 0;
 
+export const trainingSummaryTotalMin = 1;
 
 export const trainingSummaryUnansweredMin = 0;
 
@@ -1383,7 +1461,7 @@ export const trainingSummaryReviewMax = 3;
 
 export const TrainingSummary = zod.object({
   "correct": zod.int().min(trainingSummaryCorrectMin),
-  "total": zod.int().min(1),
+  "total": zod.int().min(trainingSummaryTotalMin),
   "unanswered": zod.int().min(trainingSummaryUnansweredMin),
   "durationSeconds": zod.int().min(trainingSummaryDurationSecondsMin),
   "review": zod.array(TopicToReview).max(trainingSummaryReviewMax)
@@ -1392,41 +1470,47 @@ export const TrainingSummary = zod.object({
 export type TrainingSummary = zod.input<typeof TrainingSummary>;
 export type TrainingSummaryOutput = zod.output<typeof TrainingSummary>;
 
+export const theoryTableRowCellsMin = 1;
 export const theoryTableRowCellsMax = 6;
 
 
 
 export const TheoryTableRow = zod.object({
-  "cells": zod.array(LocalizedText).min(1).max(theoryTableRowCellsMax)
+  "cells": zod.array(LocalizedText).min(theoryTableRowCellsMin).max(theoryTableRowCellsMax)
 });
 
 export type TheoryTableRow = zod.input<typeof TheoryTableRow>;
 export type TheoryTableRowOutput = zod.output<typeof TheoryTableRow>;
 
+export const theoryBlockKindMin = 1;
 export const theoryBlockKindMax = 32;
 
 export const theoryBlockItemsMin = 2;
 export const theoryBlockItemsMax = 6;
 
+export const theoryBlockHeadMin = 1;
 export const theoryBlockHeadMax = 6;
 
+export const theoryBlockRowsMin = 1;
 export const theoryBlockRowsMax = 20;
 
+export const theoryBlockPromptMin = 1;
 export const theoryBlockPromptMax = 4000;
 
+export const theoryBlockSvgMin = 1;
 export const theoryBlockSvgMax = 20000;
 
 
 
 export const TheoryBlock = zod.object({
-  "kind": zod.string().min(1).max(theoryBlockKindMax),
+  "kind": zod.string().min(theoryBlockKindMin).max(theoryBlockKindMax),
   "text": LocalizedText.optional(),
   "items": zod.array(LocalizedText).min(theoryBlockItemsMin).max(theoryBlockItemsMax).optional(),
-  "head": zod.array(LocalizedText).min(1).max(theoryBlockHeadMax).optional(),
-  "rows": zod.array(TheoryTableRow).min(1).max(theoryBlockRowsMax).optional(),
-  "prompt": zod.string().min(1).max(theoryBlockPromptMax).optional(),
+  "head": zod.array(LocalizedText).min(theoryBlockHeadMin).max(theoryBlockHeadMax).optional(),
+  "rows": zod.array(TheoryTableRow).min(theoryBlockRowsMin).max(theoryBlockRowsMax).optional(),
+  "prompt": zod.string().min(theoryBlockPromptMin).max(theoryBlockPromptMax).optional(),
   "solution": LocalizedText.optional(),
-  "svg": zod.string().min(1).max(theoryBlockSvgMax).optional(),
+  "svg": zod.string().min(theoryBlockSvgMin).max(theoryBlockSvgMax).optional(),
   "alt": LocalizedText.optional(),
   "caption": LocalizedText.optional(),
   "question": Question.optional()
@@ -1451,8 +1535,10 @@ export const TheorySection = zod.object({
 export type TheorySection = zod.input<typeof TheorySection>;
 export type TheorySectionOutput = zod.output<typeof TheorySection>;
 
+export const theoryArticleMinutesMin = 1;
 export const theoryArticleMinutesMax = 8;
 
+export const theoryArticleSectionsMin = 1;
 export const theoryArticleSectionsMax = 3;
 
 
@@ -1461,8 +1547,8 @@ export const TheoryArticle = zod.object({
   "topicId": TopicId,
   "title": LocalizedText,
   "section": Section,
-  "minutes": zod.int().min(1).max(theoryArticleMinutesMax),
-  "sections": zod.array(TheorySection).min(1).max(theoryArticleSectionsMax)
+  "minutes": zod.int().min(theoryArticleMinutesMin).max(theoryArticleMinutesMax),
+  "sections": zod.array(TheorySection).min(theoryArticleSectionsMin).max(theoryArticleSectionsMax)
 });
 
 export type TheoryArticle = zod.input<typeof TheoryArticle>;
@@ -1505,13 +1591,14 @@ export type MockStageOutput = zod.output<typeof MockStage>;
 export const mockPartInfoQuestionsMin = 0;
 export const mockPartInfoQuestionsMax = 15;
 
+export const mockPartInfoTimeLimitSecondsMin = 1;
 
 
 
 export const MockPartInfo = zod.object({
   "part": MockPartName,
   "questions": zod.int().min(mockPartInfoQuestionsMin).max(mockPartInfoQuestionsMax),
-  "timeLimitSeconds": zod.int().min(1)
+  "timeLimitSeconds": zod.int().min(mockPartInfoTimeLimitSecondsMin)
 });
 
 export type MockPartInfo = zod.input<typeof MockPartInfo>;
@@ -1600,12 +1687,13 @@ export const MockCatalog = zod.object({
 export type MockCatalog = zod.input<typeof MockCatalog>;
 export type MockCatalogOutput = zod.output<typeof MockCatalog>;
 
+export const mockStartFormIdMin = 1;
 export const mockStartFormIdMax = 64;
 
 
 
 export const MockStart = zod.object({
-  "formId": zod.string().min(1).max(mockStartFormIdMax),
+  "formId": zod.string().min(mockStartFormIdMin).max(mockStartFormIdMax),
   "scope": MockScope
 });
 
@@ -1653,6 +1741,7 @@ export const mockGivenAnswerOptionIdsItemMax = 16;
 
 export const mockGivenAnswerOptionIdsMax = 10;
 
+export const mockGivenAnswerSentenceIdMin = 1;
 export const mockGivenAnswerSentenceIdMax = 16;
 
 export const mockGivenAnswerElapsedMsMin = 0;
@@ -1664,7 +1753,7 @@ export const MockGivenAnswer = zod.object({
   "position": zod.int().min(mockGivenAnswerPositionMin).max(mockGivenAnswerPositionMax),
   "optionIds": zod.array(zod.string().max(mockGivenAnswerOptionIdsItemMax)).max(mockGivenAnswerOptionIdsMax),
   "numericAnswer": NumericAnswer.optional(),
-  "sentenceId": zod.string().min(1).max(mockGivenAnswerSentenceIdMax).optional(),
+  "sentenceId": zod.string().min(mockGivenAnswerSentenceIdMin).max(mockGivenAnswerSentenceIdMax).optional(),
   "flagged": zod.boolean(),
   "answeredAt": zod.iso.datetime({"offset":true}),
   "elapsedMs": zod.int().min(mockGivenAnswerElapsedMsMin).max(mockGivenAnswerElapsedMsMax)
@@ -1728,6 +1817,7 @@ export const MockEssayPart = zod.object({
 export type MockEssayPart = zod.input<typeof MockEssayPart>;
 export type MockEssayPartOutput = zod.output<typeof MockEssayPart>;
 
+export const mockPartTimeLimitSecondsMin = 1;
 
 export const mockPartQuestionsMin = 0;
 export const mockPartQuestionsMax = 15;
@@ -1740,7 +1830,7 @@ export const MockPart = zod.object({
   "part": MockPartName,
   "status": MockPartStatus,
   "stage": MockStage.optional(),
-  "timeLimitSeconds": zod.int().min(1),
+  "timeLimitSeconds": zod.int().min(mockPartTimeLimitSecondsMin),
   "questions": zod.int().min(mockPartQuestionsMin).max(mockPartQuestionsMax),
   "startedAt": zod.iso.datetime({"offset":true}).optional(),
   "deadline": zod.iso.datetime({"offset":true}).optional(),
@@ -1757,6 +1847,7 @@ export const mockAttemptFormIdMax = 64;
 
 export const mockAttemptTitleMax = 100;
 
+export const mockAttemptPartsMin = 1;
 export const mockAttemptPartsMax = 5;
 
 
@@ -1770,18 +1861,19 @@ export const MockAttempt = zod.object({
   "finishedAt": zod.iso.datetime({"offset":true}).optional(),
   "abandoned": zod.boolean(),
   "serverNow": zod.iso.datetime({"offset":true}),
-  "parts": zod.array(MockPart).min(1).max(mockAttemptPartsMax)
+  "parts": zod.array(MockPart).min(mockAttemptPartsMin).max(mockAttemptPartsMax)
 });
 
 export type MockAttempt = zod.input<typeof MockAttempt>;
 export type MockAttemptOutput = zod.output<typeof MockAttempt>;
 
+export const mockAnswerBatchAnswersMin = 1;
 export const mockAnswerBatchAnswersMax = 15;
 
 
 
 export const MockAnswerBatch = zod.object({
-  "answers": zod.array(MockGivenAnswer).min(1).max(mockAnswerBatchAnswersMax)
+  "answers": zod.array(MockGivenAnswer).min(mockAnswerBatchAnswersMin).max(mockAnswerBatchAnswersMax)
 });
 
 export type MockAnswerBatch = zod.input<typeof MockAnswerBatch>;
@@ -1919,6 +2011,7 @@ export type EssayKindOutput = zod.output<typeof EssayKind>;
 
 export const essayStartTopicIdMax = 64;
 
+export const essayStartClaimMin = 1;
 export const essayStartClaimMax = 1000;
 
 export const essayStartInstructionsMax = 1000;
@@ -1928,7 +2021,7 @@ export const essayStartInstructionsMax = 1000;
 export const EssayStart = zod.object({
   "topicId": zod.string().max(essayStartTopicIdMax).optional(),
   "random": zod.boolean().optional(),
-  "claim": zod.string().min(1).max(essayStartClaimMax).optional(),
+  "claim": zod.string().min(essayStartClaimMin).max(essayStartClaimMax).optional(),
   "instructions": zod.string().max(essayStartInstructionsMax).optional(),
   "timed": zod.boolean()
 });
@@ -1998,6 +2091,7 @@ export const essayScoreTipsMax = 3;
 export const essayScoreMinutesMin = 0;
 export const essayScoreMinutesMax = 1440;
 
+export const essayScoreIgnoredFragmentsItemMin = 1;
 export const essayScoreIgnoredFragmentsItemMax = 300;
 
 export const essayScoreIgnoredFragmentsMax = 5;
@@ -2014,7 +2108,7 @@ export const EssayScore = zod.object({
   "tips": zod.array(EssayTip).max(essayScoreTipsMax),
   "minutes": zod.int().min(essayScoreMinutesMin).max(essayScoreMinutesMax).optional(),
   "overTime": zod.boolean(),
-  "ignoredFragments": zod.array(zod.string().min(1).max(essayScoreIgnoredFragmentsItemMax)).max(essayScoreIgnoredFragmentsMax).optional()
+  "ignoredFragments": zod.array(zod.string().min(essayScoreIgnoredFragmentsItemMin).max(essayScoreIgnoredFragmentsItemMax)).max(essayScoreIgnoredFragmentsMax).optional()
 });
 
 export type EssayScore = zod.input<typeof EssayScore>;
@@ -2051,18 +2145,20 @@ export type EssayRewriteOutput = zod.output<typeof EssayRewrite>;
 export const essayRewriteRequestParagraphMin = 0;
 export const essayRewriteRequestParagraphMax = 199;
 
+export const essayRewriteRequestTextMin = 1;
 export const essayRewriteRequestTextMax = 5000;
 
 
 
 export const EssayRewriteRequest = zod.object({
   "paragraph": zod.int().min(essayRewriteRequestParagraphMin).max(essayRewriteRequestParagraphMax),
-  "text": zod.string().min(1).max(essayRewriteRequestTextMax)
+  "text": zod.string().min(essayRewriteRequestTextMin).max(essayRewriteRequestTextMax)
 });
 
 export type EssayRewriteRequest = zod.input<typeof EssayRewriteRequest>;
 export type EssayRewriteRequestOutput = zod.output<typeof EssayRewriteRequest>;
 
+export const essayRevisionMin = 1;
 
 export const essayClaimMax = 2000;
 
@@ -2079,7 +2175,7 @@ export const essayRewritesMax = 200;
 export const Essay = zod.object({
   "id": zod.uuid(),
   "kind": EssayKind,
-  "revision": zod.int().min(1).optional(),
+  "revision": zod.int().min(essayRevisionMin).optional(),
   "topicId": zod.string().optional(),
   "claim": zod.string().max(essayClaimMax),
   "instructions": zod.string().max(essayInstructionsMax),
@@ -2107,13 +2203,14 @@ export type EssayEvaluatedOutput = zod.output<typeof EssayEvaluated>;
 
 export const essayRewrittenBodyMax = 20000;
 
+export const essayRewrittenRevisionMin = 1;
 
 
 
 export const EssayRewritten = zod.object({
   "rewrite": EssayRewrite,
   "body": zod.string().max(essayRewrittenBodyMax),
-  "revision": zod.int().min(1).optional(),
+  "revision": zod.int().min(essayRewrittenRevisionMin).optional(),
   "quota": EssayQuota
 });
 
@@ -2203,60 +2300,67 @@ export const MockResult = zod.object({
 
 export type MockResult = zod.input<typeof MockResult>;
 export type MockResultOutput = zod.output<typeof MockResult>;
+export const getHomeParamsTzMin = 1;
 export const getHomeParamsTzMax = 100;
 
+export const getHomeParamsTypesMin = 1;
 export const getHomeParamsTypesMax = 20;
 
 
 export const GetHomeParams = zod.object({
   "exam": Exam.optional(),
-  "tz": zod.string().min(1).max(getHomeParamsTzMax),
-  "types": zod.array(QuestionType).min(1).max(getHomeParamsTypesMax).optional()
+  "tz": zod.string().min(getHomeParamsTzMin).max(getHomeParamsTzMax),
+  "types": zod.array(QuestionType).min(getHomeParamsTypesMin).max(getHomeParamsTypesMax).optional()
 })
 
 export type GetHomeParams = zod.input<typeof GetHomeParams>;
 export type GetHomeParamsOutput = zod.output<typeof GetHomeParams>;
 
+export const getHomeHeadersXTrainingCapabilitiesMin = 1;
 export const getHomeHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const GetHomeHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(getHomeHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(getHomeHeadersXTrainingCapabilitiesMin).max(getHomeHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type GetHomeHeaders = zod.input<typeof GetHomeHeaders>;
 export type GetHomeHeadersOutput = zod.output<typeof GetHomeHeaders>;
 
+export const getProgressParamsTzMin = 1;
 export const getProgressParamsTzMax = 100;
 
+export const getProgressParamsTypesMin = 1;
 export const getProgressParamsTypesMax = 20;
 
 
 export const GetProgressParams = zod.object({
   "exam": Exam,
-  "tz": zod.string().min(1).max(getProgressParamsTzMax),
-  "types": zod.array(QuestionType).min(1).max(getProgressParamsTypesMax).optional()
+  "tz": zod.string().min(getProgressParamsTzMin).max(getProgressParamsTzMax),
+  "types": zod.array(QuestionType).min(getProgressParamsTypesMin).max(getProgressParamsTypesMax).optional()
 })
 
 export type GetProgressParams = zod.input<typeof GetProgressParams>;
 export type GetProgressParamsOutput = zod.output<typeof GetProgressParams>;
 
+export const getProgressHeadersXTrainingCapabilitiesMin = 1;
 export const getProgressHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const GetProgressHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(getProgressHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(getProgressHeadersXTrainingCapabilitiesMin).max(getProgressHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type GetProgressHeaders = zod.input<typeof GetProgressHeaders>;
 export type GetProgressHeadersOutput = zod.output<typeof GetProgressHeaders>;
 
+export const getProgressCalendarParamsTzMin = 1;
 export const getProgressCalendarParamsTzMax = 100;
 
 
 export const GetProgressCalendarParams = zod.object({
   "exam": Exam,
-  "tz": zod.string().min(1).max(getProgressCalendarParamsTzMax),
+  "tz": zod.string().min(getProgressCalendarParamsTzMin).max(getProgressCalendarParamsTzMax),
   "month": Month
 })
 
@@ -2264,26 +2368,29 @@ export type GetProgressCalendarParams = zod.input<typeof GetProgressCalendarPara
 export type GetProgressCalendarParamsOutput = zod.output<typeof GetProgressCalendarParams>;
 
 export const getTrainingHistoryParamsLimitDefault = 20;
+export const getTrainingHistoryParamsLimitMin = 1;
 export const getTrainingHistoryParamsLimitMax = 50;
 
+export const getTrainingHistoryParamsCursorMin = 1;
 export const getTrainingHistoryParamsCursorMax = 200;
 
 
 export const GetTrainingHistoryParams = zod.object({
   "exam": Exam,
   "section": Section.optional(),
-  "limit": zod.int().min(1).max(getTrainingHistoryParamsLimitMax).default(getTrainingHistoryParamsLimitDefault),
-  "cursor": zod.string().min(1).max(getTrainingHistoryParamsCursorMax).optional()
+  "limit": zod.int().min(getTrainingHistoryParamsLimitMin).max(getTrainingHistoryParamsLimitMax).default(getTrainingHistoryParamsLimitDefault),
+  "cursor": zod.string().min(getTrainingHistoryParamsCursorMin).max(getTrainingHistoryParamsCursorMax).optional()
 })
 
 export type GetTrainingHistoryParams = zod.input<typeof GetTrainingHistoryParams>;
 export type GetTrainingHistoryParamsOutput = zod.output<typeof GetTrainingHistoryParams>;
 
+export const getTrainingHistoryHeadersXTrainingCapabilitiesMin = 1;
 export const getTrainingHistoryHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const GetTrainingHistoryHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(getTrainingHistoryHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(getTrainingHistoryHeadersXTrainingCapabilitiesMin).max(getTrainingHistoryHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type GetTrainingHistoryHeaders = zod.input<typeof GetTrainingHistoryHeaders>;
@@ -2292,16 +2399,18 @@ export type GetTrainingHistoryHeadersOutput = zod.output<typeof GetTrainingHisto
 export const getWordsParamsQMax = 128;
 
 export const getWordsParamsLimitDefault = 50;
+export const getWordsParamsLimitMin = 1;
 export const getWordsParamsLimitMax = 100;
 
+export const getWordsParamsAfterMin = 1;
 export const getWordsParamsAfterMax = 512;
 
 
 export const GetWordsParams = zod.object({
   "exam": zod.enum(['gre', 'toefl']),
   "q": zod.string().max(getWordsParamsQMax).optional(),
-  "limit": zod.int().min(1).max(getWordsParamsLimitMax).default(getWordsParamsLimitDefault),
-  "after": zod.string().min(1).max(getWordsParamsAfterMax).optional()
+  "limit": zod.int().min(getWordsParamsLimitMin).max(getWordsParamsLimitMax).default(getWordsParamsLimitDefault),
+  "after": zod.string().min(getWordsParamsAfterMin).max(getWordsParamsAfterMax).optional()
 })
 
 export type GetWordsParams = zod.input<typeof GetWordsParams>;
@@ -2328,22 +2437,24 @@ export const GetWordAudioParams = zod.object({
 export type GetWordAudioParams = zod.input<typeof GetWordAudioParams>;
 export type GetWordAudioParamsOutput = zod.output<typeof GetWordAudioParams>;
 
+export const getWordsTodayParamsTzMin = 1;
 export const getWordsTodayParamsTzMax = 100;
 
 
 export const GetWordsTodayParams = zod.object({
   "exam": zod.enum(['gre', 'toefl']),
-  "tz": zod.string().min(1).max(getWordsTodayParamsTzMax).optional()
+  "tz": zod.string().min(getWordsTodayParamsTzMin).max(getWordsTodayParamsTzMax).optional()
 })
 
 export type GetWordsTodayParams = zod.input<typeof GetWordsTodayParams>;
 export type GetWordsTodayParamsOutput = zod.output<typeof GetWordsTodayParams>;
 
+export const startWordSessionParamsTzMin = 1;
 export const startWordSessionParamsTzMax = 100;
 
 
 export const StartWordSessionParams = zod.object({
-  "tz": zod.string().min(1).max(startWordSessionParamsTzMax).optional()
+  "tz": zod.string().min(startWordSessionParamsTzMin).max(startWordSessionParamsTzMax).optional()
 })
 
 export type StartWordSessionParams = zod.input<typeof StartWordSessionParams>;
@@ -2356,63 +2467,69 @@ export const StartWordSessionHeaders = zod.object({
 export type StartWordSessionHeaders = zod.input<typeof StartWordSessionHeaders>;
 export type StartWordSessionHeadersOutput = zod.output<typeof StartWordSessionHeaders>;
 
+export const getTrainingOptionsParamsTypesMin = 1;
 export const getTrainingOptionsParamsTypesMax = 20;
 
 
 export const GetTrainingOptionsParams = zod.object({
   "exam": Exam.optional(),
-  "types": zod.array(QuestionType).min(1).max(getTrainingOptionsParamsTypesMax).optional()
+  "types": zod.array(QuestionType).min(getTrainingOptionsParamsTypesMin).max(getTrainingOptionsParamsTypesMax).optional()
 })
 
 export type GetTrainingOptionsParams = zod.input<typeof GetTrainingOptionsParams>;
 export type GetTrainingOptionsParamsOutput = zod.output<typeof GetTrainingOptionsParams>;
 
+export const getTrainingOptionsHeadersXTrainingCapabilitiesMin = 1;
 export const getTrainingOptionsHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const GetTrainingOptionsHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(getTrainingOptionsHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(getTrainingOptionsHeadersXTrainingCapabilitiesMin).max(getTrainingOptionsHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type GetTrainingOptionsHeaders = zod.input<typeof GetTrainingOptionsHeaders>;
 export type GetTrainingOptionsHeadersOutput = zod.output<typeof GetTrainingOptionsHeaders>;
 
+export const startTrainingHeadersXTrainingCapabilitiesMin = 1;
 export const startTrainingHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const StartTrainingHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(startTrainingHeadersXTrainingCapabilitiesMax).optional(),
+  "X-Training-Capabilities": zod.string().min(startTrainingHeadersXTrainingCapabilitiesMin).max(startTrainingHeadersXTrainingCapabilitiesMax).optional(),
   "Idempotency-Key": zod.uuid().optional()
 })
 
 export type StartTrainingHeaders = zod.input<typeof StartTrainingHeaders>;
 export type StartTrainingHeadersOutput = zod.output<typeof StartTrainingHeaders>;
 
+export const getTrainingHeadersXTrainingCapabilitiesMin = 1;
 export const getTrainingHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const GetTrainingHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(getTrainingHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(getTrainingHeadersXTrainingCapabilitiesMin).max(getTrainingHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type GetTrainingHeaders = zod.input<typeof GetTrainingHeaders>;
 export type GetTrainingHeadersOutput = zod.output<typeof GetTrainingHeaders>;
 
+export const submitTrainingAnswersHeadersXTrainingCapabilitiesMin = 1;
 export const submitTrainingAnswersHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const SubmitTrainingAnswersHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(submitTrainingAnswersHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(submitTrainingAnswersHeadersXTrainingCapabilitiesMin).max(submitTrainingAnswersHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type SubmitTrainingAnswersHeaders = zod.input<typeof SubmitTrainingAnswersHeaders>;
 export type SubmitTrainingAnswersHeadersOutput = zod.output<typeof SubmitTrainingAnswersHeaders>;
 
+export const finishTrainingHeadersXTrainingCapabilitiesMin = 1;
 export const finishTrainingHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const FinishTrainingHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(finishTrainingHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(finishTrainingHeadersXTrainingCapabilitiesMin).max(finishTrainingHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type FinishTrainingHeaders = zod.input<typeof FinishTrainingHeaders>;
@@ -2425,71 +2542,78 @@ export const ListMocksParams = zod.object({
 export type ListMocksParams = zod.input<typeof ListMocksParams>;
 export type ListMocksParamsOutput = zod.output<typeof ListMocksParams>;
 
+export const startMockAttemptHeadersXTrainingCapabilitiesMin = 1;
 export const startMockAttemptHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const StartMockAttemptHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(startMockAttemptHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(startMockAttemptHeadersXTrainingCapabilitiesMin).max(startMockAttemptHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type StartMockAttemptHeaders = zod.input<typeof StartMockAttemptHeaders>;
 export type StartMockAttemptHeadersOutput = zod.output<typeof StartMockAttemptHeaders>;
 
+export const getMockAttemptHeadersXTrainingCapabilitiesMin = 1;
 export const getMockAttemptHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const GetMockAttemptHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(getMockAttemptHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(getMockAttemptHeadersXTrainingCapabilitiesMin).max(getMockAttemptHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type GetMockAttemptHeaders = zod.input<typeof GetMockAttemptHeaders>;
 export type GetMockAttemptHeadersOutput = zod.output<typeof GetMockAttemptHeaders>;
 
+export const startMockPartHeadersXTrainingCapabilitiesMin = 1;
 export const startMockPartHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const StartMockPartHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(startMockPartHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(startMockPartHeadersXTrainingCapabilitiesMin).max(startMockPartHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type StartMockPartHeaders = zod.input<typeof StartMockPartHeaders>;
 export type StartMockPartHeadersOutput = zod.output<typeof StartMockPartHeaders>;
 
+export const submitMockAnswersHeadersXTrainingCapabilitiesMin = 1;
 export const submitMockAnswersHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const SubmitMockAnswersHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(submitMockAnswersHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(submitMockAnswersHeadersXTrainingCapabilitiesMin).max(submitMockAnswersHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type SubmitMockAnswersHeaders = zod.input<typeof SubmitMockAnswersHeaders>;
 export type SubmitMockAnswersHeadersOutput = zod.output<typeof SubmitMockAnswersHeaders>;
 
+export const saveMockEssayHeadersIfMatchMin = 1;
 export const saveMockEssayHeadersIfMatchMax = 256;
 
 
 export const SaveMockEssayHeaders = zod.object({
-  "If-Match": zod.string().min(1).max(saveMockEssayHeadersIfMatchMax).optional()
+  "If-Match": zod.string().min(saveMockEssayHeadersIfMatchMin).max(saveMockEssayHeadersIfMatchMax).optional()
 })
 
 export type SaveMockEssayHeaders = zod.input<typeof SaveMockEssayHeaders>;
 export type SaveMockEssayHeadersOutput = zod.output<typeof SaveMockEssayHeaders>;
 
+export const finishMockPartHeadersXTrainingCapabilitiesMin = 1;
 export const finishMockPartHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const FinishMockPartHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(finishMockPartHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(finishMockPartHeadersXTrainingCapabilitiesMin).max(finishMockPartHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type FinishMockPartHeaders = zod.input<typeof FinishMockPartHeaders>;
 export type FinishMockPartHeadersOutput = zod.output<typeof FinishMockPartHeaders>;
 
+export const abandonMockAttemptHeadersXTrainingCapabilitiesMin = 1;
 export const abandonMockAttemptHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const AbandonMockAttemptHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(abandonMockAttemptHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(abandonMockAttemptHeadersXTrainingCapabilitiesMin).max(abandonMockAttemptHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type AbandonMockAttemptHeaders = zod.input<typeof AbandonMockAttemptHeaders>;
@@ -2502,21 +2626,23 @@ export const StartEssayHeaders = zod.object({
 export type StartEssayHeaders = zod.input<typeof StartEssayHeaders>;
 export type StartEssayHeadersOutput = zod.output<typeof StartEssayHeaders>;
 
+export const saveEssayHeadersIfMatchMin = 1;
 export const saveEssayHeadersIfMatchMax = 256;
 
 
 export const SaveEssayHeaders = zod.object({
-  "If-Match": zod.string().min(1).max(saveEssayHeadersIfMatchMax).optional()
+  "If-Match": zod.string().min(saveEssayHeadersIfMatchMin).max(saveEssayHeadersIfMatchMax).optional()
 })
 
 export type SaveEssayHeaders = zod.input<typeof SaveEssayHeaders>;
 export type SaveEssayHeadersOutput = zod.output<typeof SaveEssayHeaders>;
 
+export const getTheoryHeadersXTrainingCapabilitiesMin = 1;
 export const getTheoryHeadersXTrainingCapabilitiesMax = 512;
 
 
 export const GetTheoryHeaders = zod.object({
-  "X-Training-Capabilities": zod.string().min(1).max(getTheoryHeadersXTrainingCapabilitiesMax).optional()
+  "X-Training-Capabilities": zod.string().min(getTheoryHeadersXTrainingCapabilitiesMin).max(getTheoryHeadersXTrainingCapabilitiesMax).optional()
 })
 
 export type GetTheoryHeaders = zod.input<typeof GetTheoryHeaders>;

@@ -96,13 +96,28 @@ import type {
 
 import { http } from '../http';
 import type { ErrorType } from '../http';
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-      type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -148,9 +163,10 @@ export const getHealth = async ( options?: Parameters<typeof http>[1]): Promise<
 
 
 export const getGetHealthQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/health`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getHealth>>, ErrorType<Error>>;
     }
 
 
@@ -169,13 +185,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
 }
 
 export type GetHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getHealth>>>
 export type GetHealthQueryError = ErrorType<Error>
 
 
+/** @summary Жив ли сервер и какая сборка (сверка после выкладки) */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<Error>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -185,7 +202,8 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
+/** @summary Жив ли сервер и какая сборка (сверка после выкладки) */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -195,23 +213,21 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
+/** @summary Жив ли сервер и какая сборка (сверка после выкладки) */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Жив ли сервер и какая сборка (сверка после выкладки)
- */
-
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> }
+/** @summary Жив ли сервер и какая сборка (сверка после выкладки) */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> } {
 
   const queryOptions = getGetHealthQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHealth>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -235,25 +251,11 @@ export const getSignInWithTelegramMiniAppUrl = () => {
  */
 export const signInWithTelegramMiniApp = async (telegramMiniAppSignIn: TelegramMiniAppSignIn, options?: Parameters<typeof http>[1]): Promise<Session> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<Session>(getSignInWithTelegramMiniAppUrl(),
+  return http<Session>(getSignInWithTelegramMiniAppUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(telegramMiniAppSignIn),
     schema: Session
   }
@@ -297,9 +299,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SignInWithTelegramMiniAppMutationError = ErrorType<Error>
     export type SignInWithTelegramMiniAppMutationVariables = {data: TelegramMiniAppSignIn}
 
-    /**
- * @summary Вход из мини-аппа по initData (подпись проверяется ключом бота)
- */
+    /** @summary Вход из мини-аппа по initData (подпись проверяется ключом бота) */
 export const useSignInWithTelegramMiniApp = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signInWithTelegramMiniApp>>, TError,SignInWithTelegramMiniAppMutationVariables, TContext>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -325,25 +325,11 @@ export const getSignInWithIdTokenUrl = () => {
  */
 export const signInWithIdToken = async (idTokenSignIn: IdTokenSignIn, options?: Parameters<typeof http>[1]): Promise<Session> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<Session>(getSignInWithIdTokenUrl(),
+  return http<Session>(getSignInWithIdTokenUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(idTokenSignIn),
     schema: Session
   }
@@ -388,6 +374,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SignInWithIdTokenMutationVariables = {data: IdTokenSignIn}
 
     /**
+ * Родная кнопка Apple и Credential Manager Google отдают id_token прямо на устройстве. Сервер проверяет подпись по ключам компании, издателя, получателя, срок и nonce.
  * @summary Вход по id_token Apple или Google, полученному на устройстве
  */
 export const useSignInWithIdToken = <TError = ErrorType<Error>,
@@ -415,25 +402,11 @@ export const getSignInWithAuthorizationCodeUrl = () => {
  */
 export const signInWithAuthorizationCode = async (authorizationCodeSignIn: AuthorizationCodeSignIn, options?: Parameters<typeof http>[1]): Promise<Session> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<Session>(getSignInWithAuthorizationCodeUrl(),
+  return http<Session>(getSignInWithAuthorizationCodeUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(authorizationCodeSignIn),
     schema: Session
   }
@@ -478,6 +451,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SignInWithAuthorizationCodeMutationVariables = {data: AuthorizationCodeSignIn}
 
     /**
+ * Код обменивается на id_token на сервере: для обмена нужен секрет клиента, на устройство он не попадает. PKCE — обязательно.
  * @summary Вход по коду авторизации (Telegram везде, Apple на сайте и Android)
  */
 export const useSignInWithAuthorizationCode = <TError = ErrorType<Error>,
@@ -505,25 +479,11 @@ export const getSignInForDevelopmentUrl = () => {
  */
 export const signInForDevelopment = async (devSignIn: DevSignIn, options?: Parameters<typeof http>[1]): Promise<Session> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<Session>(getSignInForDevelopmentUrl(),
+  return http<Session>(getSignInForDevelopmentUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(devSignIn),
     schema: Session
   }
@@ -568,6 +528,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SignInForDevelopmentMutationVariables = {data: DevSignIn}
 
     /**
+ * Включается переменной DEV_AUTH=1, которую сервер отказывается принять вместе с APP_ENV=production (проверено тестом). Тем же путём e2e заводит своего пользователя на каждый тест.
  * @summary Вход подменой — локально, в тестах и на стенде; в бою 404
  */
 export const useSignInForDevelopment = <TError = ErrorType<Error>,
@@ -641,9 +602,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SignOutMutationError = ErrorType<Error>
 
 
-    /**
- * @summary Выйти на этом устройстве — сессия удаляется сразу
- */
+    /** @summary Выйти на этом устройстве — сессия удаляется сразу */
 export const useSignOut = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError,void, TContext>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -715,9 +674,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SignOutOtherSessionsMutationError = ErrorType<Error>
 
 
-    /**
- * @summary Выйти на других устройствах — удаляются все сессии аккаунта, кроме этой
- */
+    /** @summary Выйти на других устройствах — удаляются все сессии аккаунта, кроме этой */
 export const useSignOutOtherSessions = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof signOutOtherSessions>>, TError,void, TContext>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -757,9 +714,10 @@ export const getMe = async ( options?: Parameters<typeof http>[1]): Promise<User
 
 
 export const getGetMeQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/me`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMe>>, ErrorType<Error>>;
     }
 
 
@@ -778,13 +736,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
 }
 
 export type GetMeQueryResult = NonNullable<Awaited<ReturnType<typeof getMe>>>
 export type GetMeQueryError = ErrorType<Error>
 
 
+/** @summary Кто вошёл */
 export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = ErrorType<Error>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -794,7 +753,8 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Err
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
+/** @summary Кто вошёл */
 export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -804,23 +764,21 @@ export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = Err
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
+/** @summary Кто вошёл */
 export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Кто вошёл
- */
-
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> }
+/** @summary Кто вошёл */
 export function useGetMe<TData = Awaited<ReturnType<typeof getMe>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMe>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> } {
 
   const queryOptions = getGetMeQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMe>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -844,25 +802,11 @@ export const getSetLocaleUrl = () => {
  */
 export const setLocale = async (localeChoice: LocaleChoice, options?: Parameters<typeof http>[1]): Promise<User> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<User>(getSetLocaleUrl(),
+  return http<User>(getSetLocaleUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(localeChoice),
     schema: User
   }
@@ -906,9 +850,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetLocaleMutationError = ErrorType<Error>
     export type SetLocaleMutationVariables = {data: LocaleChoice}
 
-    /**
- * @summary Сменить язык аккаунта для всех устройств
- */
+    /** @summary Сменить язык аккаунта для всех устройств */
 export const useSetLocale = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setLocale>>, TError,SetLocaleMutationVariables, TContext>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -964,9 +906,10 @@ export const getHome = async (params: GetHomeParams, options?: Parameters<typeof
 
 
 export const getGetHomeQueryKey = (params?: GetHomeParams,) => {
-    return [
+    const queryKey = [
     `/api/home`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getHome>>, ErrorType<Error>>;
     }
 
 
@@ -985,13 +928,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHome>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHome>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHome>>, TError> }
 }
 
 export type GetHomeQueryResult = NonNullable<Awaited<ReturnType<typeof getHome>>>
 export type GetHomeQueryError = ErrorType<Error>
 
 
+/**
+ * Только данные текущего пользователя и exam. Без exam — активный экзамен аккаунта (User.activeExam, setActiveExam): клиент грузит главную вместе с getMe, не дожидаясь его, и сверяет Home.exam с activeExam; экзамен не выбран — 409 no_active_exam. Определения — решение техлида 11.10.2026. Ответы — сохранённые позиции training_items с answeredAt: повторная отправка и изменение ответа в «Проверке» не создают ещё одну попытку. «Не знаю» и пустой отправленный ответ считаются неверными; позиции без answeredAt не считаются. История учитывает и начатые, и завершённые тренировки, включая задания, впоследствии снятые с публикации. Нет доступа к тренировкам — 403 forbidden.
+ * @summary Данные главной тренировки выбранного экзамена
+ */
 export function useGetHome<TData = Awaited<ReturnType<typeof getHome>>, TError = ErrorType<Error>>(
  params: GetHomeParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHome>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1001,7 +948,11 @@ export function useGetHome<TData = Awaited<ReturnType<typeof getHome>>, TError =
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHome>>, TError> }
+/**
+ * Только данные текущего пользователя и exam. Без exam — активный экзамен аккаунта (User.activeExam, setActiveExam): клиент грузит главную вместе с getMe, не дожидаясь его, и сверяет Home.exam с activeExam; экзамен не выбран — 409 no_active_exam. Определения — решение техлида 11.10.2026. Ответы — сохранённые позиции training_items с answeredAt: повторная отправка и изменение ответа в «Проверке» не создают ещё одну попытку. «Не знаю» и пустой отправленный ответ считаются неверными; позиции без answeredAt не считаются. История учитывает и начатые, и завершённые тренировки, включая задания, впоследствии снятые с публикации. Нет доступа к тренировкам — 403 forbidden.
+ * @summary Данные главной тренировки выбранного экзамена
+ */
 export function useGetHome<TData = Awaited<ReturnType<typeof getHome>>, TError = ErrorType<Error>>(
  params: GetHomeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHome>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1011,23 +962,27 @@ export function useGetHome<TData = Awaited<ReturnType<typeof getHome>>, TError =
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetHome<TData = Awaited<ReturnType<typeof getHome>>, TError = ErrorType<Error>>(
- params: GetHomeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHome>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHome>>, TError> }
 /**
+ * Только данные текущего пользователя и exam. Без exam — активный экзамен аккаунта (User.activeExam, setActiveExam): клиент грузит главную вместе с getMe, не дожидаясь его, и сверяет Home.exam с activeExam; экзамен не выбран — 409 no_active_exam. Определения — решение техлида 11.10.2026. Ответы — сохранённые позиции training_items с answeredAt: повторная отправка и изменение ответа в «Проверке» не создают ещё одну попытку. «Не знаю» и пустой отправленный ответ считаются неверными; позиции без answeredAt не считаются. История учитывает и начатые, и завершённые тренировки, включая задания, впоследствии снятые с публикации. Нет доступа к тренировкам — 403 forbidden.
  * @summary Данные главной тренировки выбранного экзамена
  */
-
 export function useGetHome<TData = Awaited<ReturnType<typeof getHome>>, TError = ErrorType<Error>>(
  params: GetHomeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHome>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHome>>, TError> }
+/**
+ * Только данные текущего пользователя и exam. Без exam — активный экзамен аккаунта (User.activeExam, setActiveExam): клиент грузит главную вместе с getMe, не дожидаясь его, и сверяет Home.exam с activeExam; экзамен не выбран — 409 no_active_exam. Определения — решение техлида 11.10.2026. Ответы — сохранённые позиции training_items с answeredAt: повторная отправка и изменение ответа в «Проверке» не создают ещё одну попытку. «Не знаю» и пустой отправленный ответ считаются неверными; позиции без answeredAt не считаются. История учитывает и начатые, и завершённые тренировки, включая задания, впоследствии снятые с публикации. Нет доступа к тренировкам — 403 forbidden.
+ * @summary Данные главной тренировки выбранного экзамена
+ */
+export function useGetHome<TData = Awaited<ReturnType<typeof getHome>>, TError = ErrorType<Error>>(
+ params: GetHomeParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHome>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHome>>, TError> } {
 
   const queryOptions = getGetHomeQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getHome>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1082,9 +1037,10 @@ export const getProgress = async (params: GetProgressParams, options?: Parameter
 
 
 export const getGetProgressQueryKey = (params?: GetProgressParams,) => {
-    return [
+    const queryKey = [
     `/api/progress`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getProgress>>, ErrorType<Error>>;
     }
 
 
@@ -1103,13 +1059,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgress>>, TError> }
 }
 
 export type GetProgressQueryResult = NonNullable<Awaited<ReturnType<typeof getProgress>>>
 export type GetProgressQueryError = ErrorType<Error>
 
 
+/**
+ * Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания. Типы в ответе — только из X-Training-Capabilities (без заголовка — четыре прежних): тип, которого нет в перечислении клиента, не ломает ему разбор ответа. Нет доступа к тренировкам — 403 forbidden.
+ * @summary «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
+ */
 export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, TError = ErrorType<Error>>(
  params: GetProgressParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1119,7 +1079,11 @@ export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, 
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgress>>, TError> }
+/**
+ * Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания. Типы в ответе — только из X-Training-Capabilities (без заголовка — четыре прежних): тип, которого нет в перечислении клиента, не ломает ему разбор ответа. Нет доступа к тренировкам — 403 forbidden.
+ * @summary «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
+ */
 export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, TError = ErrorType<Error>>(
  params: GetProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1129,23 +1093,27 @@ export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, 
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, TError = ErrorType<Error>>(
- params: GetProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgress>>, TError> }
 /**
+ * Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания. Типы в ответе — только из X-Training-Capabilities (без заголовка — четыре прежних): тип, которого нет в перечислении клиента, не ломает ему разбор ответа. Нет доступа к тренировкам — 403 forbidden.
  * @summary «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
  */
-
 export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, TError = ErrorType<Error>>(
  params: GetProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgress>>, TError> }
+/**
+ * Только данные текущего пользователя и exam. Ответы считаются так же, как в getHome: сохранённые позиции training_items с answeredAt, «Не знаю» и пустой ответ — неверные, позиции без answeredAt не считаются, начатые и завершённые тренировки вместе, включая снятые с публикации задания. Типы в ответе — только из X-Training-Capabilities (без заголовка — четыре прежних): тип, которого нет в перечислении клиента, не ломает ему разбор ответа. Нет доступа к тренировкам — 403 forbidden.
+ * @summary «Прогресс» выбранного экзамена — точность, её изменение и слабая тема (макет G1)
+ */
+export function useGetProgress<TData = Awaited<ReturnType<typeof getProgress>>, TError = ErrorType<Error>>(
+ params: GetProgressParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgress>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgress>>, TError> } {
 
   const queryOptions = getGetProgressQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgress>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1192,9 +1160,10 @@ export const getProgressCalendar = async (params: GetProgressCalendarParams, opt
 
 
 export const getGetProgressCalendarQueryKey = (params?: GetProgressCalendarParams,) => {
-    return [
+    const queryKey = [
     `/api/progress/calendar`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getProgressCalendar>>, ErrorType<Error>>;
     }
 
 
@@ -1213,13 +1182,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgressCalendar>>, TError> }
 }
 
 export type GetProgressCalendarQueryResult = NonNullable<Awaited<ReturnType<typeof getProgressCalendar>>>
 export type GetProgressCalendarQueryError = ErrorType<Error>
 
 
+/**
+ * Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами — в тренировках или в занятиях словами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+ * @summary Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
+ */
 export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProgressCalendar>>, TError = ErrorType<Error>>(
  params: GetProgressCalendarParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1229,7 +1202,11 @@ export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProg
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgressCalendar>>, TError> }
+/**
+ * Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами — в тренировках или в занятиях словами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+ * @summary Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
+ */
 export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProgressCalendar>>, TError = ErrorType<Error>>(
  params: GetProgressCalendarParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1239,23 +1216,27 @@ export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProg
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProgressCalendar>>, TError = ErrorType<Error>>(
- params: GetProgressCalendarParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgressCalendar>>, TError> }
 /**
+ * Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами — в тренировках или в занятиях словами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
  * @summary Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
  */
-
 export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProgressCalendar>>, TError = ErrorType<Error>>(
  params: GetProgressCalendarParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgressCalendar>>, TError> }
+/**
+ * Пропуски не отмечаются (PRODUCT.md, «Статистика»): приходят только дни с ответами — в тренировках или в занятиях словами. Время считается так же, как WeekStats, но для календарного месяца в tz. Нет доступа к тренировкам — 403 forbidden.
+ * @summary Календарь месяца на «Прогрессе» — дни с занятиями и время (макет G1)
+ */
+export function useGetProgressCalendar<TData = Awaited<ReturnType<typeof getProgressCalendar>>, TError = ErrorType<Error>>(
+ params: GetProgressCalendarParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProgressCalendar>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgressCalendar>>, TError> } {
 
   const queryOptions = getGetProgressCalendarQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getProgressCalendar>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1302,9 +1283,10 @@ export const getTrainingHistory = async (params: GetTrainingHistoryParams, optio
 
 
 export const getGetTrainingHistoryQueryKey = (params?: GetTrainingHistoryParams,) => {
-    return [
+    const queryKey = [
     `/api/history`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getTrainingHistory>>, ErrorType<Error>>;
     }
 
 
@@ -1323,13 +1305,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingHistory>>, TError> }
 }
 
 export type GetTrainingHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getTrainingHistory>>>
 export type GetTrainingHistoryQueryError = ErrorType<Error>
 
 
+/**
+ * Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница — limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор чужого запроса или испорченный — 400 bad_request. Тренировки, которые клиент не откроет (тип, текст или рисунок вне X-Training-Capabilities — getTraining ответил бы 409 unsupported_training), не показываются: в questionTypes не приходит незнакомое клиенту значение. Они отсеиваются до деления на страницы, так что страница полная, а курсор верен и при другом заголовке. Нет доступа к тренировкам — 403 forbidden.
+ * @summary История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
+ */
 export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrainingHistory>>, TError = ErrorType<Error>>(
  params: GetTrainingHistoryParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1339,7 +1325,11 @@ export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrain
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingHistory>>, TError> }
+/**
+ * Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница — limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор чужого запроса или испорченный — 400 bad_request. Тренировки, которые клиент не откроет (тип, текст или рисунок вне X-Training-Capabilities — getTraining ответил бы 409 unsupported_training), не показываются: в questionTypes не приходит незнакомое клиенту значение. Они отсеиваются до деления на страницы, так что страница полная, а курсор верен и при другом заголовке. Нет доступа к тренировкам — 403 forbidden.
+ * @summary История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
+ */
 export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrainingHistory>>, TError = ErrorType<Error>>(
  params: GetTrainingHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1349,23 +1339,27 @@ export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrain
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrainingHistory>>, TError = ErrorType<Error>>(
- params: GetTrainingHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingHistory>>, TError> }
 /**
+ * Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница — limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор чужого запроса или испорченный — 400 bad_request. Тренировки, которые клиент не откроет (тип, текст или рисунок вне X-Training-Capabilities — getTraining ответил бы 409 unsupported_training), не показываются: в questionTypes не приходит незнакомое клиенту значение. Они отсеиваются до деления на страницы, так что страница полная, а курсор верен и при другом заголовке. Нет доступа к тренировкам — 403 forbidden.
  * @summary История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
  */
-
 export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrainingHistory>>, TError = ErrorType<Error>>(
  params: GetTrainingHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingHistory>>, TError> }
+/**
+ * Тренировки, где сохранён хотя бы один ответ или которые завершены; начатые и брошенные без ответа не показываются. Порядок — startedAt по убыванию, при совпадении — id по убыванию. Страница — limit строк; next — непрозрачный курсор следующей страницы, null — страниц больше нет. Курсор чужого запроса или испорченный — 400 bad_request. Тренировки, которые клиент не откроет (тип, текст или рисунок вне X-Training-Capabilities — getTraining ответил бы 409 unsupported_training), не показываются: в questionTypes не приходит незнакомое клиенту значение. Они отсеиваются до деления на страницы, так что страница полная, а курсор верен и при другом заголовке. Нет доступа к тренировкам — 403 forbidden.
+ * @summary История тренировок выбранного экзамена, новые сверху (макеты G1 и G7)
+ */
+export function useGetTrainingHistory<TData = Awaited<ReturnType<typeof getTrainingHistory>>, TError = ErrorType<Error>>(
+ params: GetTrainingHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingHistory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingHistory>>, TError> } {
 
   const queryOptions = getGetTrainingHistoryQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingHistory>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1404,9 +1398,10 @@ export const getExams = async ( options?: Parameters<typeof http>[1]): Promise<E
 
 
 export const getGetExamsQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/exams`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getExams>>, ErrorType<Error>>;
     }
 
 
@@ -1425,13 +1420,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExams>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExams>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExams>>, TError> }
 }
 
 export type GetExamsQueryResult = NonNullable<Awaited<ReturnType<typeof getExams>>>
 export type GetExamsQueryError = ErrorType<Error>
 
 
+/** @summary Экзамены и разделы в порядке прохождения */
 export function useGetExams<TData = Awaited<ReturnType<typeof getExams>>, TError = ErrorType<Error>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExams>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1441,7 +1437,8 @@ export function useGetExams<TData = Awaited<ReturnType<typeof getExams>>, TError
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExams>>, TError> }
+/** @summary Экзамены и разделы в порядке прохождения */
 export function useGetExams<TData = Awaited<ReturnType<typeof getExams>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExams>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1451,23 +1448,21 @@ export function useGetExams<TData = Awaited<ReturnType<typeof getExams>>, TError
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExams>>, TError> }
+/** @summary Экзамены и разделы в порядке прохождения */
 export function useGetExams<TData = Awaited<ReturnType<typeof getExams>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExams>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Экзамены и разделы в порядке прохождения
- */
-
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExams>>, TError> }
+/** @summary Экзамены и разделы в порядке прохождения */
 export function useGetExams<TData = Awaited<ReturnType<typeof getExams>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExams>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExams>>, TError> } {
 
   const queryOptions = getGetExamsQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getExams>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1514,9 +1509,10 @@ export const getWords = async (params: GetWordsParams, options?: Parameters<type
 
 
 export const getGetWordsQueryKey = (params?: GetWordsParams,) => {
-    return [
+    const queryKey = [
     `/api/words`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getWords>>, ErrorType<Error>>;
     }
 
 
@@ -1535,13 +1531,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWords>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWords>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWords>>, TError> }
 }
 
 export type GetWordsQueryResult = NonNullable<Awaited<ReturnType<typeof getWords>>>
 export type GetWordsQueryError = ErrorType<Error>
 
 
+/**
+ * Доступ через те же права, что у тренировок; без прав — 403 до чтения слов. Поиск по началу lemma без учёта регистра, пробелы по краям q удаляются. Порядок — rank, затем id. Курсор связан с exam и q; при изменении поиска начать без after. Неизвестный exam, неверный limit или курсор — 400 bad_request.
+ * @summary Одобренные слова экзамена по рейтингу
+ */
 export function useGetWords<TData = Awaited<ReturnType<typeof getWords>>, TError = ErrorType<Error>>(
  params: GetWordsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWords>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1551,7 +1551,11 @@ export function useGetWords<TData = Awaited<ReturnType<typeof getWords>>, TError
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWords>>, TError> }
+/**
+ * Доступ через те же права, что у тренировок; без прав — 403 до чтения слов. Поиск по началу lemma без учёта регистра, пробелы по краям q удаляются. Порядок — rank, затем id. Курсор связан с exam и q; при изменении поиска начать без after. Неизвестный exam, неверный limit или курсор — 400 bad_request.
+ * @summary Одобренные слова экзамена по рейтингу
+ */
 export function useGetWords<TData = Awaited<ReturnType<typeof getWords>>, TError = ErrorType<Error>>(
  params: GetWordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWords>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1561,23 +1565,27 @@ export function useGetWords<TData = Awaited<ReturnType<typeof getWords>>, TError
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetWords<TData = Awaited<ReturnType<typeof getWords>>, TError = ErrorType<Error>>(
- params: GetWordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWords>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWords>>, TError> }
 /**
+ * Доступ через те же права, что у тренировок; без прав — 403 до чтения слов. Поиск по началу lemma без учёта регистра, пробелы по краям q удаляются. Порядок — rank, затем id. Курсор связан с exam и q; при изменении поиска начать без after. Неизвестный exam, неверный limit или курсор — 400 bad_request.
  * @summary Одобренные слова экзамена по рейтингу
  */
-
 export function useGetWords<TData = Awaited<ReturnType<typeof getWords>>, TError = ErrorType<Error>>(
  params: GetWordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWords>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWords>>, TError> }
+/**
+ * Доступ через те же права, что у тренировок; без прав — 403 до чтения слов. Поиск по началу lemma без учёта регистра, пробелы по краям q удаляются. Порядок — rank, затем id. Курсор связан с exam и q; при изменении поиска начать без after. Неизвестный exam, неверный limit или курсор — 400 bad_request.
+ * @summary Одобренные слова экзамена по рейтингу
+ */
+export function useGetWords<TData = Awaited<ReturnType<typeof getWords>>, TError = ErrorType<Error>>(
+ params: GetWordsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWords>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWords>>, TError> } {
 
   const queryOptions = getGetWordsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWords>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1627,9 +1635,10 @@ export const getWord = async (wordId: string,
 
 export const getGetWordQueryKey = (wordId: string,
     params?: GetWordParams,) => {
-    return [
+    const queryKey = [
     `/api/words/${wordId}`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getWord>>, ErrorType<Error>>;
     }
 
 
@@ -1649,13 +1658,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: wordId !== null && wordId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWord>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: wordId !== null && wordId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWord>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWord>>, TError> }
 }
 
 export type GetWordQueryResult = NonNullable<Awaited<ReturnType<typeof getWord>>>
 export type GetWordQueryError = ErrorType<Error>
 
 
+/**
+ * Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении у этого человека: добавлено кнопкой «Учить» или было в занятии; known — убрано из изучения кнопкой «Уже знаю» (тогда inStudy = false).
+ * @summary Карточка одобренного слова своего экзамена
+ */
 export function useGetWord<TData = Awaited<ReturnType<typeof getWord>>, TError = ErrorType<Error>>(
  wordId: string,
     params: GetWordParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWord>>, TError, TData>> & Pick<
@@ -1666,7 +1679,11 @@ export function useGetWord<TData = Awaited<ReturnType<typeof getWord>>, TError =
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWord>>, TError> }
+/**
+ * Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении у этого человека: добавлено кнопкой «Учить» или было в занятии; known — убрано из изучения кнопкой «Уже знаю» (тогда inStudy = false).
+ * @summary Карточка одобренного слова своего экзамена
+ */
 export function useGetWord<TData = Awaited<ReturnType<typeof getWord>>, TError = ErrorType<Error>>(
  wordId: string,
     params: GetWordParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWord>>, TError, TData>> & Pick<
@@ -1677,25 +1694,29 @@ export function useGetWord<TData = Awaited<ReturnType<typeof getWord>>, TError =
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetWord<TData = Awaited<ReturnType<typeof getWord>>, TError = ErrorType<Error>>(
- wordId: string,
-    params: GetWordParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWord>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWord>>, TError> }
 /**
+ * Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении у этого человека: добавлено кнопкой «Учить» или было в занятии; known — убрано из изучения кнопкой «Уже знаю» (тогда inStudy = false).
  * @summary Карточка одобренного слова своего экзамена
  */
-
 export function useGetWord<TData = Awaited<ReturnType<typeof getWord>>, TError = ErrorType<Error>>(
  wordId: string,
     params: GetWordParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWord>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWord>>, TError> }
+/**
+ * Платное содержимое доступно через права тренировок. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Экзамен передаётся явно. Незаполненные поля отсутствуют, массивы могут быть пустыми. inStudy — слово уже в изучении у этого человека: добавлено кнопкой «Учить» или было в занятии; known — убрано из изучения кнопкой «Уже знаю» (тогда inStudy = false).
+ * @summary Карточка одобренного слова своего экзамена
+ */
+export function useGetWord<TData = Awaited<ReturnType<typeof getWord>>, TError = ErrorType<Error>>(
+ wordId: string,
+    params: GetWordParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWord>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWord>>, TError> } {
 
   const queryOptions = getGetWordQueryOptions(wordId,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWord>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1777,6 +1798,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type LearnWordMutationVariables = {wordId: string;params: LearnWordParams}
 
     /**
+ * Добавленное слово приходит в следующем занятии раньше слов по рейтингу; добавленные между собой — по времени добавления. Повтор безопасен: время первого добавления не меняется. Слово, которое уже учится (было оценено в занятии), не меняется. Слово, убранное кнопкой «Уже знаю», возвращается в изучение и встаёт первым (решение Даши 07.12.2026); отметка «Уже знаю», поставленная раньше «Учить» и дошедшая из очереди устройства позже, его не убирает. Слово без карточки — 409 no_words, в очередь оно не встаёт: в занятие оно не пришло бы, пока карточку не импортируют. Неодобренное слово, слово другого экзамена или неизвестный id — 404. Доступ — права тренировок.
  * @summary «Учить» на карточке — слово первым среди новых (макет W7, карточка словаря)
  */
 export const useLearnWord = <TError = ErrorType<Error>,
@@ -1828,9 +1850,10 @@ export const getWordAudio = async (audioKey: AudioKey,
 
 export const getGetWordAudioQueryKey = (audioKey: AudioKey,
     params?: GetWordAudioParams,) => {
-    return [
+    const queryKey = [
     `/api/words/audio/${audioKey}`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getWordAudio>>, ErrorType<Error>>;
     }
 
 
@@ -1850,13 +1873,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: audioKey !== null && audioKey !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: audioKey !== null && audioKey !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordAudio>>, TError> }
 }
 
 export type GetWordAudioQueryResult = NonNullable<Awaited<ReturnType<typeof getWordAudio>>>
 export type GetWordAudioQueryError = ErrorType<Error>
 
 
+/**
+ * Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия; ключ — sha256 файла. Звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ответ, как всё API, не кэшируется браузером (no-store): кэш HTTP не различает аккаунты одного браузера и отдал бы файл после выхода. Запас на устройстве держит клиент — в своём хранилище, за владельцем, и стирает при выходе. Ключ не у одобренного слова этого экзамена или неизвестный — 404.
+ * @summary Озвучка текста карточки — слова, определения или примера (MP3)
+ */
 export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>, TError = ErrorType<Error>>(
  audioKey: AudioKey,
     params: GetWordAudioParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData>> & Pick<
@@ -1867,7 +1894,11 @@ export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordAudio>>, TError> }
+/**
+ * Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия; ключ — sha256 файла. Звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ответ, как всё API, не кэшируется браузером (no-store): кэш HTTP не различает аккаунты одного браузера и отдал бы файл после выхода. Запас на устройстве держит клиент — в своём хранилище, за владельцем, и стирает при выходе. Ключ не у одобренного слова этого экзамена или неизвестный — 404.
+ * @summary Озвучка текста карточки — слова, определения или примера (MP3)
+ */
 export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>, TError = ErrorType<Error>>(
  audioKey: AudioKey,
     params: GetWordAudioParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData>> & Pick<
@@ -1878,25 +1909,29 @@ export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>, TError = ErrorType<Error>>(
- audioKey: AudioKey,
-    params: GetWordAudioParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordAudio>>, TError> }
 /**
+ * Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия; ключ — sha256 файла. Звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ответ, как всё API, не кэшируется браузером (no-store): кэш HTTP не различает аккаунты одного браузера и отдал бы файл после выхода. Запас на устройстве держит клиент — в своём хранилище, за владельцем, и стирает при выходе. Ключ не у одобренного слова этого экзамена или неизвестный — 404.
  * @summary Озвучка текста карточки — слова, определения или примера (MP3)
  */
-
 export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>, TError = ErrorType<Error>>(
  audioKey: AudioKey,
     params: GetWordAudioParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordAudio>>, TError> }
+/**
+ * Ключ приходит в карточке (Word.audioKey, WordSense.definitionAudioKey и exampleAudioKey) и в карточках занятия; ключ — sha256 файла. Звук — платное содержимое, его отдаёт сервер вошедшему, доступ — права тренировок (решение Даши 09.12.2026). Ответ, как всё API, не кэшируется браузером (no-store): кэш HTTP не различает аккаунты одного браузера и отдал бы файл после выхода. Запас на устройстве держит клиент — в своём хранилище, за владельцем, и стирает при выходе. Ключ не у одобренного слова этого экзамена или неизвестный — 404.
+ * @summary Озвучка текста карточки — слова, определения или примера (MP3)
+ */
+export function useGetWordAudio<TData = Awaited<ReturnType<typeof getWordAudio>>, TError = ErrorType<Error>>(
+ audioKey: AudioKey,
+    params: GetWordAudioParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordAudio>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordAudio>>, TError> } {
 
   const queryOptions = getGetWordAudioQueryOptions(audioKey,params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordAudio>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1943,9 +1978,10 @@ export const getWordsToday = async (params: GetWordsTodayParams, options?: Param
 
 
 export const getGetWordsTodayQueryKey = (params?: GetWordsTodayParams,) => {
-    return [
+    const queryKey = [
     `/api/words/today`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getWordsToday>>, ErrorType<Error>>;
     }
 
 
@@ -1964,13 +2000,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordsToday>>, TError> }
 }
 
 export type GetWordsTodayQueryResult = NonNullable<Awaited<ReturnType<typeof getWordsToday>>>
 export type GetWordsTodayQueryError = ErrorType<Error>
 
 
+/**
+ * due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил по местному дню человека (сутки начинаются в 04:00 по часам в зоне tz, как в Anki; без tz — UTC). newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+ * @summary Сколько слов ждёт занятия (макет W1)
+ */
 export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday>>, TError = ErrorType<Error>>(
  params: GetWordsTodayParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1980,7 +2020,11 @@ export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordsToday>>, TError> }
+/**
+ * due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил по местному дню человека (сутки начинаются в 04:00 по часам в зоне tz, как в Anki; без tz — UTC). newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+ * @summary Сколько слов ждёт занятия (макет W1)
+ */
 export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday>>, TError = ErrorType<Error>>(
  params: GetWordsTodayParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1990,23 +2034,27 @@ export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday>>, TError = ErrorType<Error>>(
- params: GetWordsTodayParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordsToday>>, TError> }
 /**
+ * due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил по местному дню человека (сутки начинаются в 04:00 по часам в зоне tz, как в Anki; без tz — UTC). newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
  * @summary Сколько слов ждёт занятия (макет W1)
  */
-
 export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday>>, TError = ErrorType<Error>>(
  params: GetWordsTodayParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordsToday>>, TError> }
+/**
+ * due — «N слов на сегодня»: знакомые слова, срок повторения которых наступил по местному дню человека (сутки начинаются в 04:00 по часам в зоне tz, как в Anki; без tz — UTC). newAvailable — новые слова, которые можно учить (одобренные, с карточкой, ещё не оценённые). queued — сколько из них добавлено кнопкой «Учить». Режим скрыт, если due и newAvailable — нули. Сроков и дат клиент не получает: расписание человеку не показывается (PRODUCT.md, «Словарь»). Доступ — права тренировок.
+ * @summary Сколько слов ждёт занятия (макет W1)
+ */
+export function useGetWordsToday<TData = Awaited<ReturnType<typeof getWordsToday>>, TError = ErrorType<Error>>(
+ params: GetWordsTodayParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordsToday>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordsToday>>, TError> } {
 
   const queryOptions = getGetWordsTodayQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordsToday>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2040,25 +2088,11 @@ export const getStartWordSessionUrl = (params?: StartWordSessionParams,) => {
 export const startWordSession = async (wordSessionRequest: WordSessionRequest,
     params?: StartWordSessionParams, options?: Parameters<typeof http>[1]): Promise<WordSession> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<WordSession>(getStartWordSessionUrl(params),
+  return http<WordSession>(getStartWordSessionUrl(params),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(wordSessionRequest),
     schema: WordSession
   }
@@ -2103,6 +2137,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartWordSessionMutationVariables = {data: WordSessionRequest;params?: StartWordSessionParams}
 
     /**
+ * Всё нужное приходит одним ответом, чтобы начатое занятие дожило без сети, как тренировка. Состав — до 5 знакомых слов, срок которых наступил (раньше срок — раньше), и до 5 новых: сначала добавленные кнопкой «Учить», потом по рейтингу. Только одобренные слова с карточкой. Слова чередуются: новое, знакомое, новое… Шаги одного слова идут через шаги других слов. Новое слово: intro → один шаг «узнать» → assemble_letters → write_meaning → один шаг «перевести»; знакомое: «узнать» → write_meaning → «перевести». Шаг, невозможный по карточке (нет примера со словом, синонимов, лишних вариантов), не выдаётся. Нет ни одного слова — 409 no_words. Доступ — права тренировок. Диктант и «сказать вслух» приходят только по флагам запроса (переключатели «Без звука» и «Без микрофона», макет W9), поэтому установленные клиенты их не получат. sound — письменный шаг чередуется по словам: write_meaning или dictation (решение Даши 09.12.2026), диктант — только у слова с озвучкой (WordCard.audioKey). microphone — последним шагом каждого слова speak. Зона tz запоминается в занятии: знакомые слова берутся по местному дню (сутки с 04:00, как в Anki), и оценки конца занятия считают дни и срок в ней же; без tz — UTC (клиенты, выпущенные до зоны).
+ * Повтор после обрыва связи — с тем же Idempotency-Key: слова не подбираются заново и не отмечаются начатыми ещё раз, приходит уже начатое занятие (201, тело — как у getWordSession сейчас, с попытками, которые уже дошли). Тот же ключ с другим запросом — 422 idempotency_key_reused.
  * @summary Начать занятие «Учить слова» — карточки и все шаги с ключами сразу (макеты W9, W21)
  */
 export const useStartWordSession = <TError = ErrorType<Error>,
@@ -2145,9 +2181,10 @@ export const getWordSession = async (sessionId: string, options?: Parameters<typ
 
 
 export const getGetWordSessionQueryKey = (sessionId: string,) => {
-    return [
+    const queryKey = [
     `/api/words/sessions/${sessionId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getWordSession>>, ErrorType<Error>>;
     }
 
 
@@ -2166,13 +2203,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordSession>>, TError> }
 }
 
 export type GetWordSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getWordSession>>>
 export type GetWordSessionQueryError = ErrorType<Error>
 
 
+/**
+ * Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found. Занятие, законченное больше 90 дней назад, — тоже 404: его снимок (карточки и шаги) сервер стирает, итог по-прежнему отдаёт повтор finishWordSession.
+ * @summary Своё занятие словами с ответами, которые дошли до сервера
+ */
 export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSession>>, TError = ErrorType<Error>>(
  sessionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2182,7 +2223,11 @@ export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSessi
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordSession>>, TError> }
+/**
+ * Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found. Занятие, законченное больше 90 дней назад, — тоже 404: его снимок (карточки и шаги) сервер стирает, итог по-прежнему отдаёт повтор finishWordSession.
+ * @summary Своё занятие словами с ответами, которые дошли до сервера
+ */
 export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSession>>, TError = ErrorType<Error>>(
  sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2192,23 +2237,27 @@ export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSessi
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSession>>, TError = ErrorType<Error>>(
- sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordSession>>, TError> }
 /**
+ * Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found. Занятие, законченное больше 90 дней назад, — тоже 404: его снимок (карточки и шаги) сервер стирает, итог по-прежнему отдаёт повтор finishWordSession.
  * @summary Своё занятие словами с ответами, которые дошли до сервера
  */
-
 export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSession>>, TError = ErrorType<Error>>(
  sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordSession>>, TError> }
+/**
+ * Для устройства, на котором занятия нет (второе устройство, очищенное хранилище), и для сверки очереди. Чужое или несуществующее — 404 not_found. Занятие, законченное больше 90 дней назад, — тоже 404: его снимок (карточки и шаги) сервер стирает, итог по-прежнему отдаёт повтор finishWordSession.
+ * @summary Своё занятие словами с ответами, которые дошли до сервера
+ */
+export function useGetWordSession<TData = Awaited<ReturnType<typeof getWordSession>>, TError = ErrorType<Error>>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWordSession>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordSession>>, TError> } {
 
   const queryOptions = getGetWordSessionQueryOptions(sessionId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getWordSession>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2234,25 +2283,11 @@ export const getSubmitWordAnswersUrl = (sessionId: string,) => {
 export const submitWordAnswers = async (sessionId: string,
     wordAnswerBatch: WordAnswerBatch, options?: Parameters<typeof http>[1]): Promise<void> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<void>(getSubmitWordAnswersUrl(sessionId),
+  return http<void>(getSubmitWordAnswersUrl(sessionId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(wordAnswerBatch)
   }
 );}
@@ -2296,6 +2331,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SubmitWordAnswersMutationVariables = {sessionId: string;data: WordAnswerBatch}
 
     /**
+ * Попытка — ответ на шаг; ошибка или «почти верно» возвращают шаг в конец занятия (клиент), и следующий ответ на тот же шаг — следующая попытка. Повторная отправка безопасна: попытка (position, attempt) заменяется более поздней по answeredAt, а не дублируется. Сервер сам проверяет ответ по ключу шага (api/conformance/word-answers.json) — клиенту для итога не верит. Время ответа — по часам устройства в пределах от начала занятия до «сейчас» сервера. В той же пачке — отметки «Уже знаю» (known): слово сразу убирается из изучения у человека, даже если занятие не закончат; повтор безопасен. Неверный ввод (шаг знакомства, позиция вне занятия, вариант не из списка, буквы или плашки не из шага, «Уже знаю» не на новом слове занятия, пустая пачка) — 400 bad_request, вся пачка не записывается. После завершения — 409 word_session_finished, кроме пачки из одних отметок «Уже знаю»: она принимается (занятие могли закончить на другом устройстве), итог занятия не меняет. Слово, убранное «Уже знаю» в другом занятии, при завершении этого не оценивается и в итоге — known. Чужое или несуществующее — 404.
  * @summary Ответы занятия словами, накопленные на устройстве (в том числе без сети)
  */
 export const useSubmitWordAnswers = <TError = ErrorType<Error>,
@@ -2324,25 +2360,11 @@ export const getFinishWordSessionUrl = (sessionId: string,) => {
 export const finishWordSession = async (sessionId: string,
     wordSessionFinish: WordSessionFinish, options?: Parameters<typeof http>[1]): Promise<WordSessionSummary> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<WordSessionSummary>(getFinishWordSessionUrl(sessionId),
+  return http<WordSessionSummary>(getFinishWordSessionUrl(sessionId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(wordSessionFinish),
     schema: WordSessionSummary
   }
@@ -2387,6 +2409,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type FinishWordSessionMutationVariables = {sessionId: string;data: WordSessionFinish}
 
     /**
+ * Первый вызов закрывает занятие и ставит оценку FSRS каждому слову с ответами: все задания слова верны с первой попытки и без подсказки — Good, хотя бы одно нет — Again; слово, до заданий которого не дошли или прошли не все без ошибок, не оценивается. Повторный вызов возвращает тот же итог и не оценивает снова — и после того, как снимок занятия стёрт (через 90 дней после конца). Конец — по часам устройства в пределах от начала до «сейчас» сервера. Чужое или несуществующее — 404.
  * @summary Закончить занятие словами — итог (макет W17); оценки уходят в расписание
  */
 export const useFinishWordSession = <TError = ErrorType<Error>,
@@ -2413,25 +2436,11 @@ export const getSetActiveExamUrl = () => {
  */
 export const setActiveExam = async (examChoice: ExamChoice, options?: Parameters<typeof http>[1]): Promise<User> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<User>(getSetActiveExamUrl(),
+  return http<User>(getSetActiveExamUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(examChoice),
     schema: User
   }
@@ -2475,9 +2484,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SetActiveExamMutationError = ErrorType<Error>
     export type SetActiveExamMutationVariables = {data: ExamChoice}
 
-    /**
- * @summary Выбрать активный экзамен аккаунта (решение Даши 09.10.2026)
- */
+    /** @summary Выбрать активный экзамен аккаунта (решение Даши 09.10.2026) */
 export const useSetActiveExam = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setActiveExam>>, TError,SetActiveExamMutationVariables, TContext>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -2517,9 +2524,10 @@ export const getToday = async ( options?: Parameters<typeof http>[1]): Promise<T
 
 
 export const getGetTodayQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/today`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getToday>>, ErrorType<Error>>;
     }
 
 
@@ -2538,13 +2546,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getToday>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getToday>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getToday>>, TError> }
 }
 
 export type GetTodayQueryResult = NonNullable<Awaited<ReturnType<typeof getToday>>>
 export type GetTodayQueryError = ErrorType<Error>
 
 
+/** @summary Лента шагов на сегодня (экран «Сегодня») */
 export function useGetToday<TData = Awaited<ReturnType<typeof getToday>>, TError = ErrorType<Error>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getToday>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2554,7 +2563,8 @@ export function useGetToday<TData = Awaited<ReturnType<typeof getToday>>, TError
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getToday>>, TError> }
+/** @summary Лента шагов на сегодня (экран «Сегодня») */
 export function useGetToday<TData = Awaited<ReturnType<typeof getToday>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getToday>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2564,23 +2574,21 @@ export function useGetToday<TData = Awaited<ReturnType<typeof getToday>>, TError
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getToday>>, TError> }
+/** @summary Лента шагов на сегодня (экран «Сегодня») */
 export function useGetToday<TData = Awaited<ReturnType<typeof getToday>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getToday>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Лента шагов на сегодня (экран «Сегодня»)
- */
-
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getToday>>, TError> }
+/** @summary Лента шагов на сегодня (экран «Сегодня») */
 export function useGetToday<TData = Awaited<ReturnType<typeof getToday>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getToday>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getToday>>, TError> } {
 
   const queryOptions = getGetTodayQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getToday>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2635,9 +2643,10 @@ export const getTrainingOptions = async (params?: GetTrainingOptionsParams, opti
 
 
 export const getGetTrainingOptionsQueryKey = (params?: GetTrainingOptionsParams,) => {
-    return [
+    const queryKey = [
     `/api/trainings/options`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getTrainingOptions>>, ErrorType<Error>>;
     }
 
 
@@ -2656,13 +2665,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingOptions>>, TError> }
 }
 
 export type GetTrainingOptionsQueryResult = NonNullable<Awaited<ReturnType<typeof getTrainingOptions>>>
 export type GetTrainingOptionsQueryError = ErrorType<Error>
 
 
+/**
+ * Типы заданий с темами и числом доступных заданий (пустую выборку не собрать), готовые наборы и прошлая тренировка — чтобы «Начать» было видно сразу. Только проверенные задания. Без exam — активный экзамен аккаунта, как у getHome (TrainingOptions.exam — какой взят); экзамен не выбран — 409 no_active_exam.
+ * @summary Что можно собрать в конструкторе тренировки (макеты R1, R2)
+ */
 export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(
  params: undefined |  GetTrainingOptionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2672,7 +2685,11 @@ export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrain
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingOptions>>, TError> }
+/**
+ * Типы заданий с темами и числом доступных заданий (пустую выборку не собрать), готовые наборы и прошлая тренировка — чтобы «Начать» было видно сразу. Только проверенные задания. Без exam — активный экзамен аккаунта, как у getHome (TrainingOptions.exam — какой взят); экзамен не выбран — 409 no_active_exam.
+ * @summary Что можно собрать в конструкторе тренировки (макеты R1, R2)
+ */
 export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(
  params?: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2682,23 +2699,27 @@ export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrain
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(
- params?: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingOptions>>, TError> }
 /**
+ * Типы заданий с темами и числом доступных заданий (пустую выборку не собрать), готовые наборы и прошлая тренировка — чтобы «Начать» было видно сразу. Только проверенные задания. Без exam — активный экзамен аккаунта, как у getHome (TrainingOptions.exam — какой взят); экзамен не выбран — 409 no_active_exam.
  * @summary Что можно собрать в конструкторе тренировки (макеты R1, R2)
  */
-
 export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(
  params?: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingOptions>>, TError> }
+/**
+ * Типы заданий с темами и числом доступных заданий (пустую выборку не собрать), готовые наборы и прошлая тренировка — чтобы «Начать» было видно сразу. Только проверенные задания. Без exam — активный экзамен аккаунта, как у getHome (TrainingOptions.exam — какой взят); экзамен не выбран — 409 no_active_exam.
+ * @summary Что можно собрать в конструкторе тренировки (макеты R1, R2)
+ */
+export function useGetTrainingOptions<TData = Awaited<ReturnType<typeof getTrainingOptions>>, TError = ErrorType<Error>>(
+ params?: GetTrainingOptionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTrainingOptions>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingOptions>>, TError> } {
 
   const queryOptions = getGetTrainingOptionsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTrainingOptions>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2724,25 +2745,11 @@ export const getStartTrainingUrl = () => {
  */
 export const startTraining = async (trainingRequest: TrainingRequest, options?: Parameters<typeof http>[1]): Promise<TrainingSession> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<TrainingSession>(getStartTrainingUrl(),
+  return http<TrainingSession>(getStartTrainingUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(trainingRequest),
     schema: TrainingSession
   }
@@ -2787,6 +2794,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartTrainingMutationVariables = {data: TrainingRequest}
 
     /**
+ * Всё нужное для сессии приходит одним ответом, чтобы начатая тренировка дожила без сети (PRODUCT.md, «Operating Context»). Задания — только проверенные, сначала те, что человек ещё не решал. source=mistakes оставляет только задания с последним неверным ответом самого человека, сохраняя фильтры exam, section, questionTypes, topicIds и difficulty. Нет ни одного подходящего — 409 no_questions. Нет доступа к тренировкам — 403 forbidden.
+ * Повтор после обрыва связи — с тем же Idempotency-Key: задания не подбираются заново и не помечаются виденными ещё раз, приходит уже начатая сессия (201, тело — как у getTraining сейчас, с ответами, которые уже дошли, и той же проверкой X-Training-Capabilities). Темы сравниваются после удаления повторов. Тот же ключ с другим запросом — 422 idempotency_key_reused.
  * @summary Начать тренировку — сессия со всеми заданиями и разборами сразу
  */
 export const useStartTraining = <TError = ErrorType<Error>,
@@ -2829,9 +2838,10 @@ export const getTraining = async (trainingId: string, options?: Parameters<typeo
 
 
 export const getGetTrainingQueryKey = (trainingId: string,) => {
-    return [
+    const queryKey = [
     `/api/trainings/${trainingId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getTraining>>, ErrorType<Error>>;
     }
 
 
@@ -2850,13 +2860,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: trainingId !== null && trainingId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTraining>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: trainingId !== null && trainingId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTraining>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTraining>>, TError> }
 }
 
 export type GetTrainingQueryResult = NonNullable<Awaited<ReturnType<typeof getTraining>>>
 export type GetTrainingQueryError = ErrorType<Error>
 
 
+/**
+ * Чужая или несуществующая — 404 not_found, не 403, чтобы id чужих сессий не подтверждались.
+ * @summary Своя тренировка — продолжить с того же вопроса или посмотреть разбор
+ */
 export function useGetTraining<TData = Awaited<ReturnType<typeof getTraining>>, TError = ErrorType<Error>>(
  trainingId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTraining>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2866,7 +2880,11 @@ export function useGetTraining<TData = Awaited<ReturnType<typeof getTraining>>, 
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTraining>>, TError> }
+/**
+ * Чужая или несуществующая — 404 not_found, не 403, чтобы id чужих сессий не подтверждались.
+ * @summary Своя тренировка — продолжить с того же вопроса или посмотреть разбор
+ */
 export function useGetTraining<TData = Awaited<ReturnType<typeof getTraining>>, TError = ErrorType<Error>>(
  trainingId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTraining>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2876,23 +2894,27 @@ export function useGetTraining<TData = Awaited<ReturnType<typeof getTraining>>, 
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetTraining<TData = Awaited<ReturnType<typeof getTraining>>, TError = ErrorType<Error>>(
- trainingId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTraining>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTraining>>, TError> }
 /**
+ * Чужая или несуществующая — 404 not_found, не 403, чтобы id чужих сессий не подтверждались.
  * @summary Своя тренировка — продолжить с того же вопроса или посмотреть разбор
  */
-
 export function useGetTraining<TData = Awaited<ReturnType<typeof getTraining>>, TError = ErrorType<Error>>(
  trainingId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTraining>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTraining>>, TError> }
+/**
+ * Чужая или несуществующая — 404 not_found, не 403, чтобы id чужих сессий не подтверждались.
+ * @summary Своя тренировка — продолжить с того же вопроса или посмотреть разбор
+ */
+export function useGetTraining<TData = Awaited<ReturnType<typeof getTraining>>, TError = ErrorType<Error>>(
+ trainingId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTraining>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTraining>>, TError> } {
 
   const queryOptions = getGetTrainingQueryOptions(trainingId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTraining>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2918,25 +2940,11 @@ export const getSubmitTrainingAnswersUrl = (trainingId: string,) => {
 export const submitTrainingAnswers = async (trainingId: string,
     answerBatch: AnswerBatch, options?: Parameters<typeof http>[1]): Promise<void> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<void>(getSubmitTrainingAnswersUrl(trainingId),
+  return http<void>(getSubmitTrainingAnswersUrl(trainingId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(answerBatch)
   }
 );}
@@ -2980,6 +2988,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SubmitTrainingAnswersMutationVariables = {trainingId: string;data: AnswerBatch}
 
     /**
+ * Повторная отправка безопасна: ответ на позицию заменяется, а не дублируется. В «Практике» остаётся первый ответ (разбор уже показан), в «Проверке» — самый поздний по answeredAt (очередь без сети может прийти не по порядку). Сервер сам проверяет ответ по ключу — клиенту для статистики не верит. Пустой ответ без «Не знаю» (отметка без выбора, снятый выбор) хранится без проверки — «без ответа», не ошибка. После завершения сессии ответы не принимаются (409 training_finished).
  * @summary Ответы, накопленные на устройстве (в том числе без сети)
  */
 export const useSubmitTrainingAnswers = <TError = ErrorType<Error>,
@@ -3008,25 +3017,11 @@ export const getFinishTrainingUrl = (trainingId: string,) => {
 export const finishTraining = async (trainingId: string,
     trainingFinish: TrainingFinish, options?: Parameters<typeof http>[1]): Promise<TrainingSummary> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<TrainingSummary>(getFinishTrainingUrl(trainingId),
+  return http<TrainingSummary>(getFinishTrainingUrl(trainingId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(trainingFinish),
     schema: TrainingSummary
   }
@@ -3071,6 +3066,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type FinishTrainingMutationVariables = {trainingId: string;data: TrainingFinish}
 
     /**
+ * Повторный вызов возвращает тот же итог.
  * @summary Закончить тренировку — итог и что повторить (макет R15)
  */
 export const useFinishTraining = <TError = ErrorType<Error>,
@@ -3120,9 +3116,10 @@ export const listMocks = async (params: ListMocksParams, options?: Parameters<ty
 
 
 export const getListMocksQueryKey = (params?: ListMocksParams,) => {
-    return [
+    const queryKey = [
     `/api/mocks`, ...(params ? [params] : [])
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listMocks>>, ErrorType<Error>>;
     }
 
 
@@ -3141,13 +3138,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMocks>>, TError> }
 }
 
 export type ListMocksQueryResult = NonNullable<Awaited<ReturnType<typeof listMocks>>>
 export type ListMocksQueryError = ErrorType<Error>
 
 
+/**
+ * Только проверенные формы. Задания пробника отдельные от тренировок: в тренировки и их счётчики не попадают (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
+ * @summary Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
+ */
 export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TError = ErrorType<Error>>(
  params: ListMocksParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3157,7 +3158,11 @@ export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMocks>>, TError> }
+/**
+ * Только проверенные формы. Задания пробника отдельные от тренировок: в тренировки и их счётчики не попадают (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
+ * @summary Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
+ */
 export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TError = ErrorType<Error>>(
  params: ListMocksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3167,23 +3172,27 @@ export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TError = ErrorType<Error>>(
- params: ListMocksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMocks>>, TError> }
 /**
+ * Только проверенные формы. Задания пробника отдельные от тренировок: в тренировки и их счётчики не попадают (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
  * @summary Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
  */
-
 export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TError = ErrorType<Error>>(
  params: ListMocksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMocks>>, TError> }
+/**
+ * Только проверенные формы. Задания пробника отдельные от тренировок: в тренировки и их счётчики не попадают (решение Даши 07.12.2026). Нет доступа — 403 forbidden.
+ * @summary Пробники экзамена — формы, свои попытки и незаконченная попытка (макет X1)
+ */
+export function useListMocks<TData = Awaited<ReturnType<typeof listMocks>>, TError = ErrorType<Error>>(
+ params: ListMocksParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMocks>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMocks>>, TError> } {
 
   const queryOptions = getListMocksQueryOptions(params,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMocks>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3208,25 +3217,11 @@ export const getStartMockAttemptUrl = () => {
  */
 export const startMockAttempt = async (mockStart: MockStart, options?: Parameters<typeof http>[1]): Promise<MockAttempt> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<MockAttempt>(getStartMockAttemptUrl(),
+  return http<MockAttempt>(getStartMockAttemptUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(mockStart),
     schema: MockAttempt
   }
@@ -3271,6 +3266,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartMockAttemptMutationVariables = {data: MockStart}
 
     /**
+ * Незаконченная попытка человека с той же формой и охватом, где ещё не начата ни одна часть, возвращается как есть (двойное нажатие «Start»). Иначе незаконченная попытка бросается: у человека одна незаконченная попытка. Клиент должен уметь показать все задания формы (X-Training-Capabilities) — иначе 409 unsupported_training. Нет такой проверенной формы — 404 not_found.
  * @summary Начать пробник — весь, только эссе или одну меру целиком (макет X2)
  */
 export const useStartMockAttempt = <TError = ErrorType<Error>,
@@ -3313,9 +3309,10 @@ export const getMockAttempt = async (attemptId: string, options?: Parameters<typ
 
 
 export const getGetMockAttemptQueryKey = (attemptId: string,) => {
-    return [
+    const queryKey = [
     `/api/mocks/attempts/${attemptId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMockAttempt>>, ErrorType<Error>>;
     }
 
 
@@ -3334,13 +3331,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: attemptId !== null && attemptId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: attemptId !== null && attemptId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockAttempt>>, TError> }
 }
 
 export type GetMockAttemptQueryResult = NonNullable<Awaited<ReturnType<typeof getMockAttempt>>>
 export type GetMockAttemptQueryError = ErrorType<Error>
 
 
+/**
+ * Чужая или несуществующая — 404 not_found. Часть, время которой вышло больше двух минут назад, сервер закрывает сам («вышло время»): устройство, которое отвечало без сети, успевает дослать очередь.
+ * @summary Своя попытка — продолжить с той же части и того же вопроса
+ */
 export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttempt>>, TError = ErrorType<Error>>(
  attemptId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3350,7 +3351,11 @@ export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttem
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockAttempt>>, TError> }
+/**
+ * Чужая или несуществующая — 404 not_found. Часть, время которой вышло больше двух минут назад, сервер закрывает сам («вышло время»): устройство, которое отвечало без сети, успевает дослать очередь.
+ * @summary Своя попытка — продолжить с той же части и того же вопроса
+ */
 export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttempt>>, TError = ErrorType<Error>>(
  attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3360,23 +3365,27 @@ export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttem
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttempt>>, TError = ErrorType<Error>>(
- attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockAttempt>>, TError> }
 /**
+ * Чужая или несуществующая — 404 not_found. Часть, время которой вышло больше двух минут назад, сервер закрывает сам («вышло время»): устройство, которое отвечало без сети, успевает дослать очередь.
  * @summary Своя попытка — продолжить с той же части и того же вопроса
  */
-
 export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttempt>>, TError = ErrorType<Error>>(
  attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockAttempt>>, TError> }
+/**
+ * Чужая или несуществующая — 404 not_found. Часть, время которой вышло больше двух минут назад, сервер закрывает сам («вышло время»): устройство, которое отвечало без сети, успевает дослать очередь.
+ * @summary Своя попытка — продолжить с той же части и того же вопроса
+ */
+export function useGetMockAttempt<TData = Awaited<ReturnType<typeof getMockAttempt>>, TError = ErrorType<Error>>(
+ attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockAttempt>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockAttempt>>, TError> } {
 
   const queryOptions = getGetMockAttemptQueryOptions(attemptId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockAttempt>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3452,6 +3461,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartMockPartMutationVariables = {attemptId: string;part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2'}
 
     /**
+ * Только следующая по порядку часть: прежние закрыты (прежнюю с вышедшим временем сервер закрывает сам). Повторный вызов для уже идущей части ничего не меняет. Не та часть — 409 mock_part_order; попытка закончена — 409 mock_finished.
  * @summary Запустить таймер части — «The timer starts when you press Start» (макеты X2, X6)
  */
 export const useStartMockPart = <TError = ErrorType<Error>,
@@ -3482,25 +3492,11 @@ export const submitMockAnswers = async (attemptId: string,
     part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2',
     mockAnswerBatch: MockAnswerBatch, options?: Parameters<typeof http>[1]): Promise<void> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<void>(getSubmitMockAnswersUrl(attemptId,part),
+  return http<void>(getSubmitMockAnswersUrl(attemptId,part),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(mockAnswerBatch)
   }
 );}
@@ -3544,6 +3540,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SubmitMockAnswersMutationVariables = {attemptId: string;part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2';data: MockAnswerBatch}
 
     /**
+ * Повтор безопасен: остаётся самый поздний ответ по answeredAt. answeredAt — время сервера по поправке клиента (serverNow); ответ позже дедлайна больше чем на 5 секунд не засчитывается и молча пропускается. Сервер проверяет ответ сам. Часть закрыта — 409 mock_part_finished; не начата — 409 mock_part_order.
  * @summary Ответы секции, накопленные на устройстве (в том числе без сети)
  */
 export const useSubmitMockAnswers = <TError = ErrorType<Error>,
@@ -3572,25 +3569,11 @@ export const getSaveMockEssayUrl = (attemptId: string,) => {
 export const saveMockEssay = async (attemptId: string,
     mockEssay: MockEssay, options?: Parameters<typeof http>[1]): Promise<EssaySaved | void> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<EssaySaved | void>(getSaveMockEssayUrl(attemptId),
+  return http<EssaySaved | void>(getSaveMockEssayUrl(attemptId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(mockEssay)
   }
 );}
@@ -3634,6 +3617,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveMockEssayMutationVariables = {attemptId: string;data: MockEssay}
 
     /**
+ * С If-Match — правка той версии, что видел клиент (MockEssayPart.revision; "0" — текста на сервере ещё нет): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан. Без If-Match остаётся самый поздний текст по savedAt. Только пока часть эссе идёт; закрыта — 409 mock_part_finished. Текст, набранный после конца времени, не засчитывается: ответ — с прежней версией.
  * @summary Автосохранение текста эссе (макет X3)
  */
 export const useSaveMockEssay = <TError = ErrorType<Error>,
@@ -3664,25 +3648,11 @@ export const finishMockPart = async (attemptId: string,
     part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2',
     mockPartFinish: MockPartFinish, options?: Parameters<typeof http>[1]): Promise<MockAttempt> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<MockAttempt>(getFinishMockPartUrl(attemptId,part),
+  return http<MockAttempt>(getFinishMockPartUrl(attemptId,part),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(mockPartFinish),
     schema: MockAttempt
   }
@@ -3727,6 +3697,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type FinishMockPartMutationVariables = {attemptId: string;part: 'essay' | 'verbal1' | 'verbal2' | 'quant1' | 'quant2';data: MockPartFinish}
 
     /**
+ * Вариант второй секции — по числу верных в первой (docs/SCORING.md, §1). Повтор безопасен. Последняя часть охвата заканчивает попытку.
  * @summary Закрыть часть; после первой секции меры сервер выбирает вариант второй
  */
 export const useFinishMockPart = <TError = ErrorType<Error>,
@@ -3803,6 +3774,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AbandonMockAttemptMutationVariables = {attemptId: string}
 
     /**
+ * Мера без обеих секций остаётся без балла (docs/SCORING.md, §6). Повтор безопасен.
  * @summary Закончить пробник досрочно — оставшиеся части не проходятся
  */
 export const useAbandonMockAttempt = <TError = ErrorType<Error>,
@@ -3845,9 +3817,10 @@ export const getMockResult = async (attemptId: string, options?: Parameters<type
 
 
 export const getGetMockResultQueryKey = (attemptId: string,) => {
-    return [
+    const queryKey = [
     `/api/mocks/attempts/${attemptId}/result`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMockResult>>, ErrorType<Error>>;
     }
 
 
@@ -3866,13 +3839,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: attemptId !== null && attemptId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: attemptId !== null && attemptId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockResult>>, TError> }
 }
 
 export type GetMockResultQueryResult = NonNullable<Awaited<ReturnType<typeof getMockResult>>>
 export type GetMockResultQueryError = ErrorType<Error>
 
 
+/**
+ * Только у законченной попытки; незаконченная — 409 mock_in_progress. Балл — наша оценка, не официальная (docs/SCORING.md). Мера без балла — с причиной withheld.
+ * @summary Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
+ */
 export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult>>, TError = ErrorType<Error>>(
  attemptId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3882,7 +3859,11 @@ export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockResult>>, TError> }
+/**
+ * Только у законченной попытки; незаконченная — 409 mock_in_progress. Балл — наша оценка, не официальная (docs/SCORING.md). Мера без балла — с причиной withheld.
+ * @summary Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
+ */
 export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult>>, TError = ErrorType<Error>>(
  attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3892,23 +3873,27 @@ export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult>>, TError = ErrorType<Error>>(
- attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockResult>>, TError> }
 /**
+ * Только у законченной попытки; незаконченная — 409 mock_in_progress. Балл — наша оценка, не официальная (docs/SCORING.md). Мера без балла — с причиной withheld.
  * @summary Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
  */
-
 export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult>>, TError = ErrorType<Error>>(
  attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockResult>>, TError> }
+/**
+ * Только у законченной попытки; незаконченная — 409 mock_in_progress. Балл — наша оценка, не официальная (docs/SCORING.md). Мера без балла — с причиной withheld.
+ * @summary Итог пробника — верные, примерный балл с диапазоном и перцентилями (макет X7)
+ */
+export function useGetMockResult<TData = Awaited<ReturnType<typeof getMockResult>>, TError = ErrorType<Error>>(
+ attemptId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMockResult>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockResult>>, TError> } {
 
   const queryOptions = getGetMockResultQueryOptions(attemptId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMockResult>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3982,6 +3967,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type EvaluateMockEssayMutationVariables = {attemptId: string}
 
     /**
+ * Только у законченной попытки (иначе 409 mock_in_progress) с начатой частью эссе. Оценка снимает текст эссе пробника в «Мои эссе» и идёт в лимит, как оценка тренировки (решение Даши 09.12.2026). Повтор отдаёт уже поставленную оценку и лимит не трогает. Отказы — как у evaluateEssay.
  * @summary Оценить эссе законченного пробника моделью (X10) — идёт в лимит оценок
  */
 export const useEvaluateMockEssay = <TError = ErrorType<Error>,
@@ -4024,9 +4010,10 @@ export const listEssayTopics = async ( options?: Parameters<typeof http>[1]): Pr
 
 
 export const getListEssayTopicsQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/essays/topics`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listEssayTopics>>, ErrorType<Error>>;
     }
 
 
@@ -4045,13 +4032,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssayTopics>>, TError> }
 }
 
 export type ListEssayTopicsQueryResult = NonNullable<Awaited<ReturnType<typeof listEssayTopics>>>
 export type ListEssayTopicsQueryError = ErrorType<Error>
 
 
+/**
+ * Свои темы в формате ETS: сначала те, на которые человек ещё не писал, в случайном порядке. Темы ETS в приложении не показываются — ETS их не лицензирует; poolUrl ведёт на её пул, тему оттуда человек вставляет сам (решение Даши 10.12.2026).
+ * @summary Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
+ */
 export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTopics>>, TError = ErrorType<Error>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -4061,7 +4052,11 @@ export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTo
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssayTopics>>, TError> }
+/**
+ * Свои темы в формате ETS: сначала те, на которые человек ещё не писал, в случайном порядке. Темы ETS в приложении не показываются — ETS их не лицензирует; poolUrl ведёт на её пул, тему оттуда человек вставляет сам (решение Даши 10.12.2026).
+ * @summary Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
+ */
 export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTopics>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -4071,23 +4066,27 @@ export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTo
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTopics>>, TError = ErrorType<Error>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssayTopics>>, TError> }
 /**
+ * Свои темы в формате ETS: сначала те, на которые человек ещё не писал, в случайном порядке. Темы ETS в приложении не показываются — ETS их не лицензирует; poolUrl ведёт на её пул, тему оттуда человек вставляет сам (решение Даши 10.12.2026).
  * @summary Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
  */
-
 export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTopics>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssayTopics>>, TError> }
+/**
+ * Свои темы в формате ETS: сначала те, на которые человек ещё не писал, в случайном порядке. Темы ETS в приложении не показываются — ETS их не лицензирует; poolUrl ведёт на её пул, тему оттуда человек вставляет сам (решение Даши 10.12.2026).
+ * @summary Три темы на выбор для тренировки эссе (макет X8) и остаток лимита
+ */
+export function useListEssayTopics<TData = Awaited<ReturnType<typeof listEssayTopics>>, TError = ErrorType<Error>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssayTopics>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssayTopics>>, TError> } {
 
   const queryOptions = getListEssayTopicsQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssayTopics>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4126,9 +4125,10 @@ export const listEssays = async ( options?: Parameters<typeof http>[1]): Promise
 
 
 export const getListEssaysQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/essays`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listEssays>>, ErrorType<Error>>;
     }
 
 
@@ -4147,13 +4147,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssays>>, TError> }
 }
 
 export type ListEssaysQueryResult = NonNullable<Awaited<ReturnType<typeof listEssays>>>
 export type ListEssaysQueryError = ErrorType<Error>
 
 
+/** @summary «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита */
 export function useListEssays<TData = Awaited<ReturnType<typeof listEssays>>, TError = ErrorType<Error>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -4163,7 +4164,8 @@ export function useListEssays<TData = Awaited<ReturnType<typeof listEssays>>, TE
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssays>>, TError> }
+/** @summary «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита */
 export function useListEssays<TData = Awaited<ReturnType<typeof listEssays>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -4173,23 +4175,21 @@ export function useListEssays<TData = Awaited<ReturnType<typeof listEssays>>, TE
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssays>>, TError> }
+/** @summary «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита */
 export function useListEssays<TData = Awaited<ReturnType<typeof listEssays>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита
- */
-
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssays>>, TError> }
+/** @summary «Мои эссе» — от новых к старым, с полосой оценки, и остаток лимита */
 export function useListEssays<TData = Awaited<ReturnType<typeof listEssays>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listEssays>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssays>>, TError> } {
 
   const queryOptions = getListEssaysQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listEssays>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4215,25 +4215,11 @@ export const getStartEssayUrl = () => {
  */
 export const startEssay = async (essayStart: EssayStart, options?: Parameters<typeof http>[1]): Promise<Essay> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<Essay>(getStartEssayUrl(),
+  return http<Essay>(getStartEssayUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(essayStart),
     schema: Essay
   }
@@ -4278,6 +4264,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type StartEssayMutationVariables = {data: EssayStart}
 
     /**
+ * Ровно одно из topicId, random: true или claim (своя тема; instructions по желанию, без неё — общая инструкция ETS «agree or disagree»). Иначе 400. Нет одобренных тем — 409 no_essay_topics.
+ * Повтор после обрыва связи — с тем же Idempotency-Key: второе эссе не создаётся, приходит уже начатое (201, тело — как у getEssay сейчас, с сохранённым текстом и оценкой, если она была), даже если тему с тех пор сняли. Тот же ключ с другим запросом — 422 idempotency_key_reused.
  * @summary Начать эссе тренировки (макет X9) — по теме из списка, случайной или своей
  */
 export const useStartEssay = <TError = ErrorType<Error>,
@@ -4320,9 +4308,10 @@ export const getEssay = async (essayId: string, options?: Parameters<typeof http
 
 
 export const getGetEssayQueryKey = (essayId: string,) => {
-    return [
+    const queryKey = [
     `/api/essays/${essayId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getEssay>>, ErrorType<Error>>;
     }
 
 
@@ -4341,13 +4330,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: essayId !== null && essayId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: essayId !== null && essayId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getEssay>>, TError> }
 }
 
 export type GetEssayQueryResult = NonNullable<Awaited<ReturnType<typeof getEssay>>>
 export type GetEssayQueryError = ErrorType<Error>
 
 
+/**
+ * Чужое эссе — 404, как несуществующее.
+ * @summary Эссе с последней оценкой и проверенными после неё абзацами
+ */
 export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError = ErrorType<Error>>(
  essayId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -4357,7 +4350,11 @@ export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getEssay>>, TError> }
+/**
+ * Чужое эссе — 404, как несуществующее.
+ * @summary Эссе с последней оценкой и проверенными после неё абзацами
+ */
 export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError = ErrorType<Error>>(
  essayId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -4367,23 +4364,27 @@ export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError = ErrorType<Error>>(
- essayId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getEssay>>, TError> }
 /**
+ * Чужое эссе — 404, как несуществующее.
  * @summary Эссе с последней оценкой и проверенными после неё абзацами
  */
-
 export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError = ErrorType<Error>>(
  essayId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getEssay>>, TError> }
+/**
+ * Чужое эссе — 404, как несуществующее.
+ * @summary Эссе с последней оценкой и проверенными после неё абзацами
+ */
+export function useGetEssay<TData = Awaited<ReturnType<typeof getEssay>>, TError = ErrorType<Error>>(
+ essayId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEssay>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getEssay>>, TError> } {
 
   const queryOptions = getGetEssayQueryOptions(essayId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getEssay>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4456,6 +4457,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteEssayMutationVariables = {essayId: string}
 
     /**
+ * Текст эссе — личные данные человека (#78). Удаляются эссе, его текст и всё, что модель о нём написала; потраченные оценки остаются в лимите периода, а их цена — в потолке трат. Права тренировок не нужны: своё эссе удаляет любой вошедший, и после того, как права кончились (смотреть и писать — с правами). Эссе пробника принадлежит попытке и не удаляется — 409 essay_read_only; идёт оценка или проверка абзаца — 409 essay_evaluation_pending (удалить после неё). Чужого или уже удалённого эссе нет — 404: клиент считает его удалённым.
  * @summary Удалить эссе тренировки из «Моих эссе» насовсем — с текстом, оценкой и советами
  */
 export const useDeleteEssay = <TError = ErrorType<Error>,
@@ -4484,25 +4486,11 @@ export const getSaveEssayUrl = (essayId: string,) => {
 export const saveEssay = async (essayId: string,
     essayBody: EssayBody, options?: Parameters<typeof http>[1]): Promise<EssaySaved | void> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<EssaySaved | void>(getSaveEssayUrl(essayId),
+  return http<EssaySaved | void>(getSaveEssayUrl(essayId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(essayBody)
   }
 );}
@@ -4546,6 +4534,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveEssayMutationVariables = {essayId: string;data: EssayBody}
 
     /**
+ * С If-Match — правка той версии, что видел клиент (Essay.revision): другое устройство успело записать свою — 412 essay_revision_conflict, текст не записан; клиент берёт эссе заново и предлагает выбрать версию (решение Даши 10.12.2026). Сохранения одного устройства идут по одному: следующее — с версией из ответа предыдущего. Без If-Match остаётся самый поздний текст по savedAt. Эссе пробника здесь не правится — 409 essay_read_only.
  * @summary Автосохранение текста эссе тренировки
  */
 export const useSaveEssay = <TError = ErrorType<Error>,
@@ -4574,25 +4563,11 @@ export const getEvaluateEssayUrl = (essayId: string,) => {
 export const evaluateEssay = async (essayId: string,
     essayEvaluate: EssayEvaluate, options?: Parameters<typeof http>[1]): Promise<EssayEvaluated> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<EssayEvaluated>(getEvaluateEssayUrl(essayId),
+  return http<EssayEvaluated>(getEvaluateEssayUrl(essayId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(essayEvaluate),
     schema: EssayEvaluated
   }
@@ -4637,6 +4612,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type EvaluateEssayMutationVariables = {essayId: string;data: EssayEvaluate}
 
     /**
+ * Модель ставит балл по рубрике, калибровка переводит его в полосу, отдельный вызов даёт три совета. Ответ — за 10–30 с. До модели: меньше 50 слов — 422 essay_too_short, служебные пометки об оценке в тексте — 422 essay_meta_text; лимит исчерпан — 403 essay_limit_reached; оценка выключена — 503 essay_scoring_unavailable; модель не ответила — 502 essay_scoring_failed; оценка этого эссе уже идёт — 409 essay_evaluation_pending; у человека уже идут две оценки других эссе — 409 essay_evaluations_busy (окончательный отказ: оценка этого эссе не начата, повторить после тех); пять неудач за сутки — 503 essay_scoring_unavailable до следующих суток. Ни один отказ лимит не тратит. Тот же текст, что уже оценён, — та же оценка, без модели и без списания. Оборвалось соединение — сервер доводит оценку, она видна в getEssay, а пока идёт — Essay.evaluating; повтор после потерянного ответа — не evaluate, а ожидание getEssay.
  * @summary Отправить эссе на оценку (макет X10) — идёт в лимит оценок
  */
 export const useEvaluateEssay = <TError = ErrorType<Error>,
@@ -4665,25 +4641,11 @@ export const getRewriteEssayParagraphUrl = (essayId: string,) => {
 export const rewriteEssayParagraph = async (essayId: string,
     essayRewriteRequest: EssayRewriteRequest, options?: Parameters<typeof http>[1]): Promise<EssayRewritten> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<EssayRewritten>(getRewriteEssayParagraphUrl(essayId),
+  return http<EssayRewritten>(getRewriteEssayParagraphUrl(essayId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(essayRewriteRequest),
     schema: EssayRewritten
   }
@@ -4728,6 +4690,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RewriteEssayParagraphMutationVariables = {essayId: string;data: EssayRewriteRequest}
 
     /**
+ * Только после оценки (иначе 409 essay_not_scored). Абзац — номер в текущем тексте эссе (абзацы — непустые строки); тот же текст, что был, — 400. Новый абзац заменяет старый в тексте эссе. Отказы лимита и модели — как у evaluateEssay, проверка этого эссе уже идёт — 409 essay_evaluation_pending, идут две оценки других эссе — 409 essay_evaluations_busy.
  * @summary Проверить переписанный абзац — «было — стало» и комментарий, без нового балла; идёт в лимит
  */
 export const useRewriteEssayParagraph = <TError = ErrorType<Error>,
@@ -4756,25 +4719,11 @@ export const getReportQuestionUrl = (questionId: string,) => {
 export const reportQuestion = async (questionId: string,
     questionReport: QuestionReport, options?: Parameters<typeof http>[1]): Promise<void> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<void>(getReportQuestionUrl(questionId),
+  return http<void>(getReportQuestionUrl(questionId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(questionReport)
   }
 );}
@@ -4818,6 +4767,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReportQuestionMutationVariables = {questionId: string;data: QuestionReport}
 
     /**
+ * reportId — UUID жалобы, созданный устройством. Повтор с тем же reportId у того же пользователя и теми же questionId, kind, text и trainingId возвращает 204 без новой записи. Изменение содержимого с тем же reportId — 409 report_id_conflict. Ключи разных пользователей независимы. Без reportId повтор той же открытой жалобы (задание, вид, текст) новой не создаёт, другой текст — новая жалоба.
  * @summary «Сообщить об ошибке» в задании — в очередь админки
  */
 export const useReportQuestion = <TError = ErrorType<Error>,
@@ -4860,9 +4810,10 @@ export const getTheory = async (topicId: TopicId, options?: Parameters<typeof ht
 
 
 export const getGetTheoryQueryKey = (topicId: TopicId,) => {
-    return [
+    const queryKey = [
     `/api/theory/${topicId}`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getTheory>>, ErrorType<Error>>;
     }
 
 
@@ -4881,13 +4832,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: topicId !== null && topicId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: topicId !== null && topicId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTheory>>, TError> }
 }
 
 export type GetTheoryQueryResult = NonNullable<Awaited<ReturnType<typeof getTheory>>>
 export type GetTheoryQueryError = ErrorType<Error>
 
 
+/**
+ * Только одобренная статья. Темы нет, у темы нет статьи, статья — черновик или снята — 404 not_found; ссылку клиент показывает только при hasTheory = true у задания или темы итога. Платный контент: права тренировок, без прав — 403 до чтения статьи. Заголовок страницы — название темы (title), внизу — «Потренировать» по topicId и section. Мини-проверки (блоки check) — задания в том же виде, что в тренировке, с ключом и разбором: ответ проверяется на устройстве и в статистику не идёт. Приходят только проверки типов из X-Training-Capabilities (без заголовка — четыре прежних типа), поэтому раздел может прийти и без проверки.
+ * @summary Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
+ */
 export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
  topicId: TopicId, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -4897,7 +4852,11 @@ export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTheory>>, TError> }
+/**
+ * Только одобренная статья. Темы нет, у темы нет статьи, статья — черновик или снята — 404 not_found; ссылку клиент показывает только при hasTheory = true у задания или темы итога. Платный контент: права тренировок, без прав — 403 до чтения статьи. Заголовок страницы — название темы (title), внизу — «Потренировать» по topicId и section. Мини-проверки (блоки check) — задания в том же виде, что в тренировке, с ключом и разбором: ответ проверяется на устройстве и в статистику не идёт. Приходят только проверки типов из X-Training-Capabilities (без заголовка — четыре прежних типа), поэтому раздел может прийти и без проверки.
+ * @summary Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
+ */
 export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
  topicId: TopicId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -4907,23 +4866,27 @@ export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TErr
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
- topicId: TopicId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTheory>>, TError> }
 /**
+ * Только одобренная статья. Темы нет, у темы нет статьи, статья — черновик или снята — 404 not_found; ссылку клиент показывает только при hasTheory = true у задания или темы итога. Платный контент: права тренировок, без прав — 403 до чтения статьи. Заголовок страницы — название темы (title), внизу — «Потренировать» по topicId и section. Мини-проверки (блоки check) — задания в том же виде, что в тренировке, с ключом и разбором: ответ проверяется на устройстве и в статистику не идёт. Приходят только проверки типов из X-Training-Capabilities (без заголовка — четыре прежних типа), поэтому раздел может прийти и без проверки.
  * @summary Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
  */
-
 export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
  topicId: TopicId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTheory>>, TError> }
+/**
+ * Только одобренная статья. Темы нет, у темы нет статьи, статья — черновик или снята — 404 not_found; ссылку клиент показывает только при hasTheory = true у задания или темы итога. Платный контент: права тренировок, без прав — 403 до чтения статьи. Заголовок страницы — название темы (title), внизу — «Потренировать» по topicId и section. Мини-проверки (блоки check) — задания в том же виде, что в тренировке, с ключом и разбором: ответ проверяется на устройстве и в статистику не идёт. Приходят только проверки типов из X-Training-Capabilities (без заголовка — четыре прежних типа), поэтому раздел может прийти и без проверки.
+ * @summary Теория по теме — страница из ссылки на тему в разборе и из «Что повторить» в итоге (макет R18)
+ */
+export function useGetTheory<TData = Awaited<ReturnType<typeof getTheory>>, TError = ErrorType<Error>>(
+ topicId: TopicId, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTheory>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTheory>>, TError> } {
 
   const queryOptions = getGetTheoryQueryOptions(topicId,options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTheory>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4948,25 +4911,11 @@ export const getReportClientErrorUrl = () => {
  */
 export const reportClientError = async (clientError: ClientError, options?: Parameters<typeof http>[1]): Promise<void> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return http<void>(getReportClientErrorUrl(),
+  return http<void>(getReportClientErrorUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(clientError)
   }
 );}
@@ -5010,6 +4959,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReportClientErrorMutationVariables = {data: ClientError}
 
     /**
+ * Можно без входа (ошибка до входа тоже важна). Размер тела и частота ограничены на сервере.
  * @summary Ошибка на клиенте — в таблицу client_errors
  */
 export const useReportClientError = <TError = ErrorType<Error>,
@@ -5052,9 +5002,10 @@ export const getReviewQueue = async ( options?: Parameters<typeof http>[1]): Pro
 
 
 export const getGetReviewQueueQueryKey = () => {
-    return [
+    const queryKey = [
     `/api/admin/review-queue`
     ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getReviewQueue>>, ErrorType<Error>>;
     }
 
 
@@ -5073,13 +5024,17 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReviewQueue>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getReviewQueue>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReviewQueue>>, TError> }
 }
 
 export type GetReviewQueueQueryResult = NonNullable<Awaited<ReturnType<typeof getReviewQueue>>>
 export type GetReviewQueueQueryError = ErrorType<Error>
 
 
+/**
+ * Только роль admin; остальным — 403 forbidden.
+ * @summary Очередь контента на проверку Даши (админка)
+ */
 export function useGetReviewQueue<TData = Awaited<ReturnType<typeof getReviewQueue>>, TError = ErrorType<Error>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReviewQueue>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -5089,7 +5044,11 @@ export function useGetReviewQueue<TData = Awaited<ReturnType<typeof getReviewQue
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReviewQueue>>, TError> }
+/**
+ * Только роль admin; остальным — 403 forbidden.
+ * @summary Очередь контента на проверку Даши (админка)
+ */
 export function useGetReviewQueue<TData = Awaited<ReturnType<typeof getReviewQueue>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReviewQueue>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -5099,23 +5058,27 @@ export function useGetReviewQueue<TData = Awaited<ReturnType<typeof getReviewQue
         > , 'initialData'
       >, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetReviewQueue<TData = Awaited<ReturnType<typeof getReviewQueue>>, TError = ErrorType<Error>>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReviewQueue>>, TError, TData>>, request?: SecondParameter<typeof http>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReviewQueue>>, TError> }
 /**
+ * Только роль admin; остальным — 403 forbidden.
  * @summary Очередь контента на проверку Даши (админка)
  */
-
 export function useGetReviewQueue<TData = Awaited<ReturnType<typeof getReviewQueue>>, TError = ErrorType<Error>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReviewQueue>>, TError, TData>>, request?: SecondParameter<typeof http>}
  , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReviewQueue>>, TError> }
+/**
+ * Только роль admin; остальным — 403 forbidden.
+ * @summary Очередь контента на проверку Даши (админка)
+ */
+export function useGetReviewQueue<TData = Awaited<ReturnType<typeof getReviewQueue>>, TError = ErrorType<Error>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getReviewQueue>>, TError, TData>>, request?: SecondParameter<typeof http>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReviewQueue>>, TError> } {
 
   const queryOptions = getGetReviewQueueQueryOptions(options)
 
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getReviewQueue>>, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -30,3 +30,14 @@ minimumReleaseAgeExclude:
 # прочитать orval.config.ts, — его скрипт только проверяет свой бинарник под платформу.
 allowBuilds:
   esbuild: true
+
+# Уязвимости, которые родитель не даёт закрыть обновлением в своём диапазоне (Dependabot, 15.12.2026). Только
+# инструменты разработки; убрать строку, когда родитель сам возьмёт исправленную версию (docs/HANDOFF.md, «Dependabot»):
+#   • typed-rest-client 2.3.1 (Stryker держит ~2.3.0) пинит qs 6.15.1 — GHSA-q8mj-m7cp-5q26, GHSA-6pq8-jhm2-2vcw;
+#   • Stryker 10.1.1 держит minimatch ~10.2.4 — исправлено только в 11 (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4);
+#   • @bundled-es-modules/glob 13.0.6 (style-dictionary 5) берёт glob ^13 — исправлено только в 14.0.6
+#     (GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g).
+overrides:
+  'typed-rest-client>qs': ^6.16.1
+  '@stryker-mutator/core>minimatch': ^11.0.8
+  '@bundled-es-modules/glob>glob': ^14.0.6

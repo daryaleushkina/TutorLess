@@ -52,7 +52,7 @@ export default defineConfig({
       urlEncodeParameters: true,
       override: {
         mutator: { path: 'src/http.ts', name: 'http' },
-        includeZodSchemaInArguments: true,
+        includeSchemaInArguments: true,
         // Одна схема на компонент договора и ссылки на неё, а не копия в каждом месте использования: Question не
         // повторяется в TrainingSession, TrainingItem и MockReview (обзор 10.12.2026; файл схем 367 → ~110 КБ).
         zod: { generateReusableSchemas: true },
