@@ -90,6 +90,8 @@ updates:
       android-security:
         applies-to: security-updates
         patterns: ["*"]
+  # Приложение собирается по apps/apple/Package.resolved (проект Xcode, без Package.swift — Dependabot его не правит):
+  # исправление из PR по этим пакетам переносится туда руками (docs/HANDOFF.md, «Dependabot»).
   - package-ecosystem: swift
     directories:
       - /apps/apple/Packages/GPAPI
