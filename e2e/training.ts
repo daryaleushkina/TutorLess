@@ -310,6 +310,9 @@ export async function stableTrainingScreens(page: Page, capture = true) {
   await nextClock();
   const session = await startSession(page, 'practice', 50);
   if (capture) {
+    // Мышь — в угол: курсор остаётся там, где было последнее нажатие, а плашка «Нет сети» сдвигает вопрос вниз — без
+    // этого снимок ловит наведение на вариант под курсором (обзор интерфейса #114).
+    await page.mouse.move(0, 0);
     await checkScreen(page, 'training-b-question');
     await page.context().setOffline(true);
     await expect(page.getByText('Нет сети — ответы сохранятся и уйдут сами.')).toBeVisible();

@@ -39,6 +39,8 @@ test('B: прошлый ответ неизменен, возврат восст
   await expect.element(screen.getByTestId('explanation')).not.toBeInTheDocument();
   await screen.getByRole('button', { name: 'Показать разбор' }).click();
   await expect.element(screen.getByTestId('explanation')).toBeVisible();
+  // Нажатая кнопка уходит со страницы — фокус переходит к заголовку разбора, а не теряется на body (WCAG 2.4.3).
+  await expect.element(screen.getByRole('heading', { name: 'Разбор', exact: true })).toHaveFocus();
   await screen.getByRole('button', { name: 'К вопросу 2' }).click();
   await expect.element(screen.getByRole('radio', { name: 'B', exact: true })).toHaveAttribute('aria-checked', 'true');
 });

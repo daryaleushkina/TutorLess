@@ -1,5 +1,5 @@
 import type { GivenAnswer, Question } from '@greprep/api-client';
-import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react';
 import { CheckIcon } from '../components/icons';
 import { dictionaries } from '../i18n/dict';
 import { useI18n } from '../i18n/i18n';
@@ -127,10 +127,12 @@ export function RichText({ text, language }: { text: string; language: Locale })
 /**
  * Разбор задания. onLanguage — сегмент RU/EN у разбора (в мини-проверке теории язык общий для страницы, сегмента нет);
  * theory — откуда открыта теория строкой «Тема: …» (макет R4; только у задания с hasTheory); heading — уровень
- * заголовка «Разбор»: внутри мини-проверки он ниже заголовка проверки.
+ * заголовка «Разбор»: внутри мини-проверки он ниже заголовка проверки; headingRef — куда экран переводит фокус, когда
+ * разбор открывается по кнопке, которая при этом исчезает (WCAG 2.4.3).
  */
-export function Explanation({ question: q, chosen, language, onLanguage, theory, theoryReturn, heading: Heading = 'h2' }: {
+export function Explanation({ question: q, chosen, language, onLanguage, theory, theoryReturn, heading: Heading = 'h2', headingRef }: {
   question: Question; chosen: string[]; language: Locale; onLanguage?: (language: Locale) => void; theory?: TheoryOrigin; theoryReturn?: TheoryReturnTo; heading?: 'h2' | 'h4';
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const { locale } = useI18n();
   const [open, setOpen] = useState(false);
@@ -142,7 +144,7 @@ export function Explanation({ question: q, chosen, language, onLanguage, theory,
   const wrongLabel = answerList(options.filter((option) => wrong.some((item) => item.optionId === option.id)).map((option) => plainText(option.text)), language);
   return <section lang={language} className={styles.explanation} data-testid="explanation">
     <div className={styles.explanationBody}>
-      <div className={styles.explainHeading}><Heading>{text.explanation_title}</Heading>{onLanguage && <div className={styles.segments} role="group" aria-label={dictionaries[locale].training.explanation_language}>{(['ru', 'en'] as const).map((lang) => <button key={lang} type="button" aria-pressed={language === lang} onClick={() => onLanguage(lang)}>{lang.toUpperCase()}</button>)}</div>}</div>
+      <div className={styles.explainHeading}><Heading ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{text.explanation_title}</Heading>{onLanguage && <div className={styles.segments} role="group" aria-label={dictionaries[locale].training.explanation_language}>{(['ru', 'en'] as const).map((lang) => <button key={lang} type="button" aria-pressed={language === lang} onClick={() => onLanguage(lang)}>{lang.toUpperCase()}</button>)}</div>}</div>
       <p className={styles.solution}><RichText text={q.explanation.solution[language]} language={language} /></p>
       <div className={styles.explanationTools}>
         {wrong.length > 0 && <button className={styles.whyNot} aria-expanded={open} aria-controls={whyNotId} onClick={() => setOpen(!open)}>{text.why_not(wrongLabel)}</button>}

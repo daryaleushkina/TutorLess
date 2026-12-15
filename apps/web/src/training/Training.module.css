@@ -204,6 +204,9 @@ a.reviewTopic svg { width: var(--size-icon-sm); height: var(--size-icon-sm); fle
   .session[data-shell='site'] .questionLayout, .readTraining[data-shell='site'] .reviewQuestionLayout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-48); }
   /* Экран экзамена (пробник): разбора на нём не бывает — вопрос одной колонкой по центру, как раньше. Рисунок и RC
      со своими колонками перекрывают это ниже. */
+  /* «Показать разбор» стоит один во главе правой колонки — по её краю, там же, где потом встанет «Разбор», и по ширине
+     подписи (обзор интерфейса #114). */
+  .session[data-shell='site'] .showExplanation { justify-self: start; padding-inline: 0; }
   .session[data-shell='site'] .examLayout { grid-template-columns: minmax(0, 1fr); max-width: var(--layout-content-max); margin-inline: auto; width: 100%; }
   .explanation { border: 0; padding: 0; }
   .sheetDialog { inset: 0; margin: auto; max-width: var(--layout-content-max); border-radius: var(--radius-l); max-height: calc(var(--app-height) - var(--space-48)); }

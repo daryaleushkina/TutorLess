@@ -117,6 +117,15 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
   const act = () => { if (s.overview && unanswered) setConfirmation('finish'); else s.primary(); };
   const secondary = s.overview ? { text: text.overview_back(s.position + 1), onClick: () => s.setOverview(false) } : s.checkMode && s.position > 0 ? { text: text.previous_question, icon: <BackIcon />, onClick: s.previous } : s.checkMode ? undefined : !s.revealed ? { text: text.question_dont_know, onClick: s.dontKnow } : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
+  // «Показать разбор» у прошлого вопроса исчезает, когда разбор открыт: фокус переходит к заголовку разбора, а не
+  // теряется на body (обзор интерфейса #114, WCAG 2.4.3). Только по нажатию — возврат из теории фокус не трогает.
+  const explanationHeading = useRef<HTMLHeadingElement>(null);
+  const focusExplanation = useRef(false);
+  useEffect(() => {
+    if (!pastExplanation || !focusExplanation.current) return;
+    focusExplanation.current = false;
+    explanationHeading.current?.focus();
+  }, [pastExplanation]);
   const progressId = useId();
   // Обзор закрыли, оставшись на том же вопросе, — фокус возвращается на «Вопросы» (WCAG 2.4.3), а не в начало экрана.
   const overviewButton = useRef<HTMLButtonElement>(null);
@@ -190,8 +199,8 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
           <QuestionPrompt question={s.question} selection={s.revealed ? s.question.answer : s.selection} revealed={s.revealed} />
           <Options key={s.question.id} question={s.question} selection={s.selection} revealed={s.revealed} compact={s.browsingPast} onSelect={s.select} onChange={(values) => { s.change(values); setExternalValue(undefined); }} onSubmit={s.primary} externalValue={externalValue} />
         </section>
-        {s.browsingPast && !pastExplanation && <button className={styles.textButton} onClick={() => setPastExplanation(true)}>{text.show_explanation}</button>}
-        {s.revealed && (!s.browsingPast || pastExplanation) && <Explanation question={s.question} chosen={s.answer ? answerFormat(s.question)?.decode(s.answer) ?? [] : []} language={language} theory={{ training: s.training.session.id }} theoryReturn={{ position: s.position, explanation: s.browsingPast }} onLanguage={(language) => { setLanguage(language); void navigate({ to: '/training/$trainingId', params: { trainingId: s.training.session.id }, search: { language }, replace: true }); }} />}
+        {s.browsingPast && !pastExplanation && <button className={`${styles.textButton} ${styles.showExplanation}`} onClick={() => { focusExplanation.current = true; setPastExplanation(true); }}>{text.show_explanation}</button>}
+        {s.revealed && (!s.browsingPast || pastExplanation) && <Explanation question={s.question} chosen={s.answer ? answerFormat(s.question)?.decode(s.answer) ?? [] : []} language={language} theory={{ training: s.training.session.id }} theoryReturn={{ position: s.position, explanation: s.browsingPast }} headingRef={explanationHeading} onLanguage={(language) => { setLanguage(language); void navigate({ to: '/training/$trainingId', params: { trainingId: s.training.session.id }, search: { language }, replace: true }); }} />}
       </div>;
   return <FocusLayout training wide session footer={
     <SessionFooter>
