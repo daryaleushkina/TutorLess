@@ -142,8 +142,10 @@ enum TrainingText {
         if AnswerFormat.isCorrect(q, answer) { return english ? "Correct." : "Верно." }
         if AnswerFormat.of(q) != .choice {
             if AnswerFormat.keyMissing(q) {
+                // В мини-проверке ничего не сохраняется («Ответ не идёт в статистику»), поэтому — только причина.
                 return String(
-                    "Ответ сохранён\u{00A0}— проверить не удалось", locale: Locale(identifier: english ? "en" : "ru"))
+                    "Проверить не удалось: у\u{00A0}задания нет ключа",
+                    locale: Locale(identifier: english ? "en" : "ru"))
             }
             return english ? "Incorrect." : "Неверно."
         }
@@ -166,6 +168,8 @@ struct SessionQuestion: View {
     /// Набор числа; onSubmit — Return в поле с годным ответом (главная кнопка сессии).
     var onChange: ([String]) -> Void = { _ in }
     var onSubmit: () -> Void = {}
+    /// Фокус вошёл в поле числа или ушёл из него.
+    var onInputFocus: (Bool) -> Void = { _ in }
     var compact = false
     /// Язык подписей вокруг задания для диктора («верный», «ваш ответ», «пропуск (i)»): nil — язык интерфейса; в
     /// мини-проверке теории — язык статьи (видимые подписи там берут его из `locale` окружения).
@@ -198,10 +202,12 @@ struct SessionQuestion: View {
             case .numeric:
                 NumericAnswerView(
                     question: question, selection: screen.selection, revealed: revealed, onChange: onChange,
-                    onSubmit: onSubmit
+                    onSubmit: onSubmit, onFocus: onInputFocus, language: chrome
                 ).id(question.id)
             case .passage:
-                PassageText(question: question, selection: screen.selection, revealed: revealed, onSelect: onSelect)
+                PassageText(
+                    question: question, selection: screen.selection, revealed: revealed, onSelect: onSelect,
+                    language: chrome)
             case .choice:
                 if revealed && question.questionType == .textCompletion && !allOptions {
                     answerTable

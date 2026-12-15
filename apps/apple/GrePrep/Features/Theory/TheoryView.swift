@@ -557,8 +557,10 @@ private struct TheoryCheckView: View {
         .onChange(of: model.checked) { _, checked in
             if checked { verdictFocused = true }
         }
-        .onChange(of: model.limitHits) { _, _ in
+        .sensoryFeedback(.warning, trigger: model.limitHits)
+        .onChange(of: model.limitHits) { old, new in
             // Лишний выбор не принят: подсказка повторяется диктору на языке статьи при каждом отказе.
+            guard new > old else { return }
             AccessibilityNotification.Announcement(TheoryCheckModel.instruction(model.question, english: english))
                 .post()
         }

@@ -12,12 +12,15 @@ struct PassageText: View {
     var revealed = false
     /// nil — текст для чтения (RC): без ссылок и отметок.
     var onSelect: ((String) -> Void)?
+    /// Язык отметок и состояний для диктора: nil — язык интерфейса; в мини-проверке теории — язык статьи.
+    var language: Locale?
     @Environment(\.gpType) private var type
     @Environment(\.textScale) private var textScale
 
     private static let scheme = "gp-sentence"
     private var paragraphs: [Components.Schemas.PassageParagraph] { question.passage?.paragraphs ?? [] }
     private var selectable: Bool { onSelect != nil }
+    private var chrome: Locale { language ?? InterfaceLocale.current }
 
     var body: some View {
         VStack(alignment: .leading, spacing: GPSpace.s14) {
@@ -85,11 +88,11 @@ struct PassageText: View {
 
     private func spokenState(_ state: SentenceMark.State?) -> String {
         switch state {
-        case .selected: String(interface: "Выбрано")
-        case .correct: String(interface: "верное, ваш ответ")
-        case .missed: String(interface: "верное")
-        case .wrong: String(interface: "ваш ответ")
-        case nil: revealed ? "" : String(interface: "Не выбрано")
+        case .selected: String("Выбрано", locale: chrome)
+        case .correct: String("верное, ваш ответ", locale: chrome)
+        case .missed: String("верное", locale: chrome)
+        case .wrong: String("ваш ответ", locale: chrome)
+        case nil: revealed ? "" : String("Не выбрано", locale: chrome)
         }
     }
 
@@ -111,23 +114,22 @@ struct PassageText: View {
                 continue
             }
             var run = AttributedString(sentence.text)
-            if !revealed {
-                run.link = URL(string: "\(Self.scheme):\(index)")
-                // Пунктир под нажимаемым предложением, как `text-decoration: underline dotted` веба.
-                run.underlineStyle = Text.LineStyle(pattern: .dot, color: Color(.lineStrong))
-            }
+            if !revealed { run.link = URL(string: "\(Self.scheme):\(index)") }
             let state = mark(sentence.id)
-            let text = Text(run)
+            var text = Text(run)
+            // Пунктир под нажимаемым предложением, как `text-decoration: underline dotted` веба, — рисует
+            // `SentenceTextRenderer` со своим отступом от строки: подчёркивание `Text` ложится на хвосты букв.
+            if !revealed { text = text.customAttribute(SentenceLink()) }
             interpolation.appendInterpolation(
                 state.map { text.customAttribute(SentenceMark(index: index, state: $0)) } ?? text)
             if revealed, let state, state != .selected {
-                // «верное» / «ваше» после предложения (`sentenceMark` веба) — на языке интерфейса.
-                let label = state == .wrong ? String(interface: "ваше") : String(interface: "верное")
+                // «верное» / «ваше» — внутри рамки своего предложения, как `sentenceMark` внутри кнопки веба: иначе
+                // подпись ближе к рамке соседнего и не понять, к какому она относится.
+                let label = state == .wrong ? String("ваше", locale: chrome) : String("верное", locale: chrome)
                 interpolation.appendInterpolation(
-                    Text(verbatim: "\u{00A0}\u{00A0}" + label).font(.gp(type.caption, scale: textScale)).fontWeight(
-                        .semibold
-                    )
-                    .foregroundStyle(state == .wrong ? Color(.wrong) : Color(.right)))
+                    Text(verbatim: "\u{00A0}" + label + "\u{00A0}").font(.gp(type.caption, scale: textScale)).fontWeight(.semibold)
+                        .foregroundStyle(state == .wrong ? Color(.wrong) : Color(.right))
+                        .customAttribute(SentenceMark(index: index, state: state)))
             }
         }
         return Text(LocalizedStringKey(stringInterpolation: interpolation))
@@ -143,6 +145,9 @@ struct PassageText: View {
 
 /// Отметка предложения в выборе предложения: выбранное — подложка маркера и тонкая рамка цвета текста; после проверки —
 /// рамка верного, неверного или пунктир пропущенного верного (`.sentence` веба).
+/// Нажимаемое предложение до проверки: под ним пунктир.
+struct SentenceLink: TextAttribute {}
+
 struct SentenceMark: TextAttribute {
     enum State: Hashable { case selected, correct, missed, wrong }
     /// Номер предложения в абзаце: соседние предложения с одной отметкой — разные рамки.
@@ -172,14 +177,37 @@ struct SentenceTextRenderer: TextRenderer {
             if let open = current { Self.draw(open.mark, open.rect, in: &ctx) }
         }
         for line in layout {
+            var link: (rect: CGRect, baseline: CGFloat)?
+            for run in line {
+                guard run[SentenceLink.self] != nil else {
+                    if let open = link { Self.dots(open.rect, baseline: open.baseline, in: &ctx) }
+                    link = nil
+                    continue
+                }
+                let bounds = run.typographicBounds
+                link = link.map { ($0.rect.union(bounds.rect), $0.baseline) } ?? (bounds.rect, bounds.origin.y)
+            }
+            if let open = link { Self.dots(open.rect, baseline: open.baseline, in: &ctx) }
             for run in line { ctx.draw(run) }
         }
+    }
+
+    /// Пунктир на `GPSpace.s4` под базовой линией, как `text-underline-offset` веба: ниже хвостов букв.
+    private static func dots(_ rect: CGRect, baseline: CGFloat, in ctx: inout GraphicsContext) {
+        let y = baseline + GPSpace.s4
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: y))
+        path.addLine(to: CGPoint(x: rect.maxX, y: y))
+        let width = GPSize.hairline * 1.5
+        ctx.stroke(
+            path, with: .color(Color(.lineStrong)),
+            style: StrokeStyle(lineWidth: width, lineCap: .round, dash: [0, width * 2]))
     }
 
     /// Поле над и под строкой — как `padding` у кнопки предложения на вебе, но в пределах межстрочного: рамки соседних
     /// строк не слипаются.
     private static func draw(_ mark: SentenceMark, _ rect: CGRect, in ctx: inout GraphicsContext) {
-        let box = rect.insetBy(dx: -GPSpace.s2, dy: -GPSpace.s2)
+        let box = rect.insetBy(dx: -GPSize.hairline, dy: -GPSpace.s2)
         let shape = Path(roundedRect: box, cornerRadius: GPRadius.s)
         let thick = GPSize.hairline * 2
         switch mark.state {
@@ -210,6 +238,8 @@ struct PassageQuestionLayout<Content: View>: View {
     let questionID: AnyHashable
     @ViewBuilder let content: () -> Content
     @State private var tab: Tab
+    /// Боковые поля — внутри прокрутки: полоса прокрутки у края экрана, а не поверх текста, и свайп с поля листает.
+    private let gutter = GPLayout.gutter
 
     init(
         question: Question, first: Bool, wide: Bool, revealed: Bool, questionID: AnyHashable,
@@ -229,11 +259,12 @@ struct PassageQuestionLayout<Content: View>: View {
         Group {
             if wide {
                 GeometryReader { geometry in
-                    // Колонки 1,1 : 1, как `grid-template-columns` у `.rc` веба.
-                    let width = max(0, geometry.size.width - GPSpace.s48)
+                    // Колонки 1,1 : 1, как `grid-template-columns` у `.rc` веба; внешние поля — у каждой колонки
+                    // внутри её прокрутки.
+                    let width = max(0, geometry.size.width - GPSpace.s48 - gutter * 2)
                     HStack(alignment: .top, spacing: GPSpace.s48) {
-                        passagePanel.frame(width: width * 1.1 / 2.1)
-                        questionPanel.frame(width: width / 2.1)
+                        passagePanel(edges: .leading).frame(width: width * 1.1 / 2.1 + gutter)
+                        questionPanel(edges: .trailing).frame(width: width / 2.1 + gutter)
                     }
                 }
             } else {
@@ -244,27 +275,28 @@ struct PassageQuestionLayout<Content: View>: View {
                         selected: tab, fills: true, id: "passage.tabs",
                         optionIDs: ["passage.tab.text", "passage.tab.question"]
                     ) { tab = $0 }
+                    .padding(.horizontal, gutter)
                     ZStack(alignment: .top) {
-                        panel(passagePanel, shown: tab == .text)
-                        panel(questionPanel, shown: tab == .question)
+                        panel(passagePanel(edges: .horizontal), shown: tab == .text)
+                        panel(questionPanel(edges: .horizontal), shown: tab == .question)
                     }
                 }
             }
         }
-        .onChange(of: questionID) { _, _ in tab = first ? .text : .question }
+        .onChange(of: questionID) { _, _ in tab = first && !revealed ? .text : .question }
         .onChange(of: revealed) { _, revealed in if revealed { tab = .question } }
     }
 
-    private var passagePanel: some View {
+    private func passagePanel(edges: Edge.Set) -> some View {
         ScrollView {
-            PassageText(question: question).padding(.vertical, GPSpace.s20)
+            PassageText(question: question).padding(.vertical, GPSpace.s20).padding(edges, gutter)
         }
         .scrollBounceBehavior(.basedOnSize).accessibilityIdentifier("passage.text")
     }
 
-    private var questionPanel: some View {
+    private func questionPanel(edges: Edge.Set) -> some View {
         ScrollView {
-            content().padding(.vertical, GPSpace.s20)
+            content().padding(.vertical, GPSpace.s20).padding(edges, gutter)
         }
         .scrollBounceBehavior(.basedOnSize).id(questionID).accessibilityIdentifier("session.content")
     }

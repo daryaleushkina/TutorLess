@@ -10,14 +10,19 @@ struct NumericAnswerView: View {
     let revealed: Bool
     let onChange: ([String]) -> Void
     let onSubmit: () -> Void
+    let onFocus: (Bool) -> Void
+    /// Язык ошибок и записи числа: nil — язык интерфейса; в мини-проверке теории — язык статьи.
+    let language: Locale?
     /// Строки полей как набраны: поле держит их само, чтобы отклонённый знак сразу исчезал с экрана.
     @State private var texts: [String]
     @FocusState private var focused: Int?
 
     init(
         question: Question, selection: [String], revealed: Bool, onChange: @escaping ([String]) -> Void,
-        onSubmit: @escaping () -> Void
+        onSubmit: @escaping () -> Void, onFocus: @escaping (Bool) -> Void = { _ in }, language: Locale? = nil
     ) {
+        self.onFocus = onFocus
+        self.language = language
         self.question = question
         self.selection = selection
         self.revealed = revealed
@@ -27,6 +32,7 @@ struct NumericAnswerView: View {
     }
 
     private var fraction: Bool { question.numericEntry?.format == .fraction }
+    private var chrome: Locale { language ?? InterfaceLocale.current }
     private var error: AnswerFormat.InputError? { AnswerFormat.inputError(texts, fraction: fraction) }
     private var complete: Bool { AnswerFormat.isComplete(question, AnswerFormat.draftAnswer(question, texts)) }
 
@@ -54,6 +60,8 @@ struct NumericAnswerView: View {
             let synced = Self.fields(value, fraction: fraction)
             if synced != texts { texts = synced }
         }
+        .onChange(of: focused) { _, field in onFocus(field != nil) }
+        .onDisappear { onFocus(false) }
         .onChange(of: error) { _, error in
             // Ошибка появилась под полем — диктор её слышит, как `role="alert"` у веба.
             if let error { AccessibilityNotification.Announcement(message(error)).post() }
@@ -80,7 +88,7 @@ struct NumericAnswerView: View {
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: GPSpace.s12) {
                 unit(before)
-                field(0, label: "Ответ", width: before == nil && after == nil ? Self.width : Self.width * 0.64)
+                field(0, label: "Ответ", width: Self.width)
                 unit(after)
             }
             VStack(alignment: .leading, spacing: GPSpace.s8) {
@@ -163,18 +171,22 @@ struct NumericAnswerView: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: GPRadius.m))
             .accessibilityLabel(Text(label))
-            .accessibilityHint(Text(verbatim: units.joined(separator: ", ")))
+            // Ошибка — у самого поля (как `aria-describedby` веба): вернувшись к полю, диктор слышит её снова.
+            .accessibilityHint(
+                Text(verbatim: ([error.map(message)].compactMap(\.self) + units).joined(separator: ", "))
+            )
             .accessibilityIdentifier("numeric.field.\(index)")
     }
 
     private func message(_ error: AnswerFormat.InputError) -> String {
         switch error {
-        case .tooLong: String(interface: "Не больше 128 символов в\u{00A0}поле. Сократите запись числа.")
-        case .zero: String(interface: "Знаменатель не может быть нулём")
+        case .tooLong: String("Не больше 128 символов в\u{00A0}поле. Сократите запись числа.", locale: chrome)
+        case .zero: String("Знаменатель не может быть нулём", locale: chrome)
         case .invalid:
             fraction
-                ? String(interface: "Введите целое число: минус\u{00A0}— только впереди.")
-                : String(interface: "Так число не записать: одна запятая или точка, минус\u{00A0}— только впереди.")
+                ? String("Введите целое число: минус\u{00A0}— только впереди.", locale: chrome)
+                : String(
+                    "Так число не записать: одна запятая или точка, минус\u{00A0}— только впереди.", locale: chrome)
         }
     }
 
@@ -196,10 +208,10 @@ struct NumericAnswerView: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("question.answers")
     }
 
-    /// Запись по языку интерфейса: «3,5» по-русски и «3.5» по-английски, с единицами; дробь — «1 / 2».
+    /// Запись по языку подписей: «3,5» по-русски и «3.5» по-английски, с единицами; дробь — «1 / 2».
     private func display(_ value: [String]) -> String {
         if value.count == 2 { return "\(value[0]) / \(value[1])" }
-        let english = InterfaceLocale.current.language.languageCode?.identifier == "en"
+        let english = chrome.language.languageCode?.identifier == "en"
         let number = (value.first ?? "")
             .replacingOccurrences(of: english ? "," : ".", with: english ? "." : ",")
         return AnswerLabels.withUnits(number, entry: question.numericEntry, english: english)

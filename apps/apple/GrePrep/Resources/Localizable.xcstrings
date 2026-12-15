@@ -5110,6 +5110,16 @@
           }
         }
       }
+    },
+    "Проверить не удалось: у задания нет ключа": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t check: the question has no answer key"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

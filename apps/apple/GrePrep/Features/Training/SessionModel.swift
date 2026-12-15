@@ -36,7 +36,11 @@ final class SessionModel {
     /// тренировку на диск, а в «Проверке» ещё и отправляла ответ. Любая другая запись сначала выполняет отложенную.
     @ObservationIgnored private var pendingWrite: (@MainActor () -> Void)?
     @ObservationIgnored private var pendingTask: Task<Void, Never>?
+    /// Сколько записей ушло в очередь: склейку набора видно без ожидания диска (тесты).
+    @ObservationIgnored private(set) var queuedWrites = 0
     static let typingDelay = Duration.milliseconds(300)
+    /// Секунды до конца «Проверки», после которых набор числа пишется без паузы.
+    static let immediateBeforeDeadline = 2
 
     struct Screen {
         let training: StoredTraining
@@ -155,7 +159,10 @@ final class SessionModel {
         selection = value
         drafts[s.position] = value
         if s.training.isCheck {
-            save(s, value: value, flagged: s.flagged, draft: value, deferred: typing)
+            // У самого срока набор пишется сразу: отложенная запись не должна прийти после конца «Проверки», когда
+            // очередь уже закрыла тренировку по таймеру и ответ на диск не примет.
+            let late = (s.remaining ?? Int.max) <= Self.immediateBeforeDeadline
+            save(s, value: value, flagged: s.flagged, draft: value, deferred: typing && !late)
         } else {
             let id = id
             let position = s.position
@@ -202,11 +209,16 @@ final class SessionModel {
         }
     }
 
-    /// Запись в очередь TrainingModel: сразу или после паузы в наборе. Очередь сохраняет порядок — отложенная запись
-    /// выполняется перед следующей.
+    /// Запись в очередь TrainingModel: сразу или после паузы в наборе. Следующий знак заменяет отложенную запись, а не
+    /// выполняет её («1», «12», «123» — на диск уходит одно «123»); запись сразу сначала выполняет отложенную, так что
+    /// порядок в очереди сохраняется.
     private func write(deferred: Bool, _ action: @escaping @MainActor () -> Void) {
-        flush()
-        guard deferred else { return action() }
+        guard deferred else {
+            flush()
+            queuedWrites += 1
+            return action()
+        }
+        pendingTask?.cancel()
         pendingWrite = action
         pendingTask = Task { [weak self] in
             do { try await Task.sleep(for: Self.typingDelay) } catch { return }
@@ -218,9 +230,10 @@ final class SessionModel {
     func flush() {
         pendingTask?.cancel()
         pendingTask = nil
-        let action = pendingWrite
+        guard let action = pendingWrite else { return }
         pendingWrite = nil
-        action?()
+        queuedWrites += 1
+        action()
     }
 
     func next() {
@@ -341,6 +354,18 @@ final class SessionModel {
             return
         }
         select(group.options[index].id)
+    }
+
+    /// ↑ / ↓ в выборе предложения — соседнее предложение текста, как стрелки у переключателей (на вебе предложения —
+    /// кнопки по Tab). Без выбора ↓ берёт первое, ↑ — последнее.
+    func moveSentence(_ step: Int) {
+        guard let s = activeScreen(), !s.revealed, s.format == .passage else { return }
+        let ids = s.question.passage?.paragraphs.flatMap { $0.sentences.map(\.id) } ?? []
+        guard !ids.isEmpty else { return }
+        let next =
+            s.selection.first.flatMap { ids.firstIndex(of: $0) }.map { min(ids.count - 1, max(0, $0 + step)) }
+            ?? (step > 0 ? 0 : ids.count - 1)
+        select(ids[next])
     }
 
     func repeatMistakes() async -> String? {

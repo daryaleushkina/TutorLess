@@ -526,7 +526,8 @@ final class AppFlowTests: XCTestCase {
         try capture("theory-diagram")
         let checks = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "theory.check.triangle-angles."))
-        XCTAssertEqual(checks.count, 1, "на странице должна быть одна проверка — сравнение величин")
+        // Сравнение величин и (с 3б-1, когда Apple объявил ввод числа) проверка с числом.
+        XCTAssertEqual(checks.count, 2, "на странице две проверки — сравнение величин и ввод числа")
     }
 
     /// Схема во весь экран (DESIGN.md, «Схема теории (R18)»): нажатие на карточку открывает лист, для диктора — то же
@@ -713,6 +714,28 @@ final class AppFlowTests: XCTestCase {
             app.buttons["question.next"].tap()
         }
         XCTAssertTrue(app.buttons["summary.review"].waitForExistence(timeout: 5))
+    }
+
+    /// «Несколько ответов» без заданного числа (R10): квадраты отмечаются и снимаются, засчитывается только полный набор.
+    func testTrainingSeveralAnswers() throws {
+        let app = launch(reset: true)
+        startSession(app, quantTopics: ["integer-properties"], difficulty: "Лёгкая", type: "multiple_choice_multi")
+        let check = app.buttons["question.check"]
+        XCTAssertTrue(app.buttons["option.D"].waitForExistence(timeout: 5))
+        XCTAssertFalse(check.isEnabled)
+        for id in ["D", "F", "H"] { app.buttons["option.\(id)"].tap() }
+        XCTAssertTrue(app.buttons["option.H"].isSelected)
+        app.buttons["option.H"].tap()
+        XCTAssertFalse(app.buttons["option.H"].isSelected, "второе касание снимает отметку")
+        for id in ["H", "J"] {
+            let option = app.buttons["option.\(id)"]
+            if !option.isHittable { app.swipeUp() }
+            option.tap()
+        }
+        XCTAssertTrue(check.isEnabled)
+        check.tap()
+        XCTAssertTrue(app.staticTexts["explanation.verdict"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["explanation.verdict"].label, "Верно.")
     }
 
     /// Выбор предложения в тексте (R8): первое предложение выбрано касанием, после проверки — «Неверно.», верное

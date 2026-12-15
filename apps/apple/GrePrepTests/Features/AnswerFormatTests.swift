@@ -70,6 +70,9 @@ struct AnswerFormatTests {
         #expect(AnswerFormat.select(count, ["A", "C"], "D") == (["A", "C"], true))
         #expect(AnswerFormat.select(count, ["A", "C"], "C") == (["A"], false))
         #expect(AnswerFormat.select(count, ["A"], "B") == (["A", "B"], false))
+        var one = count
+        one.selectCount = 1
+        #expect(AnswerFormat.select(one, ["A"], "C") == (["C"], false))
         let all = try TrainingFixture.newType("multi_exact_set_in_any_order")
         let many = ["A", "B", "C", "D", "E", "F"]
         #expect(AnswerFormat.select(all, many, "G") == (many + ["G"], false))
@@ -121,6 +124,16 @@ struct AnswerFormatTests {
         // Без ключа проверять нечем — как сервер и веб, верным такой ответ не засчитать; записать его всё равно можно.
         #expect(AnswerFormat.grade(broken, AnswerFormat.draftAnswer(broken, ["3.5"])) == .bad)
         #expect(AnswerFormat.isComplete(broken, AnswerFormat.draftAnswer(broken, ["3.5"])))
+        // В мини-проверке теории ничего не сохраняется: вердикт называет только причину.
+        #expect(
+            TrainingText.verdict(broken, chosen: ["3.5"], english: false)
+                == "Проверить не удалось: у\u{00A0}задания нет ключа")
+        #expect(
+            TrainingText.verdict(broken, chosen: ["3.5"], english: true)
+                == "Couldn’t check: the question has no answer key")
+        let keyed = try TrainingFixture.newType("number_exact")
+        #expect(TrainingText.verdict(keyed, chosen: ["4"], english: false) == "Неверно.")
+        #expect(TrainingText.verdict(keyed, chosen: ["3,5"], english: true) == "Correct.")
         #expect(!AnswerFormat.keyMissing(TrainingFixture.question("tc_one_blank_correct")))
     }
 

@@ -549,7 +549,7 @@ extension TrainingReviewItemView {
                     onReport: { reportPosition = position })
             }
             .id(passage.id)
-            .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s12)
+            .padding(.top, GPSpace.s12)
             .frame(maxWidth: frame).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
             ScrollView {

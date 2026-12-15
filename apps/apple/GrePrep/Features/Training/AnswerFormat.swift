@@ -158,9 +158,10 @@ enum AnswerFormat: Sendable, Equatable {
             return ([input], false)
         case .choice:
             let known = question.groups.contains { $0.options.contains { $0.id == input } }
+            // С одним ответом (N = 1) выбор переключается, как у переключателя, а не отказывает.
             let counted =
                 question.questionType == .sentenceEquivalence
-                || (question.questionType == .multipleChoiceMulti && question.selectCount > 0)
+                || (question.questionType == .multipleChoiceMulti && question.selectCount > 1)
             if known, counted, value.count >= question.selectCount, !value.contains(input) {
                 return (value, true)
             }

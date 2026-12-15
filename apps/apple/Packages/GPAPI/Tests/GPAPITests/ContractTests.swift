@@ -8,6 +8,7 @@ struct ContractTests {
         #expect(
             Components.Schemas.QuestionType.allCases.map(\.rawValue) == [
                 "text_completion", "sentence_equivalence", "quantitative_comparison", "multiple_choice",
+                "multiple_choice_multi", "numeric_entry", "select_in_passage",
             ])
     }
 

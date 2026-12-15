@@ -403,6 +403,21 @@ struct SessionModelTests {
         #expect(resumed.screen?.selection == ["3,5"] && resumed.screen?.isAnswered(0) == true)
     }
 
+    /// Быстрый набор — одна запись: следующий знак заменяет отложенную, а не выполняет её. У самого конца «Проверки»
+    /// пауза не ждётся.
+    @Test func fastTypingIsOneWriteAndDeadlineWritesNow() async throws {
+        let q = try TrainingFixture.newType("number_exact")
+        let (model, trainings) = try await model(check: true, question: q)
+        for value in ["1", "12", "123"] { model.change([value]) }
+        #expect(model.queuedWrites == 0)
+        await eventually { model.queuedWrites == 1 }
+        await eventually { trainings.trainings[model.id]?.answers[0]?.numericAnswer?.number == "123" }
+        clock.advance(59)
+        model.change(["7"])
+        #expect(model.queuedWrites == 2)
+        await eventually { trainings.trainings[model.id]?.answers[0]?.numericAnswer?.number == "7" }
+    }
+
     @Test func practiceFractionChecksAndClearsDraft() async throws {
         let q = try TrainingFixture.newType("fraction_reduced")
         let (model, trainings) = try await model(question: q)
@@ -446,7 +461,16 @@ struct SessionModelTests {
         let (model, trainings) = try await model(question: q)
         model.selectKey("a")
         #expect(model.screen?.selection == [])
+        // ↑ ↓ ходят по предложениям: без выбора ↓ — первое, у края стоят на месте.
+        model.moveSentence(-1)
+        let ids = q.passage?.paragraphs.flatMap { $0.sentences.map(\.id) } ?? []
+        #expect(model.screen?.selection == [ids.last ?? ""])
+        model.moveSentence(1)
+        #expect(model.screen?.selection == [ids.last ?? ""])
         model.select("s1")
+        model.moveSentence(1)
+        #expect(model.screen?.selection == ["s2"])
+        model.moveSentence(-1)
         model.select("s2")
         #expect(model.screen?.selection == ["s2"] && model.screen?.canCheck == true)
         model.check()

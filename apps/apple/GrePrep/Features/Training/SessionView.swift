@@ -73,13 +73,15 @@ private struct TrainingSessionContent: View {
     @State private var confirmation = false
     /// Разбор прошлого вопроса «Практики» раскрыт кнопкой «Показать разбор» (R20).
     @State private var pastExplanation = false
+    /// Фокус в поле числа: пока он там, буквы, стрелки и Return — поля, а не сессии.
+    @State private var inputFocused = false
 
     /// Клавиши — только у незаконченной сессии: на итоге и «Время вышло» Return не запускает «Повторить» сам (веб
-    /// тоже их там не слушает). Пока на экране поле числа, клавиши — его: буквы и стрелки идут в поле, Return — его
-    /// «Готово».
+    /// тоже их там не слушает). Пока фокус в поле числа, клавиши — его: буквы и стрелки идут в поле, Return — его
+    /// «Готово»; вне поля ← → и Return по-прежнему листают и проверяют.
     private var keyboardEnabled: Bool {
         hasKeyboard && !review && reportPosition == nil && theory == nil && !confirmation && !model.overview
-            && model.screen.map { !$0.training.isFinished && !($0.format == .numeric && !$0.revealed) } == true
+            && !inputFocused && model.screen.map { !$0.training.isFinished } == true
     }
     @AccessibilityFocusState private var headerFocused: Bool
     @AccessibilityFocusState private var verdictFocused: Bool
@@ -141,6 +143,14 @@ private struct TrainingSessionContent: View {
             model.previous()
             return .handled
         }
+        .onKeyPress(keys: [.upArrow, .downArrow], phases: .down) { press in
+            // В выборе предложения ↑ ↓ ходят по предложениям; в остальных заданиях стрелки листают содержимое.
+            guard keyboardEnabled, press.modifiers.isEmpty,
+                let s = model.screen, s.format == .passage, !s.revealed
+            else { return .ignored }
+            model.moveSentence(press.key == .downArrow ? 1 : -1)
+            return .handled
+        }
         .task(id: runsClock && model.hasTimer && scenePhase == .active) {
             guard runsClock, model.hasTimer, scenePhase == .active else { return }
             // Часы существуют только у незаконченной «Проверки» и отменяются при уходе в фон или итог.
@@ -177,9 +187,11 @@ private struct TrainingSessionContent: View {
             // «Проверить» сменилась на «Дальше» под пальцем: диктор переходит к вердикту.
             if revealed == true, model.screen?.browsingPast == false { verdictFocused = true }
         }
-        .onChange(of: model.limitHits) { _, _ in
+        // Отказ виден и когда строка задания ушла за край прокрутки: короткий отклик «предупреждение».
+        .sensoryFeedback(.warning, trigger: model.limitHits)
+        .onChange(of: model.limitHits) { old, new in
             // Лишний выбор не принят: подсказка повторяется диктору при каждом отказе, как role="status" у веба.
-            guard let q = model.screen?.question else { return }
+            guard new > old, let q = model.screen?.question else { return }
             AccessibilityNotification.Announcement(String(interface: TrainingText.instruction(q))).post()
         }
         .onDisappear {
@@ -247,7 +259,7 @@ private struct TrainingSessionContent: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .id(passage.id)
-                .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s12)
+                .padding(.top, GPSpace.s12)
                 .frame(maxWidth: frame).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 content(s, wide: wide, frame: frame)
@@ -323,7 +335,8 @@ private struct TrainingSessionContent: View {
                 ).accessibilityIdentifier("session.instruction")
             }
             SessionQuestion(
-                screen: s, onSelect: model.select, onChange: model.change, onSubmit: primary, compact: s.browsingPast)
+                screen: s, onSelect: model.select, onChange: model.change, onSubmit: primary,
+                onInputFocus: { inputFocused = $0 }, compact: s.browsingPast)
         }
     }
 
@@ -478,6 +491,7 @@ struct LimitFlashText: View {
     let text: String
     let hits: Int
     @State private var flashing = false
+    @State private var flash: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -487,12 +501,18 @@ struct LimitFlashText: View {
                 RoundedRectangle(cornerRadius: GPRadius.s).fill(Color(.highlight)).padding(-GPSpace.s4)
                     .opacity(flashing ? 1 : 0).accessibilityHidden(true)
             }
-            .task(id: hits) {
-                guard hits > 0 else { return }
-                withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) { flashing = true }
-                do { try await Task.sleep(for: .seconds(GPMotion.pulse / 2)) } catch { return }
-                withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) { flashing = false }
-            }
+            // Только новый отказ, а не появление: строка следующего вопроса видит прежний счёт и мигать не должна.
+            .onChange(of: hits) { old, new in if new > old { start() } }
+            .onDisappear { flash?.cancel() }
+    }
+
+    private func start() {
+        flash?.cancel()
+        flash = Task {
+            withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) { flashing = true }
+            do { try await Task.sleep(for: .seconds(GPMotion.pulse / 2)) } catch { return }
+            withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) { flashing = false }
+        }
     }
 }
 
