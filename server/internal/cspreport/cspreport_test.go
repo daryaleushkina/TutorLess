@@ -92,6 +92,8 @@ func TestParseRejects(t *testing.T) {
 		{"report-uri без нарушения", "application/csp-report", `{"csp-report":{}}`, errReport},
 		{"report-uri — null", "application/csp-report", `{"csp-report":null}`, errReport},
 		{"csp-violation без директивы", "application/reports+json", `[{"type":"csp-violation"}]`, errReport},
+		{"элемент пакета — null", "application/reports+json", `[null]`, errReport},
+		{"элемент пакета без типа", "application/reports+json", `[{}]`, errReport},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -111,6 +113,13 @@ func TestParseSkipsIncompleteReports(t *testing.T) {
 	}
 	if got, err := Parse("application/reports+json", []byte(`[{"type":"deprecation","body":{"id":"x"}}]`)); err != nil || len(got) != 0 {
 		t.Fatalf("other report types: %+v, %v", got, err)
+	}
+	if got, err := Parse("application/reports+json", []byte(`[{},{"type":"deprecation","body":{"id":"x"}}]`)); err != nil || len(got) != 0 {
+		t.Fatalf("untyped among other report types: %+v, %v", got, err)
+	}
+	// Элемент без типа среди настоящих отчётов — пропускается, как неполный.
+	if got, err := Parse("application/reports+json", []byte(`[{},{"type":"csp-violation","body":{"effectiveDirective":"img-src"}}]`)); err != nil || len(got) != 1 {
+		t.Fatalf("untyped among complete: %+v, %v", got, err)
 	}
 }
 

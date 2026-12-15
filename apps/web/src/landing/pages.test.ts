@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { browserLocale } from '../i18n/locale.ts';
 import { fillTemplate, LANDING_LANGUAGE_RULES, landingHead, landingLocale, landingPages, landingRoute, renderLanding } from './pages.ts';
@@ -191,6 +192,25 @@ describe('плагин Vite', () => {
     expect(transform.handler(shell, { path: '/landing.html' })).toContain('<meta property="og:locale" content="ru_RU" />');
     expect(transform.handler(shell, { path: '/landing-en.html' })).toContain('<meta property="og:locale" content="en_US" />');
     expect(transform.handler(shell, { path: '/index.html' })).toBe(shell);
+  });
+
+  // Атрибуты style тела в сборке — классы (inlineStyles.ts), правила для них — в конце landing.css.
+  it('страница — без атрибутов style, landing.css — с правилами их классов; остальной CSS — как есть', () => {
+    const plugin = landingPages();
+    const transformHtml = plugin.transformIndexHtml as { handler: (html: string, ctx: { path: string }) => string };
+    const page = transformHtml.handler('<body><!--landing-body--></body>', { path: '/landing.html' });
+    expect(page).not.toMatch(/\sstyle=/u);
+    const transformCss = plugin.transform as { handler: (this: { addWatchFile: (file: string) => void }, code: string, id: string) => { code: string } | undefined };
+    const watched: string[] = [];
+    const ctx = { addWatchFile: (file: string) => { watched.push(file); } };
+    const landingCss = fileURLToPath(new URL('./landing.css', import.meta.url));
+    const out = transformCss.handler.call(ctx, '.a { color: red }', `${landingCss}?direct`);
+    expect(out?.code.startsWith('.a { color: red }\n')).toBe(true);
+    const classes = [...page.matchAll(/\b(ls-[0-9a-f]{8})\b/gu)].map(([, cls]) => cls);
+    expect(classes.length).toBeGreaterThan(0);
+    for (const cls of new Set(classes)) expect(out?.code).toContain(`.${cls} { `);
+    expect(watched).toEqual([fileURLToPath(new URL('./body.html', import.meta.url))]);
+    expect(transformCss.handler.call(ctx, '.a {}', fileURLToPath(new URL('./motion.css', import.meta.url)))).toBeUndefined();
   });
 });
 

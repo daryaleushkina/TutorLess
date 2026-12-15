@@ -34,9 +34,22 @@ export function contentSecurityPolicy(scriptHashes: readonly string[]): string {
   ].join('; ');
 }
 
+/**
+ * Атрибуты тега по правилам HTML: значение — в двойных или одинарных кавычках или без них, и «>», «src=» или «style=»
+ * внутри значения — его текст, а не конец тега и не другой атрибут.
+ */
+const ATTRIBUTES = String.raw`(?:\s+[^\s"'=<>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>\x60]+))?)*`;
+const ATTRIBUTE = /\s+([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/gu;
 /** Комментарий или скрипт — одним проходом: «<!--» внутри скрипта — его текст, а не комментарий. */
-const COMMENT_OR_SCRIPT = /<!--[\s\S]*?-->|<script\b([^>]*)>([\s\S]*?)<\/script\s*>/giu;
-const START_TAG = /<[a-z][a-z0-9-]*((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*\/?>/giu;
+const COMMENT_OR_SCRIPT = new RegExp(String.raw`<!--[\s\S]*?-->|<script\b(${ATTRIBUTES})\s*\/?>([\s\S]*?)<\/script\s*>`, 'giu');
+const START_TAG = new RegExp(String.raw`<[a-z][a-z0-9-]*(${ATTRIBUTES})\s*\/?>`, 'giu');
+
+function attributesOf(raw: string): { name: string; value: string }[] {
+  return [...raw.matchAll(ATTRIBUTE)].map(([, name = '', double, single, bare]) => ({
+    name: name.toLowerCase(),
+    value: double ?? single ?? bare ?? '',
+  }));
+}
 
 /**
  * Хэши встроенных скриптов страницы (sha256 в base64 — как их считает браузер: по тексту между тегами, переводы строк
@@ -47,9 +60,9 @@ const START_TAG = /<[a-z][a-z0-9-]*((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|
 export function inlineScriptHashes(html: string, file: string): string[] {
   const hashes: string[] = [];
   // Разметка без комментариев и без текста скриптов — открывающие теги <script> остаются: их атрибуты тоже проверяются.
-  const markup = html.replace(COMMENT_OR_SCRIPT, (match, attributes: string | undefined, body: string | undefined) => {
+  const markup = html.replace(COMMENT_OR_SCRIPT, (_match, attributes: string | undefined, body: string | undefined) => {
     if (attributes === undefined) return '';
-    if (!/\ssrc\s*=/iu.test(attributes)) {
+    if (!attributesOf(attributes).some((attr) => attr.name === 'src')) {
       const text = (body ?? '').replace(/\r\n?/gu, '\n');
       hashes.push(`sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}`);
     }
@@ -57,10 +70,13 @@ export function inlineScriptHashes(html: string, file: string): string[] {
   });
   const problems: string[] = [];
   if (/<style\b/iu.test(markup)) problems.push('элемент <style>');
-  for (const [, attributes = ''] of markup.matchAll(START_TAG)) {
-    if (/\sstyle\s*=/iu.test(attributes)) problems.push('атрибут style');
-    if (/\son[a-z]+\s*=/iu.test(attributes)) problems.push('обработчик on…=');
-    if (/=\s*["']?\s*javascript:/iu.test(attributes)) problems.push('адрес javascript:');
+  for (const [, raw = ''] of markup.matchAll(START_TAG)) {
+    for (const { name, value } of attributesOf(raw)) {
+      if (name === 'style') problems.push('атрибут style');
+      if (/^on[a-z]+$/u.test(name)) problems.push('обработчик on…=');
+      // Разбор адреса браузером отбрасывает пробелы по краям и табуляции с переводами строк внутри.
+      if (value.replace(/[\u0000-\u0020]/gu, '').toLowerCase().startsWith('javascript:')) problems.push('адрес javascript:');
+    }
   }
   if (problems.length > 0) {
     throw new Error(`${file}: строгая CSP (src/csp.ts) не пропустит: ${[...new Set(problems)].join(', ')}`);

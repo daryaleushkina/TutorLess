@@ -116,9 +116,18 @@ func Parse(contentType string, body []byte) ([]Violation, error) {
 			return nil, errReport
 		}
 		var out []Violation
-		incomplete := 0
+		incomplete, others := 0, 0
 		for _, r := range batch {
-			if r.Type != "csp-violation" || len(out) == maxReports {
+			// Элемент без типа (null, {}) — не отчёт: считается неполным, а не отчётом другого вида.
+			if r.Type == "" {
+				incomplete++
+				continue
+			}
+			if r.Type != "csp-violation" {
+				others++
+				continue
+			}
+			if len(out) == maxReports {
 				continue
 			}
 			v := clean(Violation{
@@ -131,8 +140,8 @@ func Parse(contentType string, body []byte) ([]Violation, error) {
 			}
 			out = append(out, v)
 		}
-		// Только неполные нарушения — не отчёт; среди полных неполное просто пропускается.
-		if len(out) == 0 && incomplete > 0 {
+		// Только неполные элементы — не отчёт; среди полных или отчётов другого вида неполное просто пропускается.
+		if len(out) == 0 && others == 0 && incomplete > 0 {
 			return nil, errReport
 		}
 		return out, nil
