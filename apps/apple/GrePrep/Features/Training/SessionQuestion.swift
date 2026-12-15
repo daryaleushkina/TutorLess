@@ -170,6 +170,8 @@ struct SessionQuestion: View {
     var onSubmit: () -> Void = {}
     /// Фокус вошёл в поле числа или ушёл из него.
     var onInputFocus: (Bool) -> Void = { _ in }
+    /// Рамки предложений для прокрутки сессии к выбранному с клавиатуры.
+    var sentenceFrames: SentenceFrames?
     var compact = false
     /// Язык подписей вокруг задания для диктора («верный», «ваш ответ», «пропуск (i)»): nil — язык интерфейса; в
     /// мини-проверке теории — язык статьи (видимые подписи там берут его из `locale` окружения).
@@ -207,7 +209,7 @@ struct SessionQuestion: View {
             case .passage:
                 PassageText(
                     question: question, selection: screen.selection, revealed: revealed, onSelect: onSelect,
-                    language: chrome)
+                    language: chrome, frames: sentenceFrames)
             case .choice:
                 if revealed && question.questionType == .textCompletion && !allOptions {
                     answerTable

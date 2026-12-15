@@ -879,6 +879,56 @@ struct ScreenSnapshotTests {
             await eventually { model.screen?.revealed == true }
             #expect(AnswerFormat.isCorrect(model.screen!.question, model.screen?.answer))
         }
+
+        /// Длинный текст: ↑ без выбора берёт последнее предложение далеко внизу — прокрутка доводит до него; соседнее
+        /// видимое предложение прокрутку не двигает (обзор 3б-1).
+        @Test("стрелка докручивает длинный текст до выбранного предложения")
+        func trainingMacSentenceKeysScroll() async throws {
+            var q = try TrainingFixture.newType("sentence_correct")
+            let line = "The committee reviewed every branch report before it agreed on the new opening hours."
+            q.passage?.paragraphs = (0..<4).map { paragraph in
+                .init(sentences: (0..<8).map { .init(id: "p\(paragraph)s\($0)", text: line) })
+            }
+            q.answer = ["p3s7"]
+            let model = try await sessionModel(q)
+            let controller = NSHostingController(rootView: NavigationStack { TrainingSessionView(model: model) })
+            // Окно своего размера, а не по содержимому: иначе прокрутка сжимается в нулевую высоту и листать нечего.
+            controller.sizingOptions = []
+            let window = NSWindow(
+                contentRect: NSRect(x: -2000, y: -2000, width: 1100, height: 760),
+                styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.contentViewController = controller
+            window.setContentSize(NSSize(width: 1100, height: 760))
+            controller.view.frame = NSRect(x: 0, y: 0, width: 1100, height: 760)
+            window.makeKeyAndOrderFront(nil)
+            defer { window.orderOut(nil) }
+            await eventually { window.firstResponder.map { $0 !== window } == true }
+            func scrollViews(_ view: NSView) -> [NSScrollView] {
+                (view as? NSScrollView).map { [$0] } ?? [] + view.subviews.flatMap(scrollViews)
+            }
+            let content = try #require(
+                scrollViews(controller.view).max {
+                    ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
+                })
+            #expect(content.contentView.bounds.minY < 1)
+            func up() throws {
+                let event = try #require(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: String(UnicodeScalar(NSUpArrowFunctionKey)!),
+                        charactersIgnoringModifiers: String(UnicodeScalar(NSUpArrowFunctionKey)!), isARepeat: false,
+                        keyCode: 126))
+                window.sendEvent(event)
+            }
+            try up()
+            await eventually { model.screen?.selection == ["p3s7"] }
+            await eventually { content.contentView.bounds.minY > 200 }
+            let scrolled = content.contentView.bounds.minY
+            try up()
+            await eventually { model.screen?.selection == ["p3s6"] }
+            #expect(abs(content.contentView.bounds.minY - scrolled) < 1)
+        }
     #endif
 
     /// Симулятор может сам подключить клавиатуру при первом окне. Эталон задаёт её явно:

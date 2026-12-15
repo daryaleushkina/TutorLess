@@ -1,5 +1,6 @@
 import GPAPI
 import SwiftUI
+import Synchronization
 
 /// Текст задания Reading Comprehension (`Passage` веба): абзацы с подписью «Абзац N». В выборе предложения (R8)
 /// предложения нажимаются прямо в строке текста, как на вебе и в каталоге: каждое — ссылка внутри одного `Text`, так что
@@ -14,6 +15,8 @@ struct PassageText: View {
     var onSelect: ((String) -> Void)?
     /// Язык отметок и состояний для диктора: nil — язык интерфейса; в мини-проверке теории — язык статьи.
     var language: Locale?
+    /// Рамки предложений для прокрутки к выбранному с клавиатуры (сессия); nil — не нужны.
+    var frames: SentenceFrames?
     @Environment(\.gpType) private var type
     @Environment(\.textScale) private var textScale
 
@@ -28,9 +31,8 @@ struct PassageText: View {
                 VStack(alignment: .leading, spacing: GPSpace.s4) {
                     Text("Абзац \(index + 1)").gpText(\.caption).fontWeight(.semibold).foregroundStyle(Color(.text3))
                         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("passage.paragraph.\(index)")
-                    sentences(paragraph)
+                    sentences(paragraph, index: index)
                 }
-                .id(Self.paragraphID(index))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -46,11 +48,16 @@ struct PassageText: View {
             relativeTo: opt.relativeTo, fontFamily: opt.fontFamily)
     }
 
-    @ViewBuilder private func sentences(_ paragraph: Components.Schemas.PassageParagraph) -> some View {
+    @ViewBuilder private func sentences(_ paragraph: Components.Schemas.PassageParagraph, index: Int) -> some View {
         let text = paragraphText(paragraph).modifier(GPTextModifier(passageStyle))
             .foregroundStyle(Color(.text)).fixedSize(horizontal: false, vertical: true)
         if selectable {
-            text.textRenderer(SentenceTextRenderer())
+            text.textRenderer(SentenceTextRenderer(frames: frames, paragraph: index))
+                .onGeometryChange(for: CGPoint.self) {
+                    $0.frame(in: .named(SentenceFrames.space)).origin
+                } action: { origin in
+                    frames?.place(paragraph: index, at: origin)
+                }
                 // Ссылки — цветом текста: выбор показывает отметка, а не синий цвет ссылки.
                 .tint(Color(.text))
                 .environment(
@@ -117,7 +124,8 @@ struct PassageText: View {
             var run = AttributedString(sentence.text)
             if !revealed { run.link = URL(string: "\(Self.scheme):\(index)") }
             let state = mark(sentence.id)
-            var text = Text(run)
+            // Рамка предложения нужна прокрутке к выбранному с клавиатуры — её снимает рендерер из вёрстки.
+            var text = Text(run).customAttribute(SentenceAnchor(id: sentence.id))
             // Пунктир под нажимаемым предложением, как `text-decoration: underline dotted` веба, — рисует
             // `SentenceTextRenderer` со своим отступом от строки: подчёркивание `Text` ложится на хвосты букв.
             if !revealed { text = text.customAttribute(SentenceLink()) }
@@ -137,23 +145,6 @@ struct PassageText: View {
         return Text(LocalizedStringKey(stringInterpolation: interpolation))
     }
 
-    /// Якорь прокрутки абзаца.
-    nonisolated static func paragraphID(_ index: Int) -> String { "passage.paragraph.scroll.\(index)" }
-
-    /// Где предложение в тексте: абзац и доля его текста до середины предложения. Высота строк одинакова, поэтому доля
-    /// знаков почти совпадает с долей высоты абзаца — по ней прокрутка ставит предложение в видимую часть даже у абзаца
-    /// выше экрана.
-    nonisolated static func place(of sentenceID: String, in question: Question) -> (paragraph: Int, fraction: Double)? {
-        for (index, paragraph) in (question.passage?.paragraphs ?? []).enumerated() {
-            guard let target = paragraph.sentences.firstIndex(where: { $0.id == sentenceID }) else { continue }
-            let lengths = paragraph.sentences.map { $0.text.count + 1 }
-            let total = max(1, lengths.reduce(0, +))
-            let before = lengths[..<target].reduce(0, +)
-            return (index, (Double(before) + Double(lengths[target]) / 2) / Double(total))
-        }
-        return nil
-    }
-
     private static func sentence(_ url: URL, in paragraph: Components.Schemas.PassageParagraph) -> String? {
         guard let index = Int(url.absoluteString.dropFirst(scheme.count + 1)),
             paragraph.sentences.indices.contains(index)
@@ -167,6 +158,62 @@ struct PassageText: View {
 /// Нажимаемое предложение до проверки: под ним пунктир.
 struct SentenceLink: TextAttribute {}
 
+/// Предложение выбора: по этому атрибуту рендерер записывает его рамку в `SentenceFrames`.
+struct SentenceAnchor: TextAttribute {
+    let id: String
+}
+
+/// Где предложения выбора в прокручиваемом содержимом сессии: рамки строк каждого предложения из настоящей вёрстки
+/// (`SentenceTextRenderer`), начала абзацев и видимая часть прокрутки. По ним стрелки докручивают текст, только когда
+/// выбранное предложение ушло за край, и ровно настолько, чтобы оно встало с полем. Пишется при отрисовке и
+/// прокрутке, читается по нажатию клавиши — без наблюдения SwiftUI, чтобы прокрутка не перестраивала экран.
+final class SentenceFrames: Sendable {
+    static let space = "session.scroll"
+    private struct State {
+        var rects: [String: (paragraph: Int, rect: CGRect)] = [:]
+        var origins: [Int: CGPoint] = [:]
+        var offset: CGFloat = 0
+        var height: CGFloat = 0
+    }
+    private let state = Mutex(State())
+
+    func record(_ rects: [String: CGRect], paragraph: Int) {
+        state.withLock { state in
+            for (id, rect) in rects { state.rects[id] = (paragraph, rect) }
+        }
+    }
+
+    func place(paragraph: Int, at origin: CGPoint) {
+        state.withLock { $0.origins[paragraph] = origin }
+    }
+
+    /// Смещение прокрутки по вертикали (в координатах содержимого).
+    func scroll(to offset: CGFloat) {
+        state.withLock { $0.offset = offset }
+    }
+
+    /// Высота окна прокрутки. Отдельно от смещения: видимая часть из `onScrollGeometryChange` не обновлялась при смене
+    /// размера окна (проверено на macOS 27), а размер вида приходит надёжно.
+    func resize(_ height: CGFloat) {
+        state.withLock { $0.height = height }
+    }
+
+    /// Новое смещение прокрутки по вертикали, чтобы предложение было видно с полем margin; nil — уже видно (или
+    /// рамки ещё нет). Предложение выше окна встаёт своим началом.
+    func offset(toShow id: String, margin: CGFloat) -> CGFloat? {
+        state.withLock { state in
+            guard let entry = state.rects[id], let origin = state.origins[entry.paragraph], state.height > 0 else {
+                return nil
+            }
+            let rect = entry.rect.offsetBy(dx: origin.x, dy: origin.y)
+            let visible = CGRect(x: 0, y: state.offset, width: 1, height: state.height)
+            if rect.minY < visible.minY + margin { return max(0, rect.minY - margin) }
+            if rect.maxY > visible.maxY - margin { return min(rect.minY - margin, rect.maxY + margin - visible.height) }
+            return nil
+        }
+    }
+}
+
 struct SentenceMark: TextAttribute {
     enum State: Hashable { case selected, correct, missed, wrong }
     /// Номер предложения в абзаце: соседние предложения с одной отметкой — разные рамки.
@@ -175,7 +222,21 @@ struct SentenceMark: TextAttribute {
 }
 
 struct SentenceTextRenderer: TextRenderer {
+    var frames: SentenceFrames?
+    var paragraph = 0
+
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        if let frames {
+            var rects: [String: CGRect] = [:]
+            for line in layout {
+                for run in line {
+                    guard let anchor = run[SentenceAnchor.self] else { continue }
+                    let rect = run.typographicBounds.rect
+                    rects[anchor.id] = rects[anchor.id].map { $0.union(rect) } ?? rect
+                }
+            }
+            frames.record(rects, paragraph: paragraph)
+        }
         // Сначала все отметки, затем текст: подложка не ложится поверх букв соседней строки.
         for line in layout {
             var current: (mark: SentenceMark, rect: CGRect)?

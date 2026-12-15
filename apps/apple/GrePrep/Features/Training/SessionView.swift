@@ -75,15 +75,10 @@ private struct TrainingSessionContent: View {
     @State private var pastExplanation = false
     /// Фокус в поле числа: пока он там, буквы, стрелки и Return — поля, а не сессии.
     @State private var inputFocused = false
-    /// Куда прокрутить текст после выбора предложения стрелкой: выбранное с клавиатуры должно быть видно.
-    @State private var sentenceScroll: SentenceScroll?
+    /// Рамки предложений и видимая часть: выбранное стрелкой предложение докручивается, только если ушло за край.
+    @State private var sentenceFrames = SentenceFrames()
+    @State private var scroll = ScrollPosition(edge: .top)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    struct SentenceScroll: Equatable {
-        let id: String
-        let fraction: Double
-        let serial: Int
-    }
 
     /// Клавиши — только у незаконченной сессии: на итоге и «Время вышло» Return не запускает «Повторить» сам (веб
     /// тоже их там не слушает). Пока фокус в поле числа, клавиши — его: буквы и стрелки идут в поле, Return — его
@@ -158,11 +153,12 @@ private struct TrainingSessionContent: View {
                 let s = model.screen, s.format == .passage, !s.revealed
             else { return .ignored }
             model.moveSentence(press.key == .downArrow ? 1 : -1)
-            if let selected = model.screen?.selection.first, let place = PassageText.place(of: selected, in: s.question)
+            if let selected = model.screen?.selection.first,
+                let y = sentenceFrames.offset(toShow: selected, margin: GPSpace.s24)
             {
-                sentenceScroll = .init(
-                    id: PassageText.paragraphID(place.paragraph), fraction: place.fraction,
-                    serial: (sentenceScroll?.serial ?? 0) + 1)
+                withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) {
+                    scroll.scrollTo(y: y)
+                }
             }
             return .handled
         }
@@ -191,6 +187,8 @@ private struct TrainingSessionContent: View {
         .onChange(of: keyboardEnabled) { _, enabled in keyboardFocus = enabled }
         .onChange(of: model.screen?.position) { _, _ in
             pastExplanation = false
+            // Прокрутка нового вопроса — сверху: прежнее смещение не переносится в новую прокрутку.
+            scroll = ScrollPosition(edge: .top)
             // Новый вопрос — фокус диктора на «Вопрос N из M», как фокус веба на заголовке вопроса.
             headerFocused = true
         }
@@ -297,21 +295,15 @@ private struct TrainingSessionContent: View {
     }
 
     private func content(_ s: SessionModel.Screen, wide: Bool, frame: CGFloat) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                layout(s, wide: wide).padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s20)
-                    .frame(maxWidth: frame).frame(maxWidth: .infinity, alignment: .top)
-            }
-            .scrollBounceBehavior(.basedOnSize).accessibilityIdentifier("session.content")
-            .onChange(of: sentenceScroll) { _, target in
-                // Абзац ставится так, что его точка на доле `fraction` совпадает с той же долей окна: середина
-                // выбранного предложения оказывается на экране и в абзаце выше экрана.
-                guard let target else { return }
-                withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) {
-                    proxy.scrollTo(target.id, anchor: UnitPoint(x: 0, y: target.fraction))
-                }
-            }
+        ScrollView {
+            layout(s, wide: wide).padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s20)
+                .frame(maxWidth: frame).frame(maxWidth: .infinity, alignment: .top)
+                .coordinateSpace(.named(SentenceFrames.space))
         }
+        .scrollBounceBehavior(.basedOnSize).accessibilityIdentifier("session.content")
+        .scrollPosition($scroll)
+        .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { _, y in sentenceFrames.scroll(to: y) }
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in sentenceFrames.resize(height) }
         // Новый вопрос начинается сверху; разбор добавляется рядом с условием без принудительной прокрутки.
         .id("question-\(s.position)")
     }
@@ -361,7 +353,7 @@ private struct TrainingSessionContent: View {
             }
             SessionQuestion(
                 screen: s, onSelect: model.select, onChange: model.change, onSubmit: primary,
-                onInputFocus: { inputFocused = $0 }, compact: s.browsingPast)
+                onInputFocus: { inputFocused = $0 }, sentenceFrames: sentenceFrames, compact: s.browsingPast)
         }
     }
 

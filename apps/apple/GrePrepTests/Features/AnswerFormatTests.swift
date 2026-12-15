@@ -137,18 +137,27 @@ struct AnswerFormatTests {
         #expect(!AnswerFormat.keyMissing(TrainingFixture.question("tc_one_blank_correct")))
     }
 
-    /// Место предложения для прокрутки после выбора стрелкой: абзац и доля текста до середины предложения.
-    @Test func sentencePlaceForKeyboardScroll() throws {
-        let q = try TrainingFixture.newType("sentence_correct")
-        let ids = q.passage?.paragraphs.flatMap { $0.sentences.map(\.id) } ?? []
-        let firstID = try #require(ids.first)
-        let lastID = try #require(ids.last)
-        let first = try #require(PassageText.place(of: firstID, in: q))
-        let last = try #require(PassageText.place(of: lastID, in: q))
-        #expect(first.paragraph == 0 && last.paragraph == 0)
-        #expect(first.fraction > 0 && first.fraction < 0.3)
-        #expect(last.fraction > 0.7 && last.fraction < 1)
-        #expect(PassageText.place(of: "unknown", in: q) == nil)
+    /// Прокрутка к предложению, выбранному стрелкой: только если оно ушло за край, и ровно настолько, чтобы встать с
+    /// полем; выше окна — началом; без рамки, начала абзаца или видимой части — не прокручивать.
+    @Test func sentenceFramesScrollOnlyWhenNeeded() {
+        let frames = SentenceFrames()
+        frames.place(paragraph: 0, at: CGPoint(x: 20, y: 100))
+        frames.record(
+            [
+                "top": CGRect(x: 0, y: 0, width: 300, height: 20), "low": CGRect(x: 0, y: 900, width: 300, height: 40),
+                "tall": CGRect(x: 0, y: 300, width: 300, height: 900),
+            ], paragraph: 0)
+        frames.record(["lost": CGRect(x: 0, y: 0, width: 300, height: 20)], paragraph: 1)
+        #expect(frames.offset(toShow: "top", margin: 24) == nil)
+        frames.resize(600)
+        #expect(frames.offset(toShow: "top", margin: 24) == nil)
+        #expect(frames.offset(toShow: "low", margin: 24) == CGFloat(1040 + 24 - 600))
+        #expect(frames.offset(toShow: "tall", margin: 24) == CGFloat(400 - 24))
+        #expect(frames.offset(toShow: "lost", margin: 24) == nil)
+        #expect(frames.offset(toShow: "unknown", margin: 24) == nil)
+        frames.scroll(to: 500)
+        #expect(frames.offset(toShow: "top", margin: 24) == CGFloat(100 - 24))
+        #expect(frames.offset(toShow: "low", margin: 24) == nil)
     }
 
     @Test func decodeAndHasValue() throws {
