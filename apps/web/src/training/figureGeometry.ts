@@ -135,7 +135,9 @@ function lineLabelsStacked(points: number[], m: LineLabelMetrics): number[] | nu
   let below = m.bottom + m.gap;
   for (let i = order.length - 1; i >= 0; i--) {
     const index = order[i]!;
-    below = up(Math.min(Math.max(points[index]! - m.above, highest[i]!), below - m.gap));
+    // Не выше своего самого высокого места: below − gap в плавающей точке бывает на долю ниже highest[i], и up()
+    // перенёс бы подпись через весь запрещённый интервал, а следующие — за верх графика (внешнее ревью).
+    below = up(Math.max(Math.min(Math.max(points[index]! - m.above, highest[i]!), below - m.gap), highest[i]!));
     result[index] = below;
   }
   return result;

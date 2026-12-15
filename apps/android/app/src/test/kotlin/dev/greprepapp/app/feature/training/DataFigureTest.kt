@@ -1,6 +1,8 @@
 package dev.greprepapp.app.feature.training
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.LayoutDirection
 import dev.greprepapp.api.models.DataFigure
 import dev.greprepapp.api.models.DataSeries
 import dev.greprepapp.app.testing.createAppComposeRule
@@ -95,8 +98,15 @@ class DataFigureTest {
     }
 
     // #116: подписи строк не уезжают от чисел — первый столбец стоит у края рамки при любой прокрутке, остальные уходят под него.
-    @Test fun theFirstTableColumnStaysWhileTheTableScrolls() {
-        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
+    @Test fun theFirstTableColumnStaysWhileTheTableScrolls() = firstColumnStays(LayoutDirection.Ltr)
+
+    // Английская таблица и в интерфейсе справа налево листается слева направо, первый столбец — у левого края (внешнее ревью).
+    @Test fun theFirstTableColumnStaysInARightToLeftInterface() = firstColumnStays(LayoutDirection.Rtl)
+
+    private fun firstColumnStays(direction: LayoutDirection) {
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides direction) { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
+        }
 
         fun left(text: String) =
             compose

@@ -282,6 +282,27 @@ test('график шире рамки: затухание у левого кр�
   await expect.poll(() => getComputedStyle(frameOf(scroll), '::before').opacity).toBe('1');
 });
 
+// Затухание — поверх содержимого, а не под ним: внешнее ревью нашло левый слой под SVG при верной opacity. Проверяем пиксель.
+test('левое затухание графика лежит поверх столбца у края рамки', async () => {
+  const categories = Array.from({ length: 12 }, (_, i) => `Category ${i}`);
+  const view = await render(<DataFigure figure={{ ...figure, kind: 'bar', categories, series: [{ id: 's', label: 'S', values: categories.map(() => 100) }] }} />);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  const bar = view.container.querySelectorAll('[data-figure-scroll] rect')[4]!;
+  scroll.scrollLeft += bar.getBoundingClientRect().left - scroll.getBoundingClientRect().left;
+  await expect.poll(() => getComputedStyle(frameOf(scroll), '::before').opacity).toBe('1');
+  const edge = { x: Math.round(scroll.getBoundingClientRect().left) + 1, y: Math.round(bar.getBoundingClientRect().top + bar.getBoundingClientRect().height / 2) };
+  const image = new Image();
+  image.src = `data:image/png;base64,${await page.screenshot({ save: false })}`;
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width; canvas.height = image.height;
+  const context = canvas.getContext('2d')!;
+  context.drawImage(image, 0, 0);
+  const pixel = [...context.getImageData(edge.x * devicePixelRatio, edge.y * devicePixelRatio, 1, 1).data.slice(0, 3)];
+  const surface = getComputedStyle(view.container.querySelector('figure')!).backgroundColor.match(/\d+/g)!.slice(0, 3).map(Number);
+  for (const [index, channel] of pixel.entries()) expect(Math.abs(channel - surface[index]!), `пиксель ${pixel} против фона ${surface}`).toBeLessThanOrEqual(16);
+});
+
 test('увеличенный текст расширяет таблицу — затухание появляется без изменения ширины рамки', async () => {
   const view = await render(<div style={{ width: 330 }}><DataFigure figure={{ ...figure, kind: 'table', series: [0, 1].map((i) => ({ id: String(i), label: `Series ${i}`, values: [1, 2, 3] })) }} /></div>);
   const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;

@@ -307,7 +307,9 @@ internal object FigureGeometry {
         var below = m.bottom + m.gap
         for (i in order.indices.reversed()) {
             val index = order[i]
-            below = up(minOf(maxOf(points[index] - m.above, highest[i]), below - m.gap))
+            // Не выше своего самого высокого места: below − gap в плавающей точке бывает на долю ниже highest[i], и up()
+            // перенёс бы подпись через весь запрещённый интервал, а следующие — за верх графика (внешнее ревью).
+            below = up(maxOf(minOf(maxOf(points[index] - m.above, highest[i]), below - m.gap), highest[i]))
             result[index] = below
         }
         return result.toList()

@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +54,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CollectionInfo
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.greprepapp.api.models.DataFigure
 import dev.greprepapp.app.R
@@ -246,53 +249,57 @@ private fun FigureLegend(figure: DataFigure) {
  */
 @Composable
 private fun FigureFrame(figure: DataFigure) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val frame = constraints.maxWidth
-        val scroll = rememberScrollState()
-        val fade = tween<Float>(GpMotion.PRESS, easing = GpMotion.EaseOut)
-        val startFade = animateFloatAsState(if (scroll.canScrollBackward) 1f else 0f, fade, label = "figure.fade.start")
-        val endFade = animateFloatAsState(if (scroll.canScrollForward) 1f else 0f, fade, label = "figure.fade.end")
-        val surface = Gp.colors.surface
-        val table = figure.kind == DataFigure.Kind.TABLE
-        val overflow = scroll.maxValue > 0
-        val scrollLabel = stringResource(R.string.figure_scroll, figure.title)
-        val scope = rememberCoroutineScope()
-        val step = with(LocalDensity.current) { GpSpace.s40.toPx() }
-        val interaction = remember { MutableInteractionSource() }
-        val focused by interaction.collectIsFocusedAsState()
-        val shape = RoundedCornerShape(GpRadius.s / 2)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    if (overflow) {
-                        Modifier
-                            .semantics { contentDescription = scrollLabel }
-                            .onKeyEvent { event ->
-                                val direction =
-                                    when (event.key) {
-                                        Key.DirectionLeft -> -1
-                                        Key.DirectionRight -> 1
-                                        else -> return@onKeyEvent false
-                                    }
-                                if (event.type == KeyEventType.KeyDown) scope.launch { scroll.animateScrollBy(direction * step) }
-                                true
-                            }.focusable(interactionSource = interaction)
-                            .border(GpSize.hairline * 2, if (focused) Gp.colors.focus else Color.Transparent, shape)
-                    } else {
-                        Modifier
-                    },
-                ).clip(shape)
-                .drawWithContent {
-                    drawContent()
-                    val width = GpSpace.s24.toPx()
-                    // Значения читаются в фазе рисования: прокрутка и затухание не перестраивают рамку.
-                    if (!table) drawEdgeFade(surface, startFade.value, 0f, width)
-                    drawEdgeFade(surface, endFade.value, size.width, size.width - width)
-                }.horizontalScroll(scroll)
-                .testTag("figure.scroll"),
-        ) {
-            if (table) FigureTable(figure, frame, scroll) { startFade.value } else FigureChart(figure, frame, overflow, scrollLabel)
+    // Данные рисунка — английские и читаются слева направо при любом направлении интерфейса. В RTL horizontalScroll
+    // считает прокрутку от правого края, и закреплённый столбец с затуханиями ушли бы не туда (внешнее ревью).
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val frame = constraints.maxWidth
+            val scroll = rememberScrollState()
+            val fade = tween<Float>(GpMotion.PRESS, easing = GpMotion.EaseOut)
+            val startFade = animateFloatAsState(if (scroll.canScrollBackward) 1f else 0f, fade, label = "figure.fade.start")
+            val endFade = animateFloatAsState(if (scroll.canScrollForward) 1f else 0f, fade, label = "figure.fade.end")
+            val surface = Gp.colors.surface
+            val table = figure.kind == DataFigure.Kind.TABLE
+            val overflow = scroll.maxValue > 0
+            val scrollLabel = stringResource(R.string.figure_scroll, figure.title)
+            val scope = rememberCoroutineScope()
+            val step = with(LocalDensity.current) { GpSpace.s40.toPx() }
+            val interaction = remember { MutableInteractionSource() }
+            val focused by interaction.collectIsFocusedAsState()
+            val shape = RoundedCornerShape(GpRadius.s / 2)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (overflow) {
+                            Modifier
+                                .semantics { contentDescription = scrollLabel }
+                                .onKeyEvent { event ->
+                                    val direction =
+                                        when (event.key) {
+                                            Key.DirectionLeft -> -1
+                                            Key.DirectionRight -> 1
+                                            else -> return@onKeyEvent false
+                                        }
+                                    if (event.type == KeyEventType.KeyDown) scope.launch { scroll.animateScrollBy(direction * step) }
+                                    true
+                                }.focusable(interactionSource = interaction)
+                                .border(GpSize.hairline * 2, if (focused) Gp.colors.focus else Color.Transparent, shape)
+                        } else {
+                            Modifier
+                        },
+                    ).clip(shape)
+                    .drawWithContent {
+                        drawContent()
+                        val width = GpSpace.s24.toPx()
+                        // Значения читаются в фазе рисования: прокрутка и затухание не перестраивают рамку.
+                        if (!table) drawEdgeFade(surface, startFade.value, 0f, width)
+                        drawEdgeFade(surface, endFade.value, size.width, size.width - width)
+                    }.horizontalScroll(scroll)
+                    .testTag("figure.scroll"),
+            ) {
+                if (table) FigureTable(figure, frame, scroll) { startFade.value } else FigureChart(figure, frame, overflow, scrollLabel)
+            }
         }
     }
 }

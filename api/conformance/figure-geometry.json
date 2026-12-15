@@ -314,7 +314,8 @@
       { "name": "label_below_keeps_its_descent", "points": [50, 50, 80], "placed": [42, 64, 94] },
       { "name": "touching_is_not_overlapping", "points": [50, 50, 71], "placed": [42, 64, 85] },
       { "name": "stack_fits_exactly", "points": [30, 30], "bottom": 43.5, "placed": [22, 43.5] },
-      { "name": "too_dense_spreads_labels_only", "points": [30, 30], "bottom": 40, "placed": [11, 25.5] }
+      { "name": "too_dense_spreads_labels_only", "points": [30, 30], "bottom": 40, "placed": [11, 25.5] },
+      { "name": "stack_survives_float_rounding", "points": [34.9375, 35.165, 35.165], "above": 13, "below": 22.75, "ascent": 13, "descent": 2.4375, "marker": 6, "top": 17.875, "bottom": 252.3625, "gap": 23.5625, "placed": [21.9375, 54.165, 77.72749999999999] }
     ]
   },
   "valid": [
