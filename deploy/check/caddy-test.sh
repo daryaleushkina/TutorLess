@@ -63,8 +63,15 @@ reject() {
     fails=$((fails + 1))
   fi
 }
-# Ответ целиком: строка статуса, заголовки и тело.
-get() { curl -sS --include "$@" | tr -d '\r'; }
+# Ответ целиком: строка статуса, заголовки и тело. Сбой самого curl (оборванный ответ, длина больше тела) — провал
+# проверки, а не частичный ответ, который прошёл бы сравнения (обзор D3); ошибки HTTP curl без -f сбоем не считает.
+get() {
+  response="$(curl -sS --include "$@")" || {
+    echo "check-server: Caddy — curl $* не дочитал ответ" >&2
+    return 1
+  }
+  printf '%s\n' "$response" | tr -d '\r'
+}
 
 r="$(get -H 'Accept-Language: ru-RU,ru;q=0.9' "$base/")"
 expect "/ по-русски" "$r" '^landing-ru$'
@@ -79,6 +86,9 @@ for page in landing.html landing-en.html; do
   r="$(get "$base/$page")"
   expect "/$page — на /" "$r" '^HTTP/1.1 301 '
   expect "/$page — на /" "$r" '^location: /$'
+  # Метка экзамена в адресе (forwardExamLabel лендинга) переезжает вместе с ним (обзор D3).
+  r="$(get "$base/$page?exam=toefl&x=1")"
+  expect "/$page?exam — на / с меткой" "$r" '^location: /\?exam=toefl&x=1$'
 done
 r="$(get "$base/tg/home")"
 expect "/tg/home — приложение" "$r" '^app$'
@@ -102,6 +112,19 @@ for path in /assets/app-AbCd1234.js /; do
   expect "POST $path — текст ошибки" "$r" '^405 Method Not Allowed$'
   reject "POST $path — длина сжатого файла" "$r" '^content-length: 7$'
 done
+# Ответы без тела по условиям запроса не несут длину сжатого файла (обзор D3): 412 и 416 Caddy отдаёт мимо
+# handle_errors; 304 — для сравнения.
+etag="$(get -H 'Accept-Encoding: br' "$base/assets/app-AbCd1234.js" | sed -n 's/^etag: //Ip')"
+r="$(get -H 'Accept-Encoding: br' -H 'If-Match: "nope"' "$base/assets/app-AbCd1234.js")"
+expect "If-Match мимо — 412" "$r" '^HTTP/1.1 412 '
+reject "412 — заголовки сжатого файла" "$r" '^content-encoding:'
+reject "412 — длина сжатого файла" "$r" '^content-length: [1-9]'
+r="$(get -H 'Accept-Encoding: br' -H 'Range: bytes=9999-' "$base/assets/app-AbCd1234.js")"
+expect "Range мимо — 416" "$r" '^HTTP/1.1 416 '
+reject "416 — заголовки сжатого файла" "$r" '^content-encoding:'
+r="$(get -H 'Accept-Encoding: br' -H "If-None-Match: $etag" "$base/assets/app-AbCd1234.js")"
+expect "If-None-Match — 304" "$r" '^HTTP/1.1 304 '
+reject "304 — длина сжатого файла" "$r" '^content-length: [1-9]'
 r="$(get "$base/assets/gone-AbCd1234.js")"
 expect "нет файла — 404" "$r" '^HTTP/1.1 404 '
 expect "ошибка — HSTS" "$r" '^strict-transport-security: '

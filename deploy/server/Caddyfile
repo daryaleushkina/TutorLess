@@ -21,6 +21,20 @@
 	}
 }
 
+# Файлы веба: сжатые заранее (br и zstd — deploy/build.sh) и без сжатия на лету — нет такого файла, отдаётся несжатый,
+# его жмёт encode. Ответы без тела по условиям запроса (412 — If-Match мимо, 416 — Range мимо) Caddy отдаёт мимо
+# handle_errors, а заголовки сжатого файла уже стоят — длина .br при пустом теле обрывала бы ответ (обзор D3).
+(static_files) {
+	header {
+		-Content-Encoding
+		-Content-Length
+		match status 412 416
+	}
+	file_server {
+		precompressed br zstd
+	}
+}
+
 # Общее для боя и стенда: {args[0]} — среда (prod|stage), {args[1]} — порт живой копии сервера. Строку «import app
 # <среда> <порт>» держит /etc/caddy/tutorless-<среда>.caddy: его переписывает tutorless-activate при переключении
 # копий и перезагружает Caddy (без обрыва идущих запросов; grace_period не задаём — по умолчанию он не ограничен).
@@ -50,11 +64,7 @@
 		@other not path_regexp ^/assets/.+-[A-Za-z0-9_-]{8}\.(js|css|woff2?|ttf|svg|png|jpe?g|webp|avif|gif|ico|wasm)$
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		header @other Cache-Control "no-cache"
-		# br и zstd сжаты при сборке на максимум (deploy/build.sh); нет такого файла — отдаётся несжатый, и его сжимает
-		# encode.
-		file_server {
-			precompressed br zstd
-		}
+		import static_files
 	}
 	# Ошибка файла (нет такого в assets) не кэшируется: заголовок «на год» выше ставится до ответа, и без этого
 	# браузер запомнил бы 404 на чанк, пропавший на миг во время выкладки.
@@ -81,7 +91,8 @@
 		# Файлы страниц лендинга сами по себе — дубли адреса / (каноническая — /, ревью s5, п. 44): прямой запрос
 		# уходит на /, где выбирается язык. redir в Caddy срабатывает раньше rewrite, поэтому видит адрес запроса.
 		@landing_file path /landing.html /landing-en.html
-		redir @landing_file / permanent
+		# {?query} — «?» и строка запроса, если она есть: метка экзамена (?exam=…) едет дальше (обзор D3).
+		redir @landing_file /{?query} permanent
 		@landing_en expression <<CEL
 			path('/') && (
 				header_regexp('Cookie', r'(^|;\s*)greprep\.locale=en(;|$)') || (
@@ -99,9 +110,7 @@
 			# Одно приложение на сайт и мини-апп (/tg/…): любой путь без файла — index.html, маршрут решает роутер.
 			try_files {path} /index.html
 		}
-		file_server {
-			precompressed br zstd
-		}
+		import static_files
 	}
 }
 

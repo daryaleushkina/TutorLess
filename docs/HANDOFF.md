@@ -899,9 +899,10 @@ goose отказывает пропущенной миграции), приме�
   (вставка `caddy.service.conf` в юнит пакета; на `localhost:2019` его читал и менял любой пользователь сервера).
   Смена вставки или отсутствие сокета (прерванный bootstrap) — перезапуск Caddy в setup.sh (секунда без сайта):
   reload по новой настройке искал бы сокет, которого у работающего Caddy ещё нет. Заголовки безопасности — сниппет `security_headers`, он же в `handle_errors` (без
-  import ошибки шли без HSTS и nosniff), и там же снимаются `Content-Encoding` и `Content-Length`: Caddy ставит их
-  для сжатого файла раньше, чем отказывает в методе, и 405 уходил бы с длиной `.br`; `Referrer-Policy` — только если
-  её не поставил сервер: у API своя, `no-referrer`. Файлы веба `deploy/build.sh` сжимает заранее (`scripts/precompress.ts`: `.br` и `.zst` на наибольшем
+  import ошибки шли без HSTS и nosniff). Caddy ставит `Content-Encoding` и `Content-Length` сжатого файла раньше, чем
+  отказывает (405 на POST, 412 на `If-Match` мимо, 416 на `Range` мимо), и ответ уходил бы с длиной `.br`: их снимают
+  `handle_errors` и сниппет `static_files` (412 и 416 идут мимо `handle_errors`). `Referrer-Policy` — только если её
+  не поставил сервер: у API своя, `no-referrer`. С `/landing.html?exam=…` переадресация сохраняет строку запроса. Файлы веба `deploy/build.sh` сжимает заранее (`scripts/precompress.ts`: `.br` и `.zst` на наибольшем
   уровне рядом с текстовыми файлами от 1 КБ), Caddy отдаёт их без сжатия на лету (`precompressed br zstd`); `encode`
   остаётся для API. `Vary: Cookie, Accept-Language` на `/` оставлен: страница на одном адресе зависит от них, CDN нет.
 - **Выкладка из Actions** (лучшие практики, решение Даши 15.12.2026): у workflow пустые права, каждое задание берёт
