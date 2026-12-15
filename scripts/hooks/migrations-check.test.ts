@@ -59,6 +59,7 @@ describe('migrations-check — правила', () => {
   it('пометки goose без учёта регистра, как у самого goose', () => {
     expect(upSection('-- +goose up\nCREATE INDEX i ON t (c);\n-- +goose down\nDROP INDEX i;')).toBe('\nCREATE INDEX i ON t (c);\n\n');
     expect(withoutTransaction('-- +goose no transaction\n-- +goose up\nSELECT 1;')).toBe(true);
+    expect(upSection('-- +gooseUp\nDROP TABLE t;\n-- +gooseDown\nCREATE TABLE t ();')).toBe('\nDROP TABLE t;\n\n');
   });
 
   it('«-- +goose NO TRANSACTION» — без допущения о транзакции', () => {
@@ -124,6 +125,16 @@ describe('migrations-check — вход целиком', () => {
     const r = runIn(dir, [base], lint);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain('gate: миграции — 00001_a.sql: применённая миграция изменена');
+    expect(lint).not.toHaveBeenCalled();
+  });
+
+  it('миграция без раздела Up — красный, а не пустой ввод squawk', () => {
+    const { dir, base } = repo();
+    commit(dir, '00003_c.sql', 'DROP TABLE a;\n');
+    const lint = vi.fn<Squawk>();
+    const r = runIn(dir, [base], lint);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('00003_c.sql: нет раздела «-- +goose Up» с SQL');
     expect(lint).not.toHaveBeenCalled();
   });
 

@@ -28,17 +28,15 @@ for path in /training /tg/ /progress; do
   esac
 done
 
-# Каждая страница — кабинет, мини-апп, лендинг — ссылается хотя бы на один свой скрипт /assets/*.js, и каждый файл, на
-# который она ссылается, отдаётся: без своего JS страница — белый экран, а /training при этом зелёный (ревью s5, п. 7).
+# Каждая страница — кабинет, мини-апп, лендинг — подключает исполняемый скрипт (<script … src="/assets/….js">, а не
+# только modulepreload), и каждый файл, на который она ссылается, отдаётся: без своего JS страница — белый экран, а /training при этом зелёный (ревью s5, п. 7).
 # Несуществующий файл — 404, а не страница приложения.
 assets=""
 for path in /training /tg/ /; do
   body="$(curl -fsS --max-time 10 "$base$path")" || fail "$path не открылся"
   found="$(printf '%s\n' "$body" | grep -oE '"/assets/[A-Za-z0-9._-]+"')" || fail "$path — нет ссылок на /assets/"
-  case "$found" in
-    *'.js"'*) ;;
-    *) fail "$path — нет ни одного скрипта /assets/*.js" ;;
-  esac
+  printf '%s\n' "$body" | grep -qE '<script[^>]* src="/assets/[A-Za-z0-9._-]+\.js"' \
+    || fail "$path — не подключает ни одного скрипта /assets/*.js"
   assets="$assets $found"
 done
 for asset in $assets; do

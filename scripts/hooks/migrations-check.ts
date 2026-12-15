@@ -66,8 +66,9 @@ export function upSection(sql: string): string {
   return sql
     .split('\n')
     .map((line) => {
-      // goose сравнивает пометки без учёта регистра: «-- +goose up» тоже раздел Up.
-      const marker = /^--\s*\+goose\s+(up|down)\b/i.exec(line);
+      // Как разбирает goose: «+goose» убирается, пробелы обрезаются, регистр не важен — «-- +gooseUp» и «-- +goose up»
+      // тоже раздел Up.
+      const marker = /^--\s*\+goose\s*(up|down)\b/i.exec(line);
       if (marker) {
         inUp = marker[1]?.toLowerCase() === 'up';
         return '';
@@ -78,7 +79,7 @@ export function upSection(sql: string): string {
 }
 
 export function withoutTransaction(sql: string): boolean {
-  return /^--\s*\+goose\s+no\s+transaction\b/im.test(sql);
+  return /^--\s*\+goose\s*no\s+transaction\b/im.test(sql);
 }
 
 function git(root: string, ...args: string[]) {
@@ -156,7 +157,14 @@ export function main(args: string[], env: NodeJS.ProcessEnv = process.env, lint?
     const file = `${DIR}/${name}`;
     const shown = git(root, 'show', `HEAD:${file}`);
     if (shown.status !== 0) throw new Error(`git show HEAD:${file}: ${shown.stderr.trim()}`);
-    const r = run(file, upSection(shown.stdout), !withoutTransaction(shown.stdout));
+    const up = upSection(shown.stdout);
+    // Раздела Up не нашлось — squawk получил бы пустоту и промолчал, а goose такой файл исполнит или отвергнет.
+    if (up.trim() === '') {
+      red = true;
+      say(`${name}: нет раздела «-- +goose Up» с SQL — проверять нечего`);
+      continue;
+    }
+    const r = run(file, up, !withoutTransaction(shown.stdout));
     if (r.status !== 0) {
       red = true;
       say(`${name}: squawk нашёл опасное для живой базы (исключение — «-- squawk-ignore <правило>» с причиной):`);

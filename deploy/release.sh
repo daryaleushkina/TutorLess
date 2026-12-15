@@ -33,7 +33,7 @@ fi
 
 out="$(mktemp -d)"
 own=""
-trap 'rm -rf "$out" $own' EXIT
+trap 'rm -rf "$out"; if [ -n "$own" ]; then rm -rf "$own"; fi' EXIT
 # mktemp -d создаёт папку 700, а rsync переносит её права на папку сборки: сервер (пользователь tutorless) не смог
 # бы прочитать свою же сборку.
 chmod 755 "$out"

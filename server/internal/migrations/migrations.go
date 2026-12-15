@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgerrcode"
@@ -53,17 +55,37 @@ func Up(ctx context.Context, db *sql.DB) ([]*goose.MigrationResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := upWithRetry(ctx, p.Up, func(attempt int) time.Duration { return time.Second << attempt })
+	res, err := upWithRetry(ctx, p.Up, retryableIn(files), func(attempt int) time.Duration { return time.Second << attempt })
 	if err != nil {
 		return res, fmt.Errorf("apply migrations: %w", err)
 	}
 	return res, nil
 }
 
-// upWithRetry повторяет up, пока он отказывает по lock_timeout, — не больше upAttempts раз; применённые миграции всех
-// попыток складываются (при отказе goose отдаёт их не результатом, а в PartialError.Applied). Другая ошибка и отмена
-// ctx — сразу.
-func upWithRetry(ctx context.Context, up func(context.Context) ([]*goose.MigrationResult, error), pause func(attempt int) time.Duration) ([]*goose.MigrationResult, error) {
+// noTransaction — пометка goose «без транзакции»; goose разбирает пометки без учёта регистра и пробела после «+goose».
+var noTransaction = regexp.MustCompile(`(?im)^--\s*\+goose\s*no\s+transaction\b`)
+
+// retryableIn — можно ли повторить Up после этой ошибки: отказ по lock_timeout в миграции с транзакцией — она
+// откатилась целиком. Миграция без транзакции могла сделать часть работы (CREATE INDEX CONCURRENTLY оставляет
+// недостроенный индекс, и IF NOT EXISTS при повторе его пропустил бы) — её не повторяем, разбирает человек.
+func retryableIn(fsys fs.FS) func(error) bool {
+	return func(err error) bool {
+		if !pgerr.Is(err, pgerrcode.LockNotAvailable) {
+			return false
+		}
+		partial, ok := errors.AsType[*goose.PartialError](err)
+		if !ok || partial.Failed == nil || partial.Failed.Source == nil {
+			return false
+		}
+		body, readErr := fs.ReadFile(fsys, path.Base(partial.Failed.Source.Path))
+		return readErr == nil && !noTransaction.Match(body)
+	}
+}
+
+// upWithRetry повторяет up, пока его ошибку можно повторить (retryable), — не больше upAttempts раз; применённые
+// миграции всех попыток складываются (при отказе goose отдаёт их не результатом, а в PartialError.Applied). Другая
+// ошибка и отмена ctx — сразу.
+func upWithRetry(ctx context.Context, up func(context.Context) ([]*goose.MigrationResult, error), retryable func(error) bool, pause func(attempt int) time.Duration) ([]*goose.MigrationResult, error) {
 	var all []*goose.MigrationResult
 	for attempt := 1; ; attempt++ {
 		res, err := up(ctx)
@@ -71,7 +93,7 @@ func upWithRetry(ctx context.Context, up func(context.Context) ([]*goose.Migrati
 		if partial, ok := errors.AsType[*goose.PartialError](err); ok {
 			all = append(all, partial.Applied...)
 		}
-		if err == nil || !pgerr.Is(err, pgerrcode.LockNotAvailable) || attempt == upAttempts {
+		if err == nil || !retryable(err) || attempt == upAttempts {
 			return all, err
 		}
 		select {

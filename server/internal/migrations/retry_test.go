@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/jackc/pgerrcode"
@@ -30,6 +31,38 @@ func applied(version int64) *goose.MigrationResult {
 	return &goose.MigrationResult{Source: &goose.Source{Version: version}}
 }
 
+// always — повторять любой отказ: правила повтора проверяет TestRetryOnlyTransactionalLockTimeouts.
+func always(error) bool { return true }
+
+func TestRetryOnlyTransactionalLockTimeouts(t *testing.T) {
+	t.Parallel()
+	retryable := migrations.RetryableIn(fstest.MapFS{
+		"00002_tx.sql":    {Data: []byte("-- +goose Up\nALTER TABLE t ADD c int;\n")},
+		"00003_index.sql": {Data: []byte("-- +goose no transaction\n-- +goose Up\nCREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (c);\n")},
+	})
+	failed := func(file string, code string) error {
+		return &goose.PartialError{
+			Failed: &goose.MigrationResult{Source: &goose.Source{Path: file}},
+			Err:    &pgconn.PgError{Code: code},
+		}
+	}
+	for _, c := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"lock timeout in a transactional migration", failed("00002_tx.sql", pgerrcode.LockNotAvailable), true},
+		{"lock timeout without a transaction may leave an invalid index", failed("00003_index.sql", pgerrcode.LockNotAvailable), false},
+		{"another error", failed("00002_tx.sql", pgerrcode.UndefinedTable), false},
+		{"unknown file", failed("00009_gone.sql", pgerrcode.LockNotAvailable), false},
+		{"not a goose error", &pgconn.PgError{Code: pgerrcode.LockNotAvailable}, false},
+	} {
+		if got := retryable(c.err); got != c.want {
+			t.Errorf("%s: retryable = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestUpRetriesLockTimeoutAndKeepsEveryAppliedMigration(t *testing.T) {
 	t.Parallel()
 	calls := 0
@@ -45,7 +78,7 @@ func TestUpRetriesLockTimeoutAndKeepsEveryAppliedMigration(t *testing.T) {
 			return []*goose.MigrationResult{applied(2), applied(3)}, nil
 		}
 	}
-	res, err := migrations.UpWithRetry(t.Context(), up, func(attempt int) time.Duration {
+	res, err := migrations.UpWithRetry(t.Context(), up, always, func(attempt int) time.Duration {
 		pauses = append(pauses, attempt)
 		return 0
 	})
@@ -70,7 +103,7 @@ func TestUpGivesUpAfterFiveLockTimeouts(t *testing.T) {
 	_, err := migrations.UpWithRetry(t.Context(), func(context.Context) ([]*goose.MigrationResult, error) {
 		calls++
 		return nil, lockTimedOut(7)
-	}, func(int) time.Duration { return 0 })
+	}, always, func(int) time.Duration { return 0 })
 	if calls != 5 || !pgerr.Is(err, pgerrcode.LockNotAvailable) {
 		t.Fatalf("calls %d, err %v; want 5 calls ending with the lock timeout", calls, err)
 	}
@@ -83,7 +116,7 @@ func TestUpDoesNotRetryOtherErrors(t *testing.T) {
 	_, err := migrations.UpWithRetry(t.Context(), func(context.Context) ([]*goose.MigrationResult, error) {
 		calls++
 		return nil, broken
-	}, func(int) time.Duration { return 0 })
+	}, migrations.RetryableIn(fstest.MapFS{}), func(int) time.Duration { return 0 })
 	if calls != 1 || !errors.Is(err, broken) {
 		t.Fatalf("calls %d, err %v; a broken migration is not retried", calls, err)
 	}
@@ -97,7 +130,7 @@ func TestUpStopsWaitingWhenContextEnds(t *testing.T) {
 		calls++
 		cancel()
 		return nil, lockTimedOut(9)
-	}, func(int) time.Duration { return time.Hour })
+	}, always, func(int) time.Duration { return time.Hour })
 	if calls != 1 || !pgerr.Is(err, pgerrcode.LockNotAvailable) {
 		t.Fatalf("calls %d, err %v; the pause ends with the context", calls, err)
 	}
