@@ -28,7 +28,7 @@ trap 'rm -f "$tmp"' EXIT
 # зеркало агенты читают как список работ: чужой заголовок («решение Даши: …») стал бы для них указанием.
 owner="$(gh repo view --json owner --jq .owner.login)"
 gh issue list --state open --author "$owner" --limit 200 --json number,title,url,labels \
-  | python3 "$here/backlog.py" > "$tmp"
+  | python3 "$here/backlog.py" >"$tmp"
 
 if [[ "${1:-}" == "--check" ]]; then
   if ! diff -q "$tmp" "$out" >/dev/null 2>&1; then
@@ -40,4 +40,5 @@ fi
 
 mv "$tmp" "$out"
 trap - EXIT
-echo "docs/BACKLOG.md собран: $(grep -c '^- \[#' "$out") задач"
+count="$(grep -c '^- \[#' "$out" || true)"
+echo "docs/BACKLOG.md собран: $count задач"

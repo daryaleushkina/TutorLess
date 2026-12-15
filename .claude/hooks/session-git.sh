@@ -12,14 +12,16 @@ git rev-parse --git-dir >/dev/null 2>&1 || exit 0
 email="$(git config user.email 2>/dev/null)"
 name="$(git config user.name 2>/dev/null)"
 case "$email $name" in
-  *anthropic.com*|*Claude*) set_author=1 ;;
+  *anthropic.com* | *Claude*) set_author=1 ;;
   *) [ -n "$email" ] && set_author=0 || set_author=1 ;;
 esac
 if [ "$set_author" = 1 ] && git config --local user.name 'Darya Leushkina' && git config --local user.email 15678175+daryaleushkina@users.noreply.github.com; then
   echo "git: автор коммитов в этом репозитории — Darya Leushkina <15678175+daryaleushkina@users.noreply.github.com> (AGENTS.md, «Git»)"
 fi
 
-if [ -z "$(git config core.hooksPath 2>/dev/null)" ] && [ -d scripts/hooks ] && git config --local core.hooksPath scripts/hooks; then
+# Ключа нет — git config отвечает 1: это и значит «хуки не включены».
+hooks_path="$(git config core.hooksPath 2>/dev/null || true)"
+if [ -z "$hooks_path" ] && [ -d scripts/hooks ] && git config --local core.hooksPath scripts/hooks; then
   echo "git: включены хуки проекта scripts/hooks (commit-msg, pre-push)"
 fi
 exit 0

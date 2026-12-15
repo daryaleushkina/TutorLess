@@ -17,6 +17,7 @@ case "$guard" in
     echo "install.sh: в пути $guard кавычка или обратная косая — команду хука так не собрать" >&2
     exit 1
     ;;
+  *) ;;
 esac
 
 mkdir -p "$hooks"
@@ -27,6 +28,8 @@ command_for() {
   printf "command -v node >/dev/null 2>&1 || { echo 'tutorless-guard: нет node в PATH — охрана TutorLess пропущена' >&2; exit 0; }; node '%s' %s" "$guard" "$1"
 }
 
+block_cmd="$(command_for block-no-verify)"
+gates_cmd="$(command_for protect-gates)"
 cat <<EOF
 {
   "hooks": {
@@ -34,14 +37,14 @@ cat <<EOF
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "$(command_for block-no-verify)", "timeout": 15 },
-          { "type": "command", "command": "$(command_for protect-gates)", "timeout": 15 }
+          { "type": "command", "command": "$block_cmd", "timeout": 15 },
+          { "type": "command", "command": "$gates_cmd", "timeout": 15 }
         ]
       },
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "$(command_for protect-gates)", "timeout": 15 }
+          { "type": "command", "command": "$gates_cmd", "timeout": 15 }
         ]
       }
     ]

@@ -10,4 +10,6 @@ base="${1:-}"
 [ -z "$base" ] && exit 0
 [ "$base" = "0000000000000000000000000000000000000000" ] && exit 0
 git cat-file -e "$base^{commit}" 2>/dev/null || exit 0
-[ -n "$(git diff --name-only "$base" HEAD -- apps/android api design/tokens scripts/hooks tools/dev/native-contract.py)" ]
+# Разница не посчиталась — проверять: пропуск Android из-за сбоя git хуже лишнего прогона.
+changed="$(git diff --name-only "$base" HEAD -- apps/android api design/tokens scripts/hooks tools/dev/native-contract.py)" || exit 0
+[ -n "$changed" ]

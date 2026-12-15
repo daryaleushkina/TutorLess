@@ -8,8 +8,8 @@ set -euo pipefail
 # с ключом — конфигом curl со стандартного входа, чтобы ключа не было в списке процессов.
 mark() {
   [ -n "${HC_PING_KEY:-}" ] || return 0
-  printf 'url = "https://hc-ping.com/%s/db-dump%s"\n' "$HC_PING_KEY" "${1:+/$1}" |
-    curl -fsS --max-time 10 --retry 3 -o /dev/null -K - \
+  printf 'url = "https://hc-ping.com/%s/db-dump%s"\n' "$HC_PING_KEY" "${1:+/$1}" \
+    | curl -fsS --max-time 10 --retry 3 -o /dev/null -K - \
     || echo "tutorless-backup: отметка db-dump${1:+/$1} не дошла до Healthchecks" >&2
 }
 # Копия не удалась — отметка об ошибке сразу, а не тревога через сутки без отметки.

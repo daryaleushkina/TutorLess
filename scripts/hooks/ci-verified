@@ -47,6 +47,7 @@ state() {
   against=""
   case "${2:-}" in '' | 0000000000000000000000000000000000000000) ;; *) against=" против $2" ;; esac
   # Незаконченный прогон отдаёт пустой conclusion — на его месте «-», иначе read сдвинет поля.
+  # shellcheck disable=SC2016 # $block и $against — переменные jq, а не оболочки
   runs="$(gh run list --workflow deploy.yml --commit "$1" -L 50 --json databaseId,status,conclusion,headBranch,url,createdAt,displayTitle \
     --jq '("'"$MUTATIONS_BLOCK_FROM"'" | fromdateiso8601) as $block | "'"$against"'" as $against | .[] | select(.headBranch != "main")
       | select(now < $block or (.createdAt | fromdateiso8601) >= $block)
@@ -125,7 +126,8 @@ wait_result() {
         fi
         ;;
     esac
-    if [ $(($(date +%s) - started)) -ge "$limit" ]; then
+    now="$(date +%s)"
+    if [ $((now - started)) -ge "$limit" ]; then
       echo "ci-verified: Actions не закончил за $((limit / 60)) мин${shown:+ — $shown}" >&2
       return 1
     fi
@@ -145,7 +147,11 @@ start() {
 
 drop() {
   ref="$(branch_of "$1")"
-  if [ -n "$(git ls-remote --heads "$2" "refs/heads/$ref")" ]; then git push -q "$2" --delete "$ref"; fi
+  remote="$(git ls-remote --heads "$2" "refs/heads/$ref")" || {
+    echo "ci-verified: не узнать, есть ли на GitHub ветка $ref, — оставлена" >&2
+    return 0
+  }
+  if [ -n "$remote" ]; then git push -q "$2" --delete "$ref"; fi
 }
 
 # Красный прогон оставляет свою ветку: на ней перезапускают упавшие задания (gh run rerun --failed). Через сутки после
@@ -167,8 +173,8 @@ notes() {
   id="${1##*/}"
   jobs="$(gh run view "$id" --json jobs --jq '.jobs[] | select(.name == "gate" or .name == "mutations") | .databaseId')" || return 0
   for job in $jobs; do
-    gh run view "$id" --log --job "$job" 2>/dev/null |
-      awk -F '\t' '{ line = $3; sub(/^[^ ]* /, "", line); if (line ~ /^gate: (мутации|изменения)/) print line }' || true
+    gh run view "$id" --log --job "$job" 2>/dev/null \
+      | awk -F '\t' '{ line = $3; sub(/^[^ ]* /, "", line); if (line ~ /^gate: (мутации|изменения)/) print line }' || true
   done | head -n 80
 }
 

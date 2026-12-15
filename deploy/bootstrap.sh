@@ -18,4 +18,5 @@ tar -C "$here/server" -cf - . | ssh "$target" '
   chmod -R go-rwx /root/tutorless-setup
 '
 # Ключ передаётся через окружение: в командной строке ssh он виден, но это публичная часть.
+# shellcheck disable=SC2029 # ключ подставляется здесь, на Маке, — так и задумано
 ssh "$target" "DEPLOY_PUBKEY='$pubkey' bash /root/tutorless-setup/setup.sh"

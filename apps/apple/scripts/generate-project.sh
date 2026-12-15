@@ -5,7 +5,9 @@
 #   sh scripts/generate-project.sh --update   — разрешить версии заново и записать новый Package.resolved
 set -eu
 cd "$(dirname "$0")/.."
-command -v xcodegen >/dev/null 2>&1 || { echo "нет xcodegen: brew install xcodegen" >&2; exit 1; }
+command -v xcodegen >/dev/null 2>&1 || {
+  echo "нет xcodegen: brew install xcodegen" >&2; exit 1
+}
 xcodegen generate --quiet
 lock="GrePrep.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
 mkdir -p "$lock"

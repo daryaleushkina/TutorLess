@@ -22,8 +22,8 @@ stanza=main
 # и подделать отметки «всё хорошо» с ним некому.
 mark() {
   [ -n "${HC_PING_KEY:-}" ] || return 0
-  printf 'url = "https://hc-ping.com/%s/%s"\n' "$HC_PING_KEY" "$slug${1:+/$1}" |
-    curl -fsS --max-time 10 --retry 3 -o /dev/null -K - \
+  printf 'url = "https://hc-ping.com/%s/%s"\n' "$HC_PING_KEY" "$slug${1:+/$1}" \
+    | curl -fsS --max-time 10 --retry 3 -o /dev/null -K - \
     || echo "tutorless-offsite: отметка $slug${1:+/$1} не дошла до Healthchecks" >&2
 }
 
@@ -31,7 +31,9 @@ mark() {
 # setup, иначе столкнулись бы на блокировке pgBackRest и дали ложную тревогу. Вторая ждёт первую до 3 часов.
 take_lock() {
   exec 9>/var/spool/pgbackrest/tutorless-offsite.lock || return 1
-  flock -w 10800 9 || { echo "tutorless-offsite: другая копия идёт дольше 3 часов" >&2; return 1; }
+  flock -w 10800 9 || {
+    echo "tutorless-offsite: другая копия идёт дольше 3 часов" >&2; return 1
+  }
 }
 
 # Копия, которую ни разу не поднимали, — не копия. Восстанавливаем в папку рядом с домом postgres (не в /var/tmp:
@@ -66,7 +68,8 @@ restore_test() {
   # Папка свежая — сверять с ней нечего (delta из pgbackrest.conf только предупреждала бы в журнале).
   if pgbackrest --stanza="$stanza" --pg1-path="$dir" --spool-path="$spool" --lock-path="$lockdir" \
     restore --archive-mode=off --no-delta; then
-    cat > "$dir/postgresql.conf" <<EOF
+    # Настройки пробы не записались (диск) — не стартовать: без них сервер пошёл бы на порт живой базы.
+    cat >"$dir/postgresql.conf" <<EOF || recovering=conf
 port = $port
 listen_addresses = ''
 unix_socket_directories = '$dir'
@@ -76,7 +79,7 @@ shared_buffers = 128MB
 EOF
     # Без цели восстановления сервер проигрывает весь журнал из хранилища и выходит из восстановления сам; за
     # неделю журнала это минуты, срок — с запасом на час.
-    if "$bin/pg_ctl" -D "$dir" -l "$dir/server.log" -w -t 3600 start >/dev/null; then
+    if [ "$recovering" != conf ] && "$bin/pg_ctl" -D "$dir" -l "$dir/server.log" -w -t 3600 start >/dev/null; then
       for _ in $(seq 3600); do
         recovering="$(psql -XAtq -h "$dir" -p "$port" -d postgres -c 'select pg_is_in_recovery()' 2>/dev/null)" || recovering=t
         [ "$recovering" = t ] || break
@@ -108,16 +111,19 @@ dropped_since_full() {
   # И в старых журналах: logrotate пакета раз в неделю уносит строку в .log.1 и .gz, а тревога держится до полной.
   last="$(zgrep -hs 'dropped WAL file' /var/log/pgbackrest/"$stanza"-archive-push*.log* | cut -c1-19 | sort | tail -n 1)" || last=
   [ -n "$last" ] || return 0
-  last_full="$(pgbackrest --stanza="$stanza" info --output=json |
-    jq -r '[.[0].backup[] | select(.type == "full") | .timestamp.stop] | max // 0')" || return 1
-  if [ "$(date -u -d "$last" +%s)" -gt "$last_full" ]; then echo "$last"; fi
+  last_full="$(pgbackrest --stanza="$stanza" info --output=json \
+    | jq -r '[.[0].backup[] | select(.type == "full") | .timestamp.stop] | max // 0')" || return 1
+  last_s="$(date -u -d "$last" +%s)" || return 1
+  if [ "$last_s" -gt "$last_full" ]; then echo "$last"; fi
 }
 
 # verify находит испорченные файлы копий и журнала, но код выхода у него и тогда бывает 0: решает итог в отчёте
 # (без --verbose при успехе отчёт пустой, с ним — «status: ok»).
 verify_repo() {
   local report
-  report="$(pgbackrest --stanza="$stanza" verify --output=text --verbose)" || { printf '%s\n' "$report" >&2; return 1; }
+  report="$(pgbackrest --stanza="$stanza" verify --output=text --verbose)" || {
+    printf '%s\n' "$report" >&2; return 1
+  }
   if ! printf '%s\n' "$report" | grep -q 'status: ok' || printf '%s\n' "$report" | grep -q 'status: error'; then
     printf 'tutorless-offsite: verify нашёл ошибки в хранилище:\n%s\n' "$report" >&2
     return 1
@@ -131,10 +137,10 @@ case "$what" in
     status=0
     {
       # check: настройки, доступ к хранилищу и то, что WAL прямо сейчас доходит до архива.
-      take_lock &&
-        pgbackrest --stanza="$stanza" check &&
-        pgbackrest --stanza="$stanza" backup --type="$what" &&
-        { [ "$what" != full ] || { verify_repo && restore_test; }; }
+      take_lock \
+        && pgbackrest --stanza="$stanza" check \
+        && pgbackrest --stanza="$stanza" backup --type="$what" \
+        && { [ "$what" != full ] || { verify_repo && restore_test; }; }
     } || status=$?
     mark "$status"
     exit "$status"

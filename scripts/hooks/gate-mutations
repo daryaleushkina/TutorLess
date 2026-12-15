@@ -18,6 +18,8 @@
 set -eu
 
 hooks="$(cd "$(dirname "$0")" && pwd)"
-cd "$(git rev-parse --show-toplevel)"
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
 # Дата перехода — по Москве, в одном поясе на Маке (UTC+7) и в CI (UTC): решение Даши про 24.12 — по её времени.
-exec node "$hooks/gate-mutations.ts" gate --today "$(TZ=Europe/Moscow date +%Y-%m-%d)"
+today="$(TZ=Europe/Moscow date +%Y-%m-%d)"
+exec node "$hooks/gate-mutations.ts" gate --today "$today"

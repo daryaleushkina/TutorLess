@@ -76,7 +76,8 @@ if [ -f server/go.mod ] && [ -z "$ci_run" ]; then
   ran="$ran бэкенд"
   echo "gate: бэкенд — сгенерированный код свежий?" >&2
   (cd server && go generate ./...)
-  if [ -n "$(git status --porcelain -- server api)" ]; then
+  generated_status="$(git status --porcelain -- server api)"
+  if [ -n "$generated_status" ]; then
     git status --porcelain -- server api >&2
     echo "gate: код, сгенерированный из api/openapi.yaml и SQL, разошёлся с источником —" >&2
     echo "      cd server && go generate ./... и закоммитить результат" >&2
@@ -85,7 +86,7 @@ if [ -f server/go.mod ] && [ -z "$ci_run" ]; then
 
   echo "gate: бэкенд — go vet и golangci-lint" >&2
   (cd server && go vet ./...)
-  lint="$(command -v golangci-lint || echo "$(go env GOPATH)/bin/golangci-lint")"
+  lint="$(command -v golangci-lint)" || lint="$(go env GOPATH)/bin/golangci-lint"
   if [ ! -x "$lint" ]; then
     echo "gate: нет golangci-lint — поставить: docs/HANDOFF.md, «Бэкенд»" >&2
     exit 1
@@ -127,7 +128,7 @@ if [ -f server/go.mod ] && [ -z "$ci_run" ]; then
   cover="$(mktemp)"
   cleanup="$cleanup rm -f '$cover' '$cover.own';"
   (cd server && go test -race -count=1 -coverpkg=./internal/... -coverprofile="$cover" ./...)
-  grep -v -E '/internal/(api|db|oidctest|testdb)/' "$cover" > "$cover.own"
+  grep -v -E '/internal/(api|db|oidctest|testdb)/' "$cover" >"$cover.own"
   # Точный процент, отброшенный (не округлённый) до сотых: go tool cover округлял до десятых, и 94,96 печаталось
   # как 95,0 и проходило порог 95.
   # Профиль с -coverpkg повторяет блок за каждый тестовый бинарник: блок считается один раз и покрыт, если покрыт
@@ -200,13 +201,17 @@ elif [ -f server/go.mod ] || [ -f package.json ]; then
 fi
 # Мутации TS читают node_modules и клиент API, а веб первым делом их переписывает (pnpm install, orval с clean):
 # рядом с мутациями подготовку веба гейт делает до частей, а сама часть её пропускает.
-case " $parts " in *" mutations "*)
-  case " $parts " in *" web "*)
-    sh "$hooks/gate-web" prepare
-    export GATE_WEB_PREPARED=1
+case " $parts " in
+  *" mutations "*)
+    case " $parts " in
+      *" web "*)
+        sh "$hooks/gate-web" prepare
+        export GATE_WEB_PREPARED=1
+        ;;
+      *) ;;
+    esac
     ;;
-  esac
-  ;;
+  *) ;;
 esac
 
 count=0
@@ -221,7 +226,8 @@ elif [ "$count" -gt 1 ]; then
   logroot="${logroot%/}/tutorless-gate"
   mkdir -p "$logroot"
   find "$logroot" -mindepth 1 -maxdepth 1 -type d -mtime +3 -exec rm -rf {} + 2>/dev/null || true
-  logs="$(mktemp -d "$logroot/$(date +%Y%m%d-%H%M%S).XXXXXX")"
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  logs="$(mktemp -d "$logroot/$stamp.XXXXXX")"
 
   # Остановить часть со всеми потомками (xcodebuild, gradle, playwright). Сначала родитель: sh части отложит
   # свою ловушку до конца текущей команды, её добивает следующий шаг, и уборка части (симуляторы, браузеры
@@ -235,23 +241,31 @@ elif [ "$count" -gt 1 ]; then
   pids=""
   cleanup="$cleanup for _p in \$pids; do kill_tree \"\${_p#*:}\"; done;"
 
-  title() { case "$1" in apple) echo Apple ;; android) echo Android ;; mutations) echo мутации ;; *) echo веб ;; esac; }
-  echo "gate: параллельно —$(for part in $parts; do printf ' %s' "$(title "$part")"; done), журналы: $logs" >&2
+  # Названия частей через пробел, каждое с пробелом впереди — для строк журнала.
+  titles() {
+    for _t in $1; do
+      case "$_t" in apple) printf ' Apple' ;; android) printf ' Android' ;; mutations) printf ' мутации' ;; *) printf ' веб' ;; esac
+    done
+  }
+  _names="$(titles "$parts")"
+  echo "gate: параллельно —$_names, журналы: $logs" >&2
   # Рядом с Apple сквозные тесты идут в три потока вместо шести: Apple — самая долгая часть (~22 мин), e2e в три
   # потока в неё укладываются, а в шесть под симулятором (и чужими прогонами на том же Маке) не успевали в свои
   # ожидания и становились нестабильными (замер 10.12.2026: e2e 25 мин и три повтора). Свой GATE_E2E_WORKERS главнее.
-  case " $parts " in *" apple "*) export GATE_E2E_WORKERS="${GATE_E2E_WORKERS:-3}" ;; esac
+  case " $parts " in *" apple "*) export GATE_E2E_WORKERS="${GATE_E2E_WORKERS:-3}" ;; *) ;; esac
   for part in $parts; do
     # Код выхода, начало и сколько строк уже показано — файлами рядом с журналом. Код — файлом ещё и потому, что
     # wait по pid, который оболочка уже сама собрала, в dash и bash ведёт себя по-разному; пишется через mv,
     # чтобы не прочитать пустой.
-    ( if sh "$hooks/gate-$part"; then rc=0; else rc=$?; fi
-      date +%s > "$logs/$part.end"
-      echo "$rc" > "$logs/$part.rc~" && mv "$logs/$part.rc~" "$logs/$part.rc" ) \
-      > "$logs/$part.log" 2>&1 < /dev/null &
+    (
+      if sh "$hooks/gate-$part"; then rc=0; else rc=$?; fi
+      date +%s >"$logs/$part.end"
+      echo "$rc" >"$logs/$part.rc~" && mv "$logs/$part.rc~" "$logs/$part.rc"
+    ) \
+      >"$logs/$part.log" 2>&1 </dev/null &
     pids="$pids $part:$!"
-    date +%s > "$logs/$part.start"
-    echo 0 > "$logs/$part.shown"
+    date +%s >"$logs/$part.start"
+    echo 0 >"$logs/$part.shown"
   done
 
   # Новые строки «gate:» части — на экран, с прошлого показа.
@@ -265,7 +279,7 @@ elif [ "$count" -gt 1 ]; then
       grep -E '^(gate:|::)' "$logs/$1.log" | sed -n "$((_from + 1)),${_all}p" | while IFS= read -r _line; do
         case "$_line" in ::*) printf '%s\n' "$_line" ;; *) printf '%s\n' "$_line" >&2 ;; esac
       done
-      echo "$_all" > "$logs/$1.shown"
+      echo "$_all" >"$logs/$1.shown"
     fi
   }
   failed=""
@@ -274,18 +288,21 @@ elif [ "$count" -gt 1 ]; then
     still=""
     for part in $running; do
       show "$part"
-      if [ ! -f "$logs/$part.rc" ]; then still="$still $part"; continue; fi
+      if [ ! -f "$logs/$part.rc" ]; then
+        still="$still $part"; continue
+      fi
       # Закончившуюся часть уборка больше не трогает: её pid система может отдать другому процессу.
       _left=""
       for _p in $pids; do [ "${_p%%:*}" = "$part" ] || _left="$_left $_p"; done
       pids="$_left"
       _took=$(($(cat "$logs/$part.end") - $(cat "$logs/$part.start")))
       rc="$(cat "$logs/$part.rc")"
+      _name="$(titles "$part")"
       if [ "$rc" = 0 ]; then
-        echo "gate: $(title "$part") — готово за $((_took / 60)) мин $((_took % 60)) с" >&2
+        echo "gate:$_name — готово за $((_took / 60)) мин $((_took % 60)) с" >&2
       else
         failed="$failed $part"
-        echo "gate: $(title "$part") — красный (код $rc) через $((_took / 60)) мин $((_took % 60)) с, конец журнала $logs/$part.log:" >&2
+        echo "gate:$_name — красный (код $rc) через $((_took / 60)) мин $((_took % 60)) с, конец журнала $logs/$part.log:" >&2
         tail -n 60 "$logs/$part.log" | sed 's/^/  | /' >&2
       fi
     done
@@ -295,7 +312,8 @@ elif [ "$count" -gt 1 ]; then
   done
   wait
   if [ -n "$failed" ]; then
-    echo "gate: красный —$(for part in $failed; do printf ' %s' "$(title "$part")"; done) (журналы: $logs)" >&2
+    _names="$(titles "$failed")"
+    echo "gate: красный —$_names (журналы: $logs)" >&2
     exit 1
   fi
 fi
@@ -303,7 +321,7 @@ fi
 # покрытия не снимает — приложение в пуше не задето; мутации отчёта не оставляют. С прогоном Actions (GATE_CI_RUN) на
 # Маке остаются только Apple и Android: покрытие бэкенда и веба и копии в тестах проверяет задание gate там.
 set --
-case " $ran " in *" бэкенд "*) set -- go ;; esac
+case " $ran " in *" бэкенд "*) set -- go ;; *) ;; esac
 for part in $parts; do
   case "$part" in
     mutations) ;;

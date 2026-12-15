@@ -42,12 +42,12 @@ install -d /usr/share/postgresql-common/pgdg
 curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
   https://www.postgresql.org/media/keys/ACCC4CF8.asc
 echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" \
-  > /etc/apt/sources.list.d/pgdg.list
+  >/etc/apt/sources.list.d/pgdg.list
 # Caddy — из репозитория проекта Caddy: в Debian версия отстаёт, а TLS и HTTP/3 лучше брать свежие.
 curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
   | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
-  > /etc/apt/sources.list.d/caddy-stable.list
+  >/etc/apt/sources.list.d/caddy-stable.list
 apt-get update -q
 apt-get install -y -q postgresql-18 pgbackrest caddy
 
@@ -61,8 +61,8 @@ if ! swapon --show | grep -q /swapfile; then
   fi
   swapon /swapfile
 fi
-grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
-printf 'vm.swappiness=10\n' > /etc/sysctl.d/90-tutorless.conf
+grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+printf 'vm.swappiness=10\n' >/etc/sysctl.d/90-tutorless.conf
 sysctl -q --system
 
 log "пользователи и папки"
@@ -88,7 +88,7 @@ install -d -m 750 -o root -g tutorless /etc/tutorless
 install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
 if [ -n "$deploy_pubkey" ]; then
   touch /home/deploy/.ssh/authorized_keys
-  grep -qxF "$deploy_pubkey" /home/deploy/.ssh/authorized_keys || echo "$deploy_pubkey" >> /home/deploy/.ssh/authorized_keys
+  grep -qxF "$deploy_pubkey" /home/deploy/.ssh/authorized_keys || echo "$deploy_pubkey" >>/home/deploy/.ssh/authorized_keys
   chown deploy:deploy /home/deploy/.ssh/authorized_keys
   chmod 600 /home/deploy/.ssh/authorized_keys
 fi
@@ -96,13 +96,13 @@ install -m 755 -o root -g root "$here/tutorless-activate" /usr/local/sbin/tutorl
 install -m 755 -o root -g root "$here/tutorless-backup" /usr/local/sbin/tutorless-backup
 install -m 755 -o root -g root "$here/tutorless-offsite" /usr/local/sbin/tutorless-offsite
 install -m 700 -o root -g root "$here/tutorless-server-secret" /usr/local/sbin/tutorless-server-secret
-printf 'deploy ALL=(root) NOPASSWD: /usr/local/sbin/tutorless-activate\n' > /etc/sudoers.d/tutorless-deploy
+printf 'deploy ALL=(root) NOPASSWD: /usr/local/sbin/tutorless-activate\n' >/etc/sudoers.d/tutorless-deploy
 chmod 440 /etc/sudoers.d/tutorless-deploy
 visudo -cq
 
 log "Postgres: настройки, роли и базы"
 # Слушает только localhost (так по умолчанию в Debian). Память — с расчётом на две базы и два сервера на 8 ГБ.
-cat > /etc/postgresql/18/main/conf.d/tutorless.conf <<'EOF'
+cat >/etc/postgresql/18/main/conf.d/tutorless.conf <<'EOF'
 listen_addresses = 'localhost'
 shared_buffers = 1GB
 effective_cache_size = 4GB
@@ -142,7 +142,7 @@ fi
 # и до конца восстановления только читает: роли и хранилище копий — после. Ждём, пока кластер жив, — до часа, со
 # строкой раз в минуту; упал — сразу ошибка (restart postgresql в Debian сам падение кластера не замечает).
 waited=0
-until [ "$(runuser -u postgres -- psql -XAtqc 'select pg_is_in_recovery()' 2>/dev/null)" = f ]; do
+until recovery="$(runuser -u postgres -- psql -XAtqc 'select pg_is_in_recovery()' 2>/dev/null)" && [ "$recovery" = f ]; do
   if ! systemctl is-active --quiet postgresql@18-main; then
     echo "setup: Postgres не запустился — journalctl -u postgresql@18-main" >&2
     exit 1
@@ -186,7 +186,7 @@ for env in prod stage; do
       extra=$'APP_ENV=staging\n# Вход подменой — только на стенде; /api/auth/dev закрыт паролем в Caddy.\nDEV_AUTH=1\nBOT_TOKEN='
     fi
     umask 027
-    cat > "$envfile" <<EOF
+    cat >"$envfile" <<EOF
 # Настройки сервера Tutorless ($env). Секреты — только здесь; в git — server/.env.example.
 $extra
 HTTP_ADDR=127.0.0.1:$port
@@ -211,12 +211,12 @@ for env in prod stage; do
   if [ "$env" = prod ]; then ports="blue:8090 green:8092"; else ports="blue:8091 green:8093"; fi
   for slot in $ports; do
     name="$env-${slot%%:*}"
-    printf 'HTTP_ADDR=127.0.0.1:%s\n' "${slot##*:}" > "/etc/tutorless/slot-$name.env"
+    printf 'HTTP_ADDR=127.0.0.1:%s\n' "${slot##*:}" >"/etc/tutorless/slot-$name.env"
     chown root:tutorless "/etc/tutorless/slot-$name.env"
     chmod 640 "/etc/tutorless/slot-$name.env"
     install -d -m 755 "/etc/systemd/system/tutorless-api@$name.service.d"
     printf '[Service]\nEnvironmentFile=/etc/tutorless/%s.env\nEnvironmentFile=/etc/tutorless/slot-%s.env\n' "$env" "$name" \
-      > "/etc/systemd/system/tutorless-api@$name.service.d/slot.conf"
+      >"/etc/systemd/system/tutorless-api@$name.service.d/slot.conf"
   done
 done
 install -m 644 "$here/tutorless-backup.service" /etc/systemd/system/tutorless-backup.service
@@ -252,6 +252,7 @@ if [ "$offsite" = yes ]; then
     exit 1
   fi
   check_status=0
+  # shellcheck disable=SC2016 # скрипт для sh -c под замком: переменные раскрывает он
   check_out="$(runuser -u postgres -- flock -E 200 -w 10800 "$offsite_lock" sh -c '
     if [ "$1" = 1 ]; then pgbackrest --stanza=main stanza-create; fi
     pgbackrest --stanza=main check
@@ -278,7 +279,9 @@ if [ "$offsite" = yes ]; then
   # лишняя полная копия.
   info="$(runuser -u postgres -- pgbackrest --stanza=main info --output=json)"
   last_timeline="$(printf '%s' "$info" | jq -r '.[0].backup[-1].archive.start // "" | .[0:8]')"
-  timeline="$(printf '%08X' "$(runuser -u postgres -- psql -XAtqc 'select timeline_id from pg_control_checkpoint()')")"
+  # Отдельной строкой: сбой psql внутри printf давал линию времени 00000000 и лишнюю полную копию (ревью s5, п. 19).
+  timeline_id="$(runuser -u postgres -- psql -XAtqc 'select timeline_id from pg_control_checkpoint()')"
+  timeline="$(printf '%08X' "$timeline_id")"
   if [ "$last_timeline" != "$timeline" ]; then
     systemctl start --no-block tutorless-offsite@full.service
   fi
@@ -290,7 +293,7 @@ fi
 
 log "журналы"
 install -d /etc/systemd/journald.conf.d
-printf '[Journal]\nSystemMaxUse=500M\n' > /etc/systemd/journald.conf.d/tutorless.conf
+printf '[Journal]\nSystemMaxUse=500M\n' >/etc/systemd/journald.conf.d/tutorless.conf
 systemctl restart systemd-journald
 
 log "Caddy"
@@ -304,7 +307,7 @@ for env in prod stage; do
     [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || continue
     dst="/opt/tutorless/$env/assets/$name"
     [ -e "$dst" ] && continue
-    runuser -u nobody -- cat -- "$src" > "$dst.incoming"
+    runuser -u nobody -- cat -- "$src" >"$dst.incoming"
     chmod 644 "$dst.incoming"
     mv -f -- "$dst.incoming" "$dst"
   done
@@ -313,13 +316,16 @@ install -m 644 "$here/Caddyfile" /etc/caddy/Caddyfile
 # Адрес живой копии сервера ведёт tutorless-activate; до первой выкладки на две копии — прежний порт среды.
 for env in prod stage; do
   if [ "$env" = prod ]; then port=8090; else port=8091; fi
-  [ -f "/etc/caddy/tutorless-$env.caddy" ] || printf 'import app %s %s\n' "$env" "$port" > "/etc/caddy/tutorless-$env.caddy"
+  [ -f "/etc/caddy/tutorless-$env.caddy" ] || printf 'import app %s %s\n' "$env" "$port" >"/etc/caddy/tutorless-$env.caddy"
   chmod 644 "/etc/caddy/tutorless-$env.caddy"
 done
 # Пароль входа подменой на стенде — вне git; файла нет — Caddy не стартует, поэтому заглушка, которая не
 # пускает никого (хэш случайной строки), пока deploy/put-secret.sh не положит настоящий.
 if [ ! -f /etc/caddy/stage-dev-auth ]; then
-  printf 'stage %s\n' "$(caddy hash-password --plaintext "$(openssl rand -hex 32)")" > /etc/caddy/stage-dev-auth
+  # Каждый шаг отдельной строкой: сбой openssl или caddy внутри подстановки оставил бы хэш пустой строки.
+  stage_pass="$(openssl rand -hex 32)"
+  stage_hash="$(caddy hash-password --plaintext "$stage_pass")"
+  printf 'stage %s\n' "$stage_hash" >/etc/caddy/stage-dev-auth
   chown root:caddy /etc/caddy/stage-dev-auth
   chmod 640 /etc/caddy/stage-dev-auth
 fi
@@ -328,12 +334,12 @@ systemctl enable caddy >/dev/null
 systemctl reload-or-restart caddy
 
 log "обновления безопасности"
-cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+cat >/etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 EOF
 # Ядро и libc требуют перезагрузки: она ночью по Москве (04:00 MSK = 01:00 UTC), когда людей меньше всего.
-cat > /etc/apt/apt.conf.d/52tutorless-unattended <<'EOF'
+cat >/etc/apt/apt.conf.d/52tutorless-unattended <<'EOF'
 Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "01:00";
 EOF
@@ -341,7 +347,7 @@ timedatectl set-timezone UTC
 
 log "SSH только по ключу"
 # Сюда приходят только с ключом: пароль root из письма netcup больше не работает.
-cat > /etc/ssh/sshd_config.d/10-tutorless.conf <<'EOF'
+cat >/etc/ssh/sshd_config.d/10-tutorless.conf <<'EOF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password
@@ -359,7 +365,8 @@ systemctl restart nftables
 log "готово"
 echo "копия у другого провайдера: $offsite"
 for env in prod stage; do
-  printf '%s: %s; ' "$env" "$(cat "/etc/caddy/tutorless-$env.caddy" 2>/dev/null)"
+  slot="$(cat "/etc/caddy/tutorless-$env.caddy" 2>/dev/null || true)"
+  printf '%s: %s; ' "$env" "$slot"
   for unit in "tutorless@$env" "tutorless-api@$env-blue" "tutorless-api@$env-green"; do
     printf '%s %s ' "$unit" "$(systemctl is-active "$unit" 2>/dev/null || true)"
   done

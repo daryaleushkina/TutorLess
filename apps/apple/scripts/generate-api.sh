@@ -13,7 +13,7 @@ out="$here/Packages/GPAPI/Sources/GPAPI/Generated"
 spec="$(mktemp -d)/openapi.yaml"
 trap 'rm -rf "$(dirname "$spec")"' EXIT
 python3 "$root/tools/dev/native-contract.py" "$root/api/openapi.yaml" "$spec" apple
-sed '/^[[:space:]]*additionalProperties:[[:space:]]*false[[:space:]]*$/d' "$spec" > "$spec.tolerant"
+sed '/^[[:space:]]*additionalProperties:[[:space:]]*false[[:space:]]*$/d' "$spec" >"$spec.tolerant"
 mv "$spec.tolerant" "$spec"
 mkdir -p "$out"
 swift run --quiet --package-path "$here/Tools" swift-openapi-generator generate \

@@ -31,16 +31,18 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 say() { printf '\n== %s\n' "$*"; }
-fail() { echo "backup-drill: $*" >&2; exit 1; }
+fail() {
+  echo "backup-drill: $*" >&2; exit 1
+}
 
 say "образ: Postgres 18.6 (как в compose.yaml) и pgBackRest из PGDG"
 # Подключение файла архива — как setup.sh кладёт его в conf.d. Скрипт первого запуска — в образе: смонтированный
 # с Мака Docker Desktop отдаёт исполняемым, но запустить не даёт.
-cat > "$work/10-archive.sh" <<'EOF'
+cat >"$work/10-archive.sh" <<'EOF'
 #!/bin/sh
 echo "include '/etc/tutorless/postgres-archive.conf'" >> "$PGDATA/postgresql.conf"
 EOF
-cat > "$work/Dockerfile" <<'EOF'
+cat >"$work/Dockerfile" <<'EOF'
 FROM postgres:18.6
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends pgbackrest jq \
  && rm -rf /var/lib/apt/lists/* \
@@ -51,7 +53,7 @@ docker build -q -t "$image" "$work" >/dev/null
 
 # Пароль шифрования — как его кладёт put-secret.sh в repo.conf; остальное из repo.conf (корзина, ключи B2) здесь
 # не нужно: хранилище — папка на томе, общем для «старого» и «нового» сервера.
-printf '[global]\nrepo1-cipher-pass=%s\n' "$cipher" > "$work/repo.conf"
+printf '[global]\nrepo1-cipher-pass=%s\n' "$cipher" >"$work/repo.conf"
 chmod 644 "$work/repo.conf"
 
 run_pg() { # $1 — имя контейнера; дальше — аргументы docker run до образа
@@ -67,14 +69,21 @@ run_pg() { # $1 — имя контейнера; дальше — аргумен
     -v "$here/server/tutorless-offsite:/opt/tutorless-offsite:ro" \
     -v "${vol:-$repo}:/var/lib/pgbackrest" "$@" >/dev/null
 }
-as_pg() { name="$1"; shift; docker exec -u postgres "$name" "$@"; }
+as_pg() {
+  name="$1"; shift
+  docker exec -u postgres "$name" "$@"
+}
 sql() { as_pg "$1" psql -XAtq -v ON_ERROR_STOP=1 -c "$2"; }
 wait_ready() {
   i=0
   # По TCP: временный сервер первого запуска образа (initdb) слушает только сокет, а настройки из 10-archive.sh
   # действуют лишь у основного.
   until as_pg "$1" pg_isready -q -h 127.0.0.1 2>/dev/null && as_pg "$1" psql -XAtq -h 127.0.0.1 -c 'select 1' >/dev/null 2>&1; do
-    i=$((i + 1)); [ "$i" -lt 120 ] || { docker logs "$1" >&2 || true; fail "Postgres в $1 не поднялся"; }
+    i=$((i + 1))
+    [ "$i" -lt 120 ] || {
+      docker logs "$1" >&2 || true
+      fail "Postgres в $1 не поднялся"
+    }
     sleep 1
   done
 }
@@ -85,7 +94,8 @@ docker volume create "$repo" >/dev/null
 docker run --rm -v "$repo:/repo" "$image" chown postgres:postgres /repo
 run_pg "$tag-a" "$image"
 wait_ready "$tag-a"
-[ "$(sql "$tag-a" "select current_setting('archive_mode')")" = on ] || fail "archive_mode не включился"
+archive_mode="$(sql "$tag-a" "select current_setting('archive_mode')")" || fail "не прочитать archive_mode"
+[ "$archive_mode" = on ] || fail "archive_mode не включился"
 as_pg "$tag-a" pgbackrest --stanza=main stanza-create
 as_pg "$tag-a" pgbackrest --stanza=main check
 
@@ -127,6 +137,7 @@ restore_into() { # $1 — контейнер, дальше — параметр�
   name="$1"; shift
   # archive-mode=off: пробное восстановление не пишет свой журнал в хранилище настоящей базы — иначе его новая
   # линия времени стала бы «последней» для следующего восстановления.
+  # shellcheck disable=SC2016 # скрипт для sh -c внутри контейнера: переменные раскрывает он
   run_pg "$name" --entrypoint sh "$image" -c '
     set -e
     install -d -o postgres -g postgres -m 700 "$PGDATA"
@@ -135,8 +146,10 @@ restore_into() { # $1 — контейнер, дальше — параметр�
   wait_ready "$name"
   # После восстановления на момент времени сервер выходит из восстановления сам (target-action=promote).
   i=0
-  until [ "$(sql "$name" 'select pg_is_in_recovery()')" = f ]; do
-    i=$((i + 1)); [ "$i" -lt 60 ] || fail "$name не вышел из восстановления"; sleep 1
+  until recovery="$(sql "$name" 'select pg_is_in_recovery()')" && [ "$recovery" = f ]; do
+    i=$((i + 1))
+    [ "$i" -lt 60 ] || fail "$name не вышел из восстановления"
+    sleep 1
   done
 }
 
@@ -169,7 +182,8 @@ sql "$tag-d" "select pg_reload_conf()" >/dev/null
 sql "$tag-d" "create table churn (n int)"
 i=0
 until as_pg "$tag-d" sh -c "grep -qs 'dropped WAL file' /var/log/pgbackrest/main-archive-push*.log"; do
-  i=$((i + 1)); [ "$i" -lt 90 ] || fail "pgBackRest так и не выбросил WAL из переполненной очереди"
+  i=$((i + 1))
+  [ "$i" -lt 90 ] || fail "pgBackRest так и не выбросил WAL из переполненной очереди"
   sql "$tag-d" "insert into churn select generate_series(1, 20000)"
   sql "$tag-d" "select pg_switch_wal()" >/dev/null
   sleep 2
@@ -178,7 +192,10 @@ done
 if as_pg "$tag-d" bash /opt/tutorless-offsite wal 2>"$work/wal.err"; then
   fail "журнал выброшен, а tutorless-offsite wal молчит"
 fi
-grep -q 'выброшен' "$work/wal.err" || { cat "$work/wal.err" >&2; fail "wal упал не из-за выброшенного журнала"; }
+grep -q 'выброшен' "$work/wal.err" || {
+  cat "$work/wal.err" >&2
+  fail "wal упал не из-за выброшенного журнала"
+}
 # Хранилище вернулось, новая полная копия — непрерывность восстановлена, тревога снимается.
 docker exec -u root "$tag-d" chmod 750 /var/lib/pgbackrest/archive/main
 sql "$tag-d" "alter system reset archive_command"

@@ -24,7 +24,10 @@ usage='usage: sh deploy/put-secret.sh root@<host> <prod|stage|server> <NAME>'
 target="${1:?$usage}"
 env="${2:?$usage}"
 name="${3:?$usage}"
-case "$env" in prod | stage | server) ;; *) echo "put-secret: область prod, stage или server" >&2; exit 2 ;; esac
+case "$env" in prod | stage | server) ;; *)
+  echo "put-secret: область prod, stage или server" >&2; exit 2
+  ;;
+esac
 case "$env:$name" in
   prod:BOT_TOKEN | stage:BOT_TOKEN) pattern='^[0-9]{6,}:[A-Za-z0-9_-]{30,}$' ;;
   prod:TELEGRAM_OIDC_CLIENT_SECRET | stage:TELEGRAM_OIDC_CLIENT_SECRET) pattern='^[A-Za-z0-9_.~-]{16,}$' ;;
@@ -32,7 +35,9 @@ case "$env:$name" in
   # Ключ Claude API для оценки эссе (console.anthropic.com → API keys; лимит трат ставится там же).
   prod:ANTHROPIC_API_KEY | stage:ANTHROPIC_API_KEY) pattern='^sk-ant-[A-Za-z0-9_-]{40,}$' ;;
   # Вход подменой есть только на стенде: в бою сервер с DEV_AUTH не стартует.
-  *:STAGE_DEV_AUTH) echo "put-secret: STAGE_DEV_AUTH — только для stage" >&2; exit 2 ;;
+  *:STAGE_DEV_AUTH)
+    echo "put-secret: STAGE_DEV_AUTH — только для stage" >&2; exit 2
+    ;;
   # Имя корзины B2 (6–63 знака), адрес её S3 (страница корзины в Backblaze, Endpoint) и ключ приложения,
   # ограниченный этой корзиной: keyID — 25 шестнадцатеричных знаков, applicationKey — 31 знак с «K» в начале.
   server:B2_BUCKET) pattern='^[a-z0-9][a-z0-9-]{4,61}[a-z0-9]$' ;;
@@ -41,7 +46,9 @@ case "$env:$name" in
   server:B2_APP_KEY) pattern='^K[0-9A-Za-z+/]{30}$' ;;
   server:BACKUP_CIPHER_PASS) pattern='^[A-Za-z0-9+/=]{40,}$' ;;
   server:HC_PING_KEY) pattern='^[A-Za-z0-9_-]{20,40}$' ;;
-  *) echo "put-secret: неизвестный секрет $name для $env" >&2; exit 2 ;;
+  *)
+    echo "put-secret: неизвестный секрет $name для $env" >&2; exit 2
+    ;;
 esac
 
 if [ -t 0 ]; then
@@ -63,6 +70,7 @@ if [ "$env" = server ]; then
     echo "put-secret: на сервере ещё нет tutorless-server-secret — сначала sh deploy/bootstrap.sh $target" >&2
     exit 1
   fi
+  # shellcheck disable=SC2029 # имя секрета — из списка выше, подставляется здесь
   printf '%s\n' "$value" | ssh "$target" /usr/local/sbin/tutorless-server-secret "$name"
 elif [ "$name" = STAGE_DEV_AUTH ]; then
   printf '%s\n' "$value" | ssh "$target" "sh -c '
@@ -78,6 +86,7 @@ elif [ "$name" = STAGE_DEV_AUTH ]; then
     systemctl reload caddy
   '"
 else
+  # shellcheck disable=SC2029 # путь в скрипте собирается здесь из проверенного имени среды
   printf '%s\n' "$value" | ssh "$target" "sh -c '
     set -eu
     read -r v

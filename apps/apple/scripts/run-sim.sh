@@ -7,6 +7,7 @@
 # больше пяти, Android и iOS вместе (правило Даши для всего Мака, ~/.codex/AGENTS.md). Поэтому включил — погаси.
 set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=../../../scripts/hooks/sim-devices
 . "$here/../../scripts/hooks/sim-devices"
 cd "$here"
 

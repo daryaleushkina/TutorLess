@@ -11,16 +11,21 @@ env="${1:-}"
 target="${2:-}"
 case "$env" in
   prod | stage) ;;
-  *) echo "usage: sh deploy/release.sh <prod|stage> deploy@<host>" >&2; exit 2 ;;
+  *)
+    echo "usage: sh deploy/release.sh <prod|stage> deploy@<host>" >&2; exit 2
+    ;;
 esac
-[ -n "$target" ] || { echo "usage: sh deploy/release.sh <prod|stage> deploy@<host>" >&2; exit 2; }
+[ -n "$target" ] || {
+  echo "usage: sh deploy/release.sh <prod|stage> deploy@<host>" >&2; exit 2
+}
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 sha="$(git rev-parse HEAD)"
 # Собранное должно совпадать с коммитом: иначе в бою окажется то, чего нет в истории. Проверяется всё дерево:
 # сборку меняют и корневые package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.
-if [ -z "${CI:-}" ] && [ -n "$(git status --porcelain)" ]; then
+dirty="$(git status --porcelain)"
+if [ -z "${CI:-}" ] && [ -n "$dirty" ]; then
   echo "release: есть незакоммиченные изменения — выкладывается только закоммиченное" >&2
   git status --short >&2
   exit 1
@@ -44,7 +49,7 @@ else
   GP_APP_VERSION="$short" pnpm build >&2
 fi
 cp -R apps/web/dist "$out/web"
-printf 'APP_VERSION=%s\n' "$sha" > "$out/release.env"
+printf 'APP_VERSION=%s\n' "$sha" >"$out/release.env"
 
 echo "release: $env $sha — загрузка и переключение" >&2
 # Загрузка — в свою временную папку рядом (у каждой выкладки своя: ручная и CI одного коммита не мешают друг
@@ -52,4 +57,5 @@ echo "release: $env $sha — загрузка и переключение" >&2
 # повторная выкладка действующего коммита не тронет его папку.
 upload=".upload-$sha-$(date +%s)$$"
 rsync -az "$out/" "$target:/opt/tutorless/$env/releases/$upload/"
+# shellcheck disable=SC2029 # среда, коммит и папка проверены выше и подставляются здесь
 ssh "$target" sudo /usr/local/sbin/tutorless-activate "$env" "$sha" "$upload"

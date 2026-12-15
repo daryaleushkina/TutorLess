@@ -23,7 +23,11 @@ full() {
 [ "$base" = "0000000000000000000000000000000000000000" ] && full
 git cat-file -e "$base^{commit}" 2>/dev/null || full
 
-changed() { [ -n "$(git diff --name-only "$base" HEAD -- "$@")" ]; }
+# Разница не посчиталась — полный прогон: пропуск Apple из-за сбоя git хуже лишнего прогона.
+changed() {
+  _changed="$(git diff --name-only "$base" HEAD -- "$@")" || full
+  [ -n "$_changed" ]
+}
 generated=apps/apple/Packages/GPAPI/Sources/GPAPI/Generated
 if changed apps/apple ":(exclude)$generated" scripts/hooks/gate-apple scripts/hooks/sim-devices scripts/hooks/remove-app-copies; then
   full

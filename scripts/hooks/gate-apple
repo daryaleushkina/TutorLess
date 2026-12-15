@@ -65,7 +65,9 @@ trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 
 need() {
-  command -v "$1" >/dev/null 2>&1 || { echo "gate: Apple — нет $1: $2" >&2; exit 1; }
+  command -v "$1" >/dev/null 2>&1 || {
+    echo "gate: Apple — нет $1: $2" >&2; exit 1
+  }
 }
 need xcodebuild "Xcode 27"
 need xcodegen "brew install xcodegen"
@@ -91,7 +93,7 @@ build_step() {
   log="$work/$name.log"
   if xb 1500 "$@" >"$log" 2>&1; then return 0; else
     step_status=$?
-    case "$step_status" in ''|*[!0-9]*) step_status=1 ;; esac
+    case "$step_status" in '' | *[!0-9]*) step_status=1 ;; *) ;; esac
     grep -E 'error:|warning:' "$log" | grep -v UnusedImportAccess | head -40 >&2
     echo "gate: Apple — сборка «${name}» не прошла" >&2
     exit "$step_status"
@@ -105,7 +107,7 @@ run_tests() {
   log="$work/$name.log"
   if xb 1500 -collect-test-diagnostics never "$@" >"$log" 2>&1; then :; else
     step_status=$?
-    case "$step_status" in ''|*[!0-9]*) step_status=1 ;; esac
+    case "$step_status" in '' | *[!0-9]*) step_status=1 ;; *) ;; esac
     grep -E '✘|error:|failed|does not match|Test run with|Executed' "$log" | grep -v UnusedImportAccess | head -60 >&2
     echo "gate: Apple — $name красный" >&2
     exit "$step_status"
@@ -115,7 +117,8 @@ run_tests() {
 
 echo "gate: Apple — клиент API свежий?" >&2
 sh scripts/generate-api.sh 2>/dev/null
-if [ -n "$(git status --porcelain -- Packages/GPAPI)" ]; then
+generated_status="$(git status --porcelain -- Packages/GPAPI)"
+if [ -n "$generated_status" ]; then
   git status --porcelain -- Packages/GPAPI >&2
   echo "gate: клиент Swift разошёлся с api/openapi.yaml — sh apps/apple/scripts/generate-api.sh и закоммитить" >&2
   exit 1

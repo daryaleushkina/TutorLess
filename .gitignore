@@ -42,3 +42,6 @@ __pycache__/
 # Бинарник сервера после go build ./cmd/greprep в server/ — собирается заново (deploy/release.sh), в git не идёт.
 /server/greprep
 /server/e2estack
+
+# Инструменты гейта, которые ставит uv (tools/lint/pyproject.toml).
+tools/lint/.venv/

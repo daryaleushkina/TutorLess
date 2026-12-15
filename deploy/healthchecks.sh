@@ -14,7 +14,9 @@
 set -eu
 
 key="$(pbpaste | tr -d '\r\n ')"
-printf %s "$key" | grep -Eq '^[A-Za-z0-9_-]{32,48}$' || { echo "healthchecks: в буфере не ключ API Healthchecks" >&2; exit 1; }
+printf %s "$key" | grep -Eq '^[A-Za-z0-9_-]{32,48}$' || {
+  echo "healthchecks: в буфере не ключ API Healthchecks" >&2; exit 1
+}
 
 upsert() { # $1 — slug, $2 — срок между отметками (с), $3 — запас (с), $4 — описание
   body="$(printf '{"name":"%s","slug":"%s","timeout":%s,"grace":%s,"desc":"%s","channels":"*","unique":["slug"]}' \
@@ -25,7 +27,9 @@ upsert() { # $1 — slug, $2 — срок между отметками (с), $3
   case "$code" in
     200) echo "healthchecks: $1 обновлена" ;;
     201) echo "healthchecks: $1 создана" ;;
-    *) echo "healthchecks: $1 — ответ $code" >&2; return 1 ;;
+    *)
+      echo "healthchecks: $1 — ответ $code" >&2; return 1
+      ;;
   esac
 }
 

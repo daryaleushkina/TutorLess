@@ -51,7 +51,7 @@ step() {
   echo "gate: Android — $name" >&2
   if ./gradlew --console=plain "$@" >"$log" 2>&1; then return 0; else
     step_status=$?
-    case "$step_status" in ''|*[!0-9]*) step_status=1 ;; esac
+    case "$step_status" in '' | *[!0-9]*) step_status=1 ;; *) ;; esac
     grep -E '^e: |Error:|FAILED|What went wrong|\.kt:[0-9]+' "$log" | head -40 >&2
     # Скобки отделяют имя от «ёлочки»: системный sh на Маке иначе включает её в имя переменной.
     echo "gate: Android — «${name}» не прошёл (полный лог: ./gradlew $*)" >&2
@@ -60,7 +60,8 @@ step() {
 }
 
 step "клиент API из договора" :core:api:generateApi
-if [ -n "$(git status --porcelain -- core/api/src/main/generated)" ]; then
+generated_status="$(git status --porcelain -- core/api/src/main/generated)"
+if [ -n "$generated_status" ]; then
   git status --porcelain -- core/api/src/main/generated >&2
   echo "gate: Android — клиент, сгенерированный из api/openapi.yaml, разошёлся с договором —" >&2
   echo "      cd apps/android && ./gradlew :core:api:generateApi и закоммитить результат" >&2

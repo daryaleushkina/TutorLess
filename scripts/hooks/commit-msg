@@ -14,11 +14,12 @@ case "$(git var GIT_AUTHOR_IDENT 2>/dev/null)" in
     } >&2
     exit 1
     ;;
+  *) ;;
 esac
 
 # Строки-комментарии и всё ниже «ножниц» (git commit -v) в коммит не попадают — их не проверяем.
-bad="$(awk '/^# -+ >8 -+$/ { exit } !/^#/ { print NR ": " $0 }' "$msg" |
-  grep -iE 'co-authored-by:.*(claude|anthropic|codex|openai|chatgpt)|generated (with|by).*(claude|codex|chatgpt)|claude\.ai/code|claude\.com/claude-code|claude-session:')"
+bad="$(awk '/^# -+ >8 -+$/ { exit } !/^#/ { print NR ": " $0 }' "$msg" \
+  | grep -iE 'co-authored-by:.*(claude|anthropic|codex|openai|chatgpt)|generated (with|by).*(claude|codex|chatgpt)|claude\.ai/code|claude\.com/claude-code|claude-session:')"
 [ -z "$bad" ] && exit 0
 
 {

@@ -37,7 +37,7 @@ cd "$root"
 
 expected="$*"
 clones=""
-case " $expected " in *" go "* | *" web "*) clones=yes ;; esac
+case " $expected " in *" go "* | *" web "*) clones=yes ;; *) ;; esac
 # Без частей с отчётами сравнивать нечего — и базу не трогаем: на Маке рядом с прогоном Actions без Apple и Android
 # так бывает каждый раз.
 if [ -z "$expected" ]; then
@@ -82,18 +82,20 @@ lost() {
 }
 
 base="${GATE_BASE:-}"
-if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "$base" ] && [ -n "${GITHUB_EVENT_PATH:-}" ] &&
-  [ "$(git rev-parse "$base^{commit}" 2>/dev/null || true)" = "$(git rev-parse HEAD)" ]; then
+head="$(git rev-parse HEAD)"
+# Базы нет в клоне — не она (пусто).
+base_commit="$(git rev-parse "$base^{commit}" 2>/dev/null || true)"
+if [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "$base" ] && [ -n "${GITHUB_EVENT_PATH:-}" ] && [ "$base_commit" = "$head" ]; then
   if [ "${GITHUB_EVENT_NAME:-}" = push ]; then
     base="$(node -e 'const e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(e.before ?? "")' "$GITHUB_EVENT_PATH")"
   else
     # Запуск руками: checkout в глубину одного коммита, у HEAD нет предков. Докачиваем main и историю HEAD всё глубже,
     # пока не найдётся общий предок (долгая ветка длиннее 100 коммитов — тоже), как мутации (gate-mutations.ts,
     # reachable). Сравнение — с общим предком, а не с вершиной main: правки main после ответвления — не правки коммита.
-    head="$(git rev-parse HEAD)"
     base=""
     for depth in --depth=100 --depth=1000 --unshallow; do
-      if [ "$depth" = --unshallow ] && [ "$(git rev-parse --is-shallow-repository)" != true ]; then break; fi
+      shallow="$(git rev-parse --is-shallow-repository)"
+      if [ "$depth" = --unshallow ] && [ "$shallow" != true ]; then break; fi
       fetch "$depth" origin +refs/heads/main:refs/remotes/origin/main "$head" >&2 || true
       base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
       if [ -n "$base" ]; then break; fi
@@ -106,6 +108,7 @@ case "$base" in
     echo "gate: изменения — пропуск: нет базы (запуск руками на Маке или первый пуш) — покрытие правки и копии в тестах не проверены" >&2
     exit 0
     ;;
+  *) ;;
 esac
 if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
   # В Actions checkout в глубину одного коммита: базу докачиваем так же. Сравнение — двумя точками (дерево с деревом),
@@ -196,8 +199,8 @@ else
   mkdir "$work/base"
   GIT_INDEX_FILE="$work/base.index" git read-tree "$base"
   GIT_INDEX_FILE="$work/base.index" git ls-files -z -- ':(glob)**/*_test.go' ':(glob)**/*.test.ts' ':(glob)**/*.test.tsx' \
-    ':(glob)e2e/**' ':(exclude,glob)e2e/**/*.png' |
-    GIT_INDEX_FILE="$work/base.index" git checkout-index -z --stdin --prefix="$work/base/"
+    ':(glob)e2e/**' ':(exclude,glob)e2e/**/*.png' \
+    | GIT_INDEX_FILE="$work/base.index" git checkout-index -z --stdin --prefix="$work/base/"
   if ! (cd "$work/base" && jscpd --output "$work/jscpd-base") >"$work/jscpd-base.log" 2>&1; then
     cat "$work/jscpd-base.log" >&2
     echo "gate: изменения — jscpd не снял копии базы" >&2
