@@ -1,0 +1,53 @@
+#!/bin/sh
+# Ключ выкладки GitHub Actions в authorized_keys пользователя deploy (зовёт setup.sh; тест —
+# scripts/install-deploy-key.test.ts).
+#   sh install-deploy-key <authorized_keys> "<тип> <ключ> [комментарий]"
+# Ключ ложится строкой «restrict <тип> <ключ>»: без проброса портов и агента, без терминала (ревью s5, п. 13). Прежние
+# строки с этим же ключом — без restrict, с другими опциями, разделителем или комментарием — убираются, второй копии
+# не появляется; остальные строки не трогаются.
+set -eu
+keys="${1:?usage: install-deploy-key <authorized_keys> <public key>}"
+pubkey="${2:?usage: install-deploy-key <authorized_keys> <public key>}"
+read -r key_type key_blob _ <<KEY
+$pubkey
+KEY
+
+# Сначала ключ проверяет ssh-keygen (тип и данные целиком), и только потом меняется файл: обрезанный при копировании
+# ключ с общим префиксом не должен ни лечь нерабочим, ни задеть строки настоящих ключей. Строка с опциями сюда не
+# проходит: первым полем оказалась бы опция, а не тип.
+if ! printf '%s %s\n' "$key_type" "$key_blob" | ssh-keygen -l -f - >/dev/null 2>&1; then
+  echo "install-deploy-key: нужен целый открытый ключ без опций — «тип ключ [комментарий]»; $keys не изменён" >&2
+  exit 1
+fi
+
+touch "$keys"
+kept="$(mktemp "$keys.XXXXXX")"
+trap 'rm -f -- "$kept"' EXIT
+# Строка разбирается, как её читает sshd: отступ, затем опции (если первое поле — не тип ключа; в кавычках бывают
+# пробелы и \"), затем тип и ключ через пробелы или табуляцию. Совпадение — по полю ключа целиком, а не подстрокой:
+# тот же текст в комментарии чужой строки её не задевает.
+awk -v blob="$key_blob" '
+  {
+    line = $0
+    sub(/^[ \t]+/, "", line)
+    if (line == "" || substr(line, 1, 1) == "#") { print; next }
+    if (line !~ /^(ssh-|ecdsa-|sk-)/) {
+      quoted = 0
+      for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (quoted && c == "\\") { i++; continue }
+        if (c == "\"") quoted = !quoted
+        else if (!quoted && (c == " " || c == "\t")) break
+      }
+      line = substr(line, i)
+      sub(/^[ \t]+/, "", line)
+    }
+    split(line, field, /[ \t]+/)
+    if (field[2] == blob) next
+    print
+  }
+' "$keys" >"$kept"
+printf 'restrict %s %s\n' "$key_type" "$key_blob" >>"$kept"
+chmod 600 "$kept"
+mv -f -- "$kept" "$keys"
+trap - EXIT
