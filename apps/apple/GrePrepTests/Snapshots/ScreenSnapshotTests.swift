@@ -891,7 +891,9 @@ struct ScreenSnapshotTests {
             }
             q.answer = ["p3s7"]
             let model = try await sessionModel(q)
-            let controller = NSHostingController(rootView: NavigationStack { TrainingSessionView(model: model) })
+            let frames = SentenceFrames()
+            let controller = NSHostingController(
+                rootView: NavigationStack { TrainingSessionView(model: model, sentenceFrames: frames) })
             // Окно своего размера, а не по содержимому: иначе прокрутка сжимается в нулевую высоту и листать нечего.
             controller.sizingOptions = []
             let window = NSWindow(
@@ -921,13 +923,31 @@ struct ScreenSnapshotTests {
                         keyCode: 126))
                 window.sendEvent(event)
             }
+            // Прокрутка закончилась, когда смещение держится 0,4 с: и недокрутку, и лишний рывок видно по конечному
+            // положению.
+            func settled() async -> CGFloat {
+                let clock = ContinuousClock()
+                var last = -CGFloat.infinity
+                var since = clock.now
+                await eventually {
+                    let now = content.contentView.bounds.minY
+                    if abs(now - last) > 0.5 {
+                        last = now
+                        since = clock.now
+                    }
+                    return clock.now - since > .milliseconds(400)
+                }
+                return last
+            }
             try up()
             await eventually { model.screen?.selection == ["p3s7"] }
-            await eventually { content.contentView.bounds.minY > 200 }
-            let scrolled = content.contentView.bounds.minY
+            let scrolled = await settled()
+            #expect(scrolled > 200)
+            #expect(frames.need("p3s7", question: q.id, margin: 0) == .visible)
             try up()
             await eventually { model.screen?.selection == ["p3s6"] }
-            #expect(abs(content.contentView.bounds.minY - scrolled) < 1)
+            #expect(abs(await settled() - scrolled) < 1)
+            #expect(frames.need("p3s6", question: q.id, margin: 0) == .visible)
         }
     #endif
 

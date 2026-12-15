@@ -1,5 +1,6 @@
 import Foundation
 import GPAPI
+import Synchronization
 import Testing
 
 @testable import GrePrep
@@ -137,27 +138,39 @@ struct AnswerFormatTests {
         #expect(!AnswerFormat.keyMissing(TrainingFixture.question("tc_one_blank_correct")))
     }
 
-    /// Прокрутка к предложению, выбранному стрелкой: только если оно ушло за край, и ровно настолько, чтобы встать с
-    /// полем; выше окна — началом; без рамки, начала абзаца или видимой части — не прокручивать.
-    @Test func sentenceFramesScrollOnlyWhenNeeded() {
+    /// Прокрутка к предложению, выбранному стрелкой: видно целиком — не трогать; иначе поле у края, сколько позволяет
+    /// место (помещающееся предложение видно полностью); выше окна — началом; рамки другого вопроса не годятся, а запрос
+    /// без рамок ждёт их.
+    @Test func sentenceFramesScrollOnlyWhenNeeded() async {
         let frames = SentenceFrames()
-        frames.place(paragraph: 0, at: CGPoint(x: 20, y: 100))
+        frames.place(paragraph: 0, at: CGPoint(x: 20, y: 100), question: "q")
         frames.record(
             [
                 "top": CGRect(x: 0, y: 0, width: 300, height: 20), "low": CGRect(x: 0, y: 900, width: 300, height: 40),
                 "tall": CGRect(x: 0, y: 300, width: 300, height: 900),
-            ], paragraph: 0)
-        frames.record(["lost": CGRect(x: 0, y: 0, width: 300, height: 20)], paragraph: 1)
-        #expect(frames.offset(toShow: "top", margin: 24) == nil)
+                "fits": CGRect(x: 0, y: 10, width: 300, height: 590),
+            ], paragraph: 0, question: "q")
+        frames.record(["lost": CGRect(x: 0, y: 0, width: 300, height: 20)], paragraph: 1, question: "q")
+        #expect(frames.need("top", question: "q", margin: 24) == .unknown)
         frames.resize(600)
-        #expect(frames.offset(toShow: "top", margin: 24) == nil)
-        #expect(frames.offset(toShow: "low", margin: 24) == CGFloat(1040 + 24 - 600))
-        #expect(frames.offset(toShow: "tall", margin: 24) == CGFloat(400 - 24))
-        #expect(frames.offset(toShow: "lost", margin: 24) == nil)
-        #expect(frames.offset(toShow: "unknown", margin: 24) == nil)
+        #expect(frames.need("top", question: "q", margin: 24) == .visible)
+        #expect(frames.need("low", question: "q", margin: 24) == .scroll(1040 + 24 - 600))
+        #expect(frames.need("tall", question: "q", margin: 24) == .scroll(400 - 24))
+        // 110…700 в окне 600: поле сжимается до 5 — предложение видно целиком (смещение 105, окно 105…705).
+        #expect(frames.need("fits", question: "q", margin: 24) == .scroll(105))
+        #expect(frames.need("lost", question: "q", margin: 24) == .unknown)
+        #expect(frames.need("top", question: "other", margin: 24) == .unknown)
         frames.scroll(to: 500)
-        #expect(frames.offset(toShow: "top", margin: 24) == CGFloat(100 - 24))
-        #expect(frames.offset(toShow: "low", margin: 24) == nil)
+        #expect(frames.need("top", question: "q", margin: 24) == .scroll(100 - 24))
+        #expect(frames.need("low", question: "q", margin: 24) == .visible)
+        // Новый вопрос: рамки прошлого забыты; запрос до первых рамок ждёт их и прокручивает, когда они придут.
+        let arrived = Mutex<CGFloat?>(nil)
+        frames.whenReady { offset in arrived.withLock { $0 = offset } }
+        #expect(frames.request("far", question: "next", margin: 24) == nil)
+        #expect(frames.need("top", question: "next", margin: 24) == .unknown)
+        frames.record(["far": CGRect(x: 0, y: 2000, width: 300, height: 20)], paragraph: 0, question: "next")
+        frames.place(paragraph: 0, at: CGPoint(x: 0, y: 0), question: "next")
+        await eventually { arrived.withLock { $0 } == 2020 + 24 - 600 }
     }
 
     @Test func decodeAndHasValue() throws {

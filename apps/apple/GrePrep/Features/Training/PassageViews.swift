@@ -52,11 +52,11 @@ struct PassageText: View {
         let text = paragraphText(paragraph).modifier(GPTextModifier(passageStyle))
             .foregroundStyle(Color(.text)).fixedSize(horizontal: false, vertical: true)
         if selectable {
-            text.textRenderer(SentenceTextRenderer(frames: frames, paragraph: index))
+            text.textRenderer(SentenceTextRenderer(frames: frames, paragraph: index, question: question.id))
                 .onGeometryChange(for: CGPoint.self) {
                     $0.frame(in: .named(SentenceFrames.space)).origin
-                } action: { origin in
-                    frames?.place(paragraph: index, at: origin)
+                } action: { [id = question.id] origin in
+                    frames?.place(paragraph: index, at: origin, question: id)
                 }
                 // Ссылки — цветом текста: выбор показывает отметка, а не синий цвет ссылки.
                 .tint(Color(.text))
@@ -153,8 +153,6 @@ struct PassageText: View {
     }
 }
 
-/// Отметка предложения в выборе предложения: выбранное — подложка маркера и тонкая рамка цвета текста; после проверки —
-/// рамка верного, неверного или пунктир пропущенного верного (`.sentence` веба).
 /// Нажимаемое предложение до проверки: под ним пунктир.
 struct SentenceLink: TextAttribute {}
 
@@ -164,27 +162,49 @@ struct SentenceAnchor: TextAttribute {
 }
 
 /// Где предложения выбора в прокручиваемом содержимом сессии: рамки строк каждого предложения из настоящей вёрстки
-/// (`SentenceTextRenderer`), начала абзацев и видимая часть прокрутки. По ним стрелки докручивают текст, только когда
-/// выбранное предложение ушло за край, и ровно настолько, чтобы оно встало с полем. Пишется при отрисовке и
-/// прокрутке, читается по нажатию клавиши — без наблюдения SwiftUI, чтобы прокрутка не перестраивала экран.
+/// (`SentenceTextRenderer`), начала абзацев, смещение и высота прокрутки. По ним стрелки докручивают текст, только когда
+/// выбранное предложение ушло за край, и ровно настолько, чтобы оно встало с полем. Рамки привязаны к вопросу: рамки
+/// прошлого вопроса не годятся, а если рамок нового ещё нет, запрос ждёт их и прокручивает, когда они придут
+/// (`whenReady`). Пишется при отрисовке и прокрутке, читается по нажатию клавиши — без наблюдения SwiftUI, чтобы
+/// прокрутка не перестраивала экран.
 final class SentenceFrames: Sendable {
     static let space = "session.scroll"
+
+    enum Need: Equatable {
+        /// Рамки этого предложения в этом вопросе ещё нет.
+        case unknown
+        case visible
+        /// Новое смещение прокрутки по вертикали.
+        case scroll(CGFloat)
+    }
+
     private struct State {
+        var question: String?
         var rects: [String: (paragraph: Int, rect: CGRect)] = [:]
         var origins: [Int: CGPoint] = [:]
         var offset: CGFloat = 0
         var height: CGFloat = 0
+        var pending: (question: String, sentence: String, margin: CGFloat)?
+        var ready: (@MainActor @Sendable (CGFloat) -> Void)?
     }
     private let state = Mutex(State())
 
-    func record(_ rects: [String: CGRect], paragraph: Int) {
-        state.withLock { state in
-            for (id, rect) in rects { state.rects[id] = (paragraph, rect) }
-        }
+    func record(_ rects: [String: CGRect], paragraph: Int, question: String) {
+        fire(
+            state.withLock { state in
+                Self.switchTo(question, in: &state)
+                for (id, rect) in rects { state.rects[id] = (paragraph, rect) }
+                return Self.takePending(&state)
+            })
     }
 
-    func place(paragraph: Int, at origin: CGPoint) {
-        state.withLock { $0.origins[paragraph] = origin }
+    func place(paragraph: Int, at origin: CGPoint, question: String) {
+        fire(
+            state.withLock { state in
+                Self.switchTo(question, in: &state)
+                state.origins[paragraph] = origin
+                return Self.takePending(&state)
+            })
     }
 
     /// Смещение прокрутки по вертикали (в координатах содержимого).
@@ -195,25 +215,80 @@ final class SentenceFrames: Sendable {
     /// Высота окна прокрутки. Отдельно от смещения: видимая часть из `onScrollGeometryChange` не обновлялась при смене
     /// размера окна (проверено на macOS 27), а размер вида приходит надёжно.
     func resize(_ height: CGFloat) {
-        state.withLock { $0.height = height }
+        fire(
+            state.withLock { state in
+                state.height = height
+                return Self.takePending(&state)
+            })
     }
 
-    /// Новое смещение прокрутки по вертикали, чтобы предложение было видно с полем margin; nil — уже видно (или
-    /// рамки ещё нет). Предложение выше окна встаёт своим началом.
-    func offset(toShow id: String, margin: CGFloat) -> CGFloat? {
+    /// Куда прокручивать, когда рамки придут после нажатия.
+    func whenReady(_ action: @escaping @MainActor @Sendable (CGFloat) -> Void) {
+        state.withLock { $0.ready = action }
+    }
+
+    func need(_ sentence: String, question: String, margin: CGFloat) -> Need {
+        state.withLock { Self.need(sentence, question: question, margin: margin, in: $0) }
+    }
+
+    /// Смещение для прокрутки сейчас; nil — прокручивать не нужно или рамок ещё нет (тогда запрос ждёт их).
+    func request(_ sentence: String, question: String, margin: CGFloat) -> CGFloat? {
         state.withLock { state in
-            guard let entry = state.rects[id], let origin = state.origins[entry.paragraph], state.height > 0 else {
+            state.pending = nil
+            switch Self.need(sentence, question: question, margin: margin, in: state) {
+            case .visible: return nil
+            case let .scroll(offset): return offset
+            case .unknown:
+                state.pending = (question, sentence, margin)
                 return nil
             }
-            let rect = entry.rect.offsetBy(dx: origin.x, dy: origin.y)
-            let visible = CGRect(x: 0, y: state.offset, width: 1, height: state.height)
-            if rect.minY < visible.minY + margin { return max(0, rect.minY - margin) }
-            if rect.maxY > visible.maxY - margin { return min(rect.minY - margin, rect.maxY + margin - visible.height) }
-            return nil
         }
+    }
+
+    private static func switchTo(_ question: String, in state: inout State) {
+        guard state.question != question else { return }
+        state.question = question
+        state.rects = [:]
+        state.origins = [:]
+    }
+
+    /// Видно целиком — не трогать; иначе поле у края — сколько позволяет свободное место, чтобы предложение, которое
+    /// помещается в окно, после прокрутки было видно полностью; выше окна — встаёт началом.
+    private static func need(_ sentence: String, question: String, margin: CGFloat, in state: State) -> Need {
+        guard state.question == question, let entry = state.rects[sentence],
+            let origin = state.origins[entry.paragraph], state.height > 0
+        else { return .unknown }
+        let rect = entry.rect.offsetBy(dx: origin.x, dy: origin.y)
+        let top = state.offset
+        let bottom = state.offset + state.height
+        if rect.minY >= top && rect.maxY <= bottom { return .visible }
+        // Выше окна предложение и так обрежется — поле оставляет его начало не у самого края.
+        let room = rect.height <= state.height ? min(margin, (state.height - rect.height) / 2) : margin
+        if rect.minY < top { return .scroll(max(0, rect.minY - room)) }
+        return .scroll(min(rect.minY - room, rect.maxY + room - state.height))
+    }
+
+    private static func takePending(_ state: inout State) -> (CGFloat, (@MainActor @Sendable (CGFloat) -> Void))? {
+        guard let pending = state.pending else { return nil }
+        switch need(pending.sentence, question: pending.question, margin: pending.margin, in: state) {
+        case .unknown: return nil
+        case .visible:
+            state.pending = nil
+            return nil
+        case let .scroll(offset):
+            state.pending = nil
+            return state.ready.map { (offset, $0) }
+        }
+    }
+
+    private func fire(_ ready: (CGFloat, @MainActor @Sendable (CGFloat) -> Void)?) {
+        guard let (offset, action) = ready else { return }
+        Task { @MainActor in action(offset) }
     }
 }
 
+/// Отметка предложения в выборе предложения: выбранное — подложка маркера и тонкая рамка цвета текста; после проверки —
+/// рамка верного, неверного или пунктир пропущенного верного (`.sentence` веба).
 struct SentenceMark: TextAttribute {
     enum State: Hashable { case selected, correct, missed, wrong }
     /// Номер предложения в абзаце: соседние предложения с одной отметкой — разные рамки.
@@ -224,6 +299,7 @@ struct SentenceMark: TextAttribute {
 struct SentenceTextRenderer: TextRenderer {
     var frames: SentenceFrames?
     var paragraph = 0
+    var question = ""
 
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
         if let frames {
@@ -235,7 +311,7 @@ struct SentenceTextRenderer: TextRenderer {
                     rects[anchor.id] = rects[anchor.id].map { $0.union(rect) } ?? rect
                 }
             }
-            frames.record(rects, paragraph: paragraph)
+            frames.record(rects, paragraph: paragraph, question: question)
         }
         // Сначала все отметки, затем текст: подложка не ложится поверх букв соседней строки.
         for line in layout {
