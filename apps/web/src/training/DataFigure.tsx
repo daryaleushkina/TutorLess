@@ -116,6 +116,8 @@ function alignTableEnd(element: HTMLElement): number {
 // Множители координат SVG выражены в измеренном размере шрифта подписи.
 // Это геометрия рисунка, не новые размеры интерфейса: шрифт задаёт --font-caption.
 const GLYPH_EM = 0.62;
+// Подписи значений — полужирные моноширинные цифры Onest: 0,673 em на знак (замер measureText), шире обычной буквы.
+const VALUE_GLYPH_EM = 0.68;
 const CELL_PADDING_EM = 1.25;
 const MIN_CELL_EM = 3.1;
 const RIGHT_PADDING_EM = 1.25;
@@ -148,15 +150,17 @@ function Chart({ figure, frameWidth, fontSize }: { figure: Figure; frameWidth: n
   const geometry = useMemo(() => {
     const textWidth = (text: string) => figureLabelUnits(text) * fontSize * GLYPH_EM;
     const padding = fontSize * CELL_PADDING_EM;
-    const valueWidth = Math.max(fontSize * MIN_CELL_EM, ...figure.series.flatMap((series) => series.values.map((value) => textWidth(figureValue(value)) + padding)));
+    const valueText = (text: string) => figureLabelUnits(text) * fontSize * VALUE_GLYPH_EM;
+    const valueWidth = Math.max(fontSize * MIN_CELL_EM, ...figure.series.flatMap((series) => series.values.map((value) => valueText(figureValue(value)) + padding)));
     const labelWidth = Math.max(...labels.flatMap((lines) => lines.map((line) => textWidth(line) + padding)));
-    const step = Math.max(labelWidth, figure.kind === 'bar' ? valueWidth * figure.series.length : valueWidth);
+    const values = figure.kind === 'bar' ? valueWidth * figure.series.length : valueWidth;
+    const step = Math.max(labelWidth, values);
     const left = Math.max(fontSize * MIN_CELL_EM, ...scale.ticks.map((tick) => textWidth(figureValue(tick.value)) + padding));
     // Рисунок листается, только когда за краем данные: если хватает ужать правое поле и половину воздуха вокруг подписей
     // категорий (их ширина и так с запасом), он встаёт в рамку — иначе листался бы ради пустоты, с затуханием поверх
-    // последнего столбца (обзор интерфейса).
+    // последнего столбца (обзор интерфейса). Место под числа не ужимается: длинные числа с ореолом сошлись бы (внешнее ревью).
     const content = left + figure.categories.length * step;
-    const fits = content - figure.categories.length * padding / 2 <= frameWidth;
+    const fits = left + figure.categories.length * Math.max(labelWidth - padding / 2, values) <= frameWidth;
     const right = fits ? Math.max(0, Math.min(fontSize * RIGHT_PADDING_EM, frameWidth - content)) : fontSize * RIGHT_PADDING_EM;
     const width = fits ? frameWidth : content + right;
     const stride = (width - left - right) / figure.categories.length;
@@ -172,7 +176,7 @@ function Chart({ figure, frameWidth, fontSize }: { figure: Figure; frameWidth: n
     // Своя линия у маркера: по вертикали — куда отрезки к соседним категориям доходят у точки (OWN_LINE_REACH, не дальше
     // полуширины подписи с ореолом), чтобы ореол не оторвал линию от маркера (решение Даши 15.12.2026).
     const ownLine = (values: number[], category: number): Span[] => {
-      const reach = Math.min(stride, OWN_LINE_REACH, textWidth(figureValue(values[category]!)) / 2 + VALUE_HALO) / stride;
+      const reach = Math.min(stride, OWN_LINE_REACH, valueText(figureValue(values[category]!)) / 2 + VALUE_HALO) / stride;
       const from = y(values[category]!);
       return [category - 1, category + 1].filter((neighbour) => neighbour >= 0 && neighbour < values.length).map((neighbour) => {
         const to = from + (y(values[neighbour]!) - from) * reach;

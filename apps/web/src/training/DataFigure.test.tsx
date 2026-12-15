@@ -466,3 +466,17 @@ test('ореол подписей не задевает маркеры, своя
     });
   });
 });
+
+// Внешнее ревью: «воздух» ужимается только у подписей категорий — длинные числа не сходятся и не выходят за график.
+test('график с длинными числами не ужимается до наложения подписей', async () => {
+  const view = await render(<div style={{ width: 458 }}><DataFigure figure={{ ...figure, kind: 'line', categories: ['A', 'B'], series: [{ id: 'n', label: 'N', values: [8888888888888888, 8888888888888888] }] }} /></div>);
+  const svg = view.container.querySelector<SVGSVGElement>('[data-figure-scroll] svg')!;
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  // Шрифт загружен, и график перестроен по замеренной ширине рамки, а не по первому кадру без неё.
+  await document.fonts.ready;
+  await expect.poll(() => scroll.style.getPropertyValue('--figure-frame')).toBe(`${scroll.clientWidth}px`);
+  const [first, second] = [...svg.querySelectorAll<SVGTextElement>('[data-value-series]')].map((node) => node.getBoundingClientRect());
+  // Ореолы (по 3 px за глифом) тоже не сходятся.
+  expect(first!.right + 3).toBeLessThanOrEqual(second!.left - 3);
+  expect(second!.right + 3).toBeLessThanOrEqual(svg.getBoundingClientRect().right);
+});

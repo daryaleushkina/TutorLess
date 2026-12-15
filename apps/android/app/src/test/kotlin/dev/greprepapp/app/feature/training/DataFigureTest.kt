@@ -3,6 +3,9 @@ package dev.greprepapp.app.feature.training
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -175,6 +178,24 @@ class DataFigureTest {
         assertAligned("стрелка")
         frame.performSemanticsAction(SemanticsActions.ScrollBy) { it(Float.MAX_VALUE, 0f) }
         assertAligned("конец")
+    }
+
+    // Внешнее ревью: TalkBack листает без броска, а новая раскладка («Крупнее») меняет начала столбцов — прокрутка всё
+    // равно встаёт на начало столбца, после раскладки — на тот же столбец.
+    @Test fun tableScrollingRealignsAfterAccessibilityScrollAndRelayout() {
+        var large by mutableStateOf(false)
+        compose.setContent { GpTheme(darkTheme = false, largeText = large) { DataFigureCard(Q.wideTable) } }
+
+        fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+
+        fun pinnedRight() = cell("Day").positionInRoot.x + cell("Day").size.width
+        val frame = compose.onNodeWithTag("figure.scroll")
+        frame.performSemanticsAction(SemanticsActions.ScrollBy) { it(cell("Depot 1 — weekly parcels").size.width * 1.3f, 0f) }
+        compose.waitForIdle()
+        assertEquals(pinnedRight(), cell("Depot 2 — weekly parcels").positionInRoot.x, 1f)
+        large = true
+        compose.waitForIdle()
+        assertEquals(pinnedRight(), cell("Depot 2 — weekly parcels").positionInRoot.x, 1f)
     }
 
     // Любое число можно увидеть целиком: столбец не шире того, что видно рядом с закреплённым (внешнее ревью).

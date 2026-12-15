@@ -34,9 +34,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -122,6 +126,9 @@ private const val MARKER_POINT_SCALE = 1.25f
 // Множители геометрии — в размере шрифта подписи (токен caption, с «Крупнее»), как у веба: это геометрия рисунка, не
 // новые размеры интерфейса.
 private const val GLYPH_EM = 0.62f
+
+// Подписи значений — полужирные моноширинные цифры Onest: 0,673 em на знак (замер, как у веба), шире обычной буквы.
+private const val VALUE_GLYPH_EM = 0.68f
 private const val CELL_PADDING_EM = 1.25f
 private const val MIN_CELL_EM = 3.1f
 private const val RIGHT_PADDING_EM = 1.25f
@@ -283,6 +290,22 @@ private fun FigureFrame(figure: DataFigure) {
             val snaps = remember { ColumnSnaps() }
             val decay = rememberSplineBasedDecay<Float>()
             val fling = remember(scroll, decay) { SnapToColumns(scroll, snaps, decay) }
+            if (table) {
+                // Досадка: прокрутка, остановившаяся мимо начала столбца (TalkBack листает без броска), встаёт на ближайшее;
+                // после новой раскладки (ширина окна, «Крупнее») — на тот же столбец по номеру, а не на прежние пиксели
+                // (внешнее ревью).
+                LaunchedEffect(scroll, snaps) {
+                    var seen = snaps.positions
+                    snapshotFlow { scroll.isScrollInProgress to snaps.positions }.collect { (moving, positions) ->
+                        if (moving || positions.isEmpty()) return@collect
+                        val index = if (positions !== seen) snaps.settled.coerceAtMost(positions.lastIndex) else snaps.nearest(scroll.value)
+                        seen = positions
+                        snaps.settled = index
+                        val target = positions[index].coerceAtMost(scroll.maxValue)
+                        if (target != scroll.value) scroll.animateScrollTo(target)
+                    }
+                }
+            }
             val overflow = scroll.maxValue > 0
             val scrollLabel = stringResource(R.string.figure_scroll, figure.title)
             val scope = rememberCoroutineScope()
@@ -357,12 +380,21 @@ private fun DrawScope.drawEdgeCue(
     )
 }
 
-/**
- * Положения прокрутки таблицы, где следующий столбец встаёт ровно за закреплённым; FigureTable пишет их при замере. Не
- * состояние Compose: читают их только бросок и стрелки, перерисовка от них не зависит.
- */
+/** Положения прокрутки таблицы, где следующий столбец встаёт ровно за закреплённым; FigureTable пишет их при замере. */
 private class ColumnSnaps {
-    var positions: IntArray = IntArray(0)
+    /** Состояние Compose: его читает досадка в FigureFrame, чтобы после новой раскладки встать на тот же столбец. */
+    var positions by mutableStateOf(IntArray(0))
+        private set
+
+    /** Номер начала столбца, на котором прокрутка остановилась в последний раз. */
+    var settled = 0
+
+    /** Новая раскладка таблицы; одинаковые положения состояние не трогают — иначе каждый замер вызывал бы перерисовку. */
+    fun update(next: IntArray) {
+        if (!positions.contentEquals(next)) positions = next
+    }
+
+    fun nearest(value: Int): Int = positions.indices.minBy { abs(positions[it] - value) }
 
     /** Следующее положение в сторону [direction] (−1 — влево, 1 — вправо) от [from]; null — таблица ещё не замерена. */
     fun next(
@@ -410,24 +442,27 @@ private class ChartGeometry(
 
     private fun textWidth(text: String) = FigureGeometry.labelUnits(text).toFloat() * fontSize * GLYPH_EM
 
+    private fun valueText(text: String) = FigureGeometry.labelUnits(text).toFloat() * fontSize * VALUE_GLYPH_EM
+
     private val padding = fontSize * CELL_PADDING_EM
     val valueWidth =
         max(
             fontSize * MIN_CELL_EM,
             figure.series
                 .flatMap { s ->
-                    s.propertyValues.map { textWidth(FigureGeometry.value(it)) + padding }
+                    s.propertyValues.map { valueText(FigureGeometry.value(it)) + padding }
                 }.max(),
         )
     private val labelWidth = labels.flatMap { lines -> lines.map { textWidth(it) + padding } }.maxOrNull() ?: 0f
-    private val step = max(labelWidth, if (figure.kind == DataFigure.Kind.BAR) valueWidth * figure.series.size else valueWidth)
+    private val values = if (figure.kind == DataFigure.Kind.BAR) valueWidth * figure.series.size else valueWidth
+    private val step = max(labelWidth, values)
     val left = max(fontSize * MIN_CELL_EM, scale.ticks.maxOfOrNull { textWidth(FigureGeometry.value(it.value)) + padding } ?: 0f)
     private val content = left + figure.categories.size * step
 
     // Рисунок листается, только когда за краем данные: если хватает ужать правое поле и половину воздуха вокруг подписей
     // категорий (их ширина и так с запасом), он встаёт в рамку — иначе листался бы ради пустоты, с затуханием поверх
-    // последнего столбца (обзор интерфейса).
-    private val fits = content - figure.categories.size * padding / 2 <= frameWidth
+    // последнего столбца (обзор интерфейса). Место под числа не ужимается: длинные числа с ореолом сошлись бы (внешнее ревью).
+    private val fits = left + figure.categories.size * max(labelWidth - padding / 2, values) <= frameWidth
     val right = if (fits) (frameWidth - content).coerceIn(0f, fontSize * RIGHT_PADDING_EM) else fontSize * RIGHT_PADDING_EM
     val width = if (fits) frameWidth.toFloat() else content + right
     private val stride = (width - left - right) / figure.categories.size
@@ -490,7 +525,7 @@ private class ChartGeometry(
                 index: Int,
                 category: Int,
             ): List<FigureSpan> {
-                val reach = minOf(stride, markerExtent + ownLineVisible, textWidth(valueTexts[index][category]) / 2 + halo) / stride
+                val reach = minOf(stride, markerExtent + ownLineVisible, valueText(valueTexts[index][category]) / 2 + halo) / stride
                 val from = points[index][category].y
                 return listOf(category - 1, category + 1).filter { it in figure.categories.indices }.map { neighbour ->
                     val to = from + (points[index][neighbour].y - from) * reach
@@ -814,7 +849,7 @@ private fun FigureTable(
             if (count > 0) widths[widths.lastIndex] += visible - fitted
         }
         // Начала столбцов за закреплённым — положения, к которым прилипает прокрутка.
-        snaps.positions = IntArray(columns - 1) { column -> widths.take(column + 1).sum() - pinned }
+        snaps.update(IntArray(columns - 1) { column -> widths.take(column + 1).sum() - pinned })
         val heights =
             IntArray(rows) { row ->
                 (0 until columns).maxOf { column -> measurables[row * columns + column].maxIntrinsicHeight(widths[column]) }
