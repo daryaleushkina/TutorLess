@@ -25,7 +25,8 @@ END $$;
 -- +goose StatementEnd
 
 -- Наполнение — только до публикации: версию, которую сервер мог прочитать (действующую — по ней создаются попытки,
--- или уже записанную в попытку), не дополняют — в памяти осталась бы неполная таблица.
+-- или уже записанную в попытку), не дополняют — в памяти осталась бы неполная таблица. Строка версии берётся FOR SHARE:
+-- включение версии (UPDATE active) ждёт конца наполнения, а наполнение после включения видит его.
 -- +goose StatementBegin
 CREATE FUNCTION score_version_unpublished() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
@@ -33,11 +34,11 @@ DECLARE
 BEGIN
   -- Ветки — отдельными операторами: у строки каждой таблицы своё поле версии.
   IF TG_TABLE_NAME = 'score_conversions' THEN
-    published := EXISTS (SELECT 1 FROM score_scales WHERE id = NEW.scale AND active)
-              OR EXISTS (SELECT 1 FROM mock_attempts WHERE scale = NEW.scale);
+    SELECT s.active INTO published FROM score_scales s WHERE s.id = NEW.scale FOR SHARE;
+    published := published OR EXISTS (SELECT 1 FROM mock_attempts WHERE scale = NEW.scale);
   ELSE
-    published := EXISTS (SELECT 1 FROM score_percentile_editions WHERE id = NEW.edition AND active)
-              OR EXISTS (SELECT 1 FROM mock_attempts WHERE percentile_edition = NEW.edition);
+    SELECT e.active INTO published FROM score_percentile_editions e WHERE e.id = NEW.edition FOR SHARE;
+    published := published OR EXISTS (SELECT 1 FROM mock_attempts WHERE percentile_edition = NEW.edition);
   END IF;
   IF published THEN
     RAISE EXCEPTION '% is versioned: a published version is not extended, add a new version', TG_TABLE_NAME

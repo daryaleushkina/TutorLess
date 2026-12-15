@@ -1,6 +1,10 @@
 package migrations_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/daryaleushkina/greprepapp/server/internal/pgerr"
+)
 
 // Шкала и издание перцентилей — неизменяемые версии: строки не меняют и не удаляют (даже пустым оператором),
 // опубликованную версию (действующую или уже в попытке) не дополняют, у версии меняется только active, новая версия
@@ -33,9 +37,37 @@ func TestScoreVersionsMigration(t *testing.T) {
 	// Действующую версию не дополняют.
 	fails(restrict, `INSERT INTO score_conversions (scale, measure, tier, raw, scaled) VALUES ('pp1-community', 'verbal', 'medium', 0, 130)`)
 	fails(restrict, `INSERT INTO score_percentiles (edition, measure, score, percentile) VALUES ('ets-2026-27', 'verbal', 129.5, 1)`)
-	// Новая версия наполняется до включения; смена действующей — только флагом.
-	exec(`INSERT INTO score_conversions (scale, measure, tier, raw, scaled) VALUES ('sv-unused', 'verbal', 'easy', 0, 130)`)
-	exec(`INSERT INTO score_percentiles (edition, measure, score, percentile) VALUES ('sv-unused', 'verbal', 130, 1)`)
+	// Новая версия наполняется до включения; включение ждёт конца наполнения (строка версии занята), смена
+	// действующей — только флагом.
+	fill := func(insert, activate string) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, insert); err != nil {
+			t.Fatalf("%s: %v", insert, err)
+		}
+		other, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = other.Rollback(ctx) }()
+		if _, err := other.Exec(ctx, `SET LOCAL lock_timeout = '100ms'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := other.Exec(ctx, activate); pgerr.Code(err) != "55P03" {
+			t.Fatalf("%s while the version is being filled: %v, want lock_not_available", activate, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fill(`INSERT INTO score_conversions (scale, measure, tier, raw, scaled) VALUES ('sv-unused', 'verbal', 'easy', 0, 130)`,
+		`UPDATE score_scales SET active = true WHERE id = 'sv-unused'`)
+	fill(`INSERT INTO score_percentiles (edition, measure, score, percentile) VALUES ('sv-unused', 'verbal', 130, 1)`,
+		`UPDATE score_percentile_editions SET active = true WHERE id = 'sv-unused'`)
 	exec(`UPDATE score_scales SET active = false WHERE id = 'pp1-community'`)
 	exec(`UPDATE score_scales SET active = true WHERE id = 'sv-unused'`)
 	exec(`UPDATE score_percentile_editions SET active = false WHERE id = 'ets-2026-27'`)

@@ -100,14 +100,21 @@ ALTER TABLE mock_attempts ALTER COLUMN layout_id SET NOT NULL;
 
 -- Снимок раскладки при коммите: если раскладка формы разошлась с её версией (или версии нет) — новая версия. Импорт
 -- пишет раскладку построчно; отложенный триггер видит её целиком, первый срабатывает, остальные находят совпадение.
+-- Строка формы блокируется до сравнения: две транзакции, правящие одну форму, снимают её по очереди, и вторая (каждый
+-- оператор функции видит свежий снимок) сравнивает уже с правкой первой.
 -- +goose StatementBegin
 CREATE FUNCTION mock_form_layout_sync() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   form   text;
   layout bigint;
 BEGIN
-  FOREACH form IN ARRAY ARRAY[CASE WHEN TG_OP <> 'INSERT' THEN OLD.form_id END, CASE WHEN TG_OP <> 'DELETE' THEN NEW.form_id END] LOOP
-    CONTINUE WHEN form IS NULL;
+  -- Формы строки до и после правки, каждая один раз.
+  FOREACH form IN ARRAY ARRAY(
+    SELECT DISTINCT f FROM unnest(ARRAY[CASE WHEN TG_OP <> 'INSERT' THEN OLD.form_id END,
+                                        CASE WHEN TG_OP <> 'DELETE' THEN NEW.form_id END]) f
+    WHERE f IS NOT NULL
+  ) LOOP
+    PERFORM 1 FROM mock_forms WHERE id = form FOR NO KEY UPDATE;
     IF EXISTS (
       SELECT 1 FROM mock_forms f
       WHERE f.id = form AND (f.layout_id IS NULL OR EXISTS (
