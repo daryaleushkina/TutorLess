@@ -752,7 +752,8 @@ final class AppFlowTests: XCTestCase {
             predicate: NSPredicate(format: "exists == false"), object: app.buttons["sheet.primary"])
         XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
         XCTAssertTrue(app.buttons["option.A"].isSelected)
-        XCTAssertFalse(app.buttons["home.continue"].exists)
+        // Главная лежит под полноэкранной тренировкой и в иерархии есть всегда — проверяем, что сессия на экране.
+        XCTAssertTrue(app.buttons["session.close"].isHittable)
         app.buttons["session.close"].tap()
         XCTAssertTrue(app.buttons["sheet.primary"].waitForExistence(timeout: 5))
         app.buttons["sheet.primary"].tap()
