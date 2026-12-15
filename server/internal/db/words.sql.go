@@ -7,7 +7,6 @@ package db
 
 import (
 	"context"
-	"time"
 
 	"github.com/daryaleushkina/greprepapp/server/internal/content"
 	"github.com/google/uuid"
@@ -54,25 +53,10 @@ type GetWordParams struct {
 	ExamID string
 }
 
-type GetWordRow struct {
-	ID           uuid.UUID
-	ExamID       string
-	Lemma        string
-	Rank         int
-	Status       content.Status
-	PartOfSpeech *string
-	Ipa          *string
-	Senses       []byte
-	Synonyms     []string
-	Antonyms     []string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-}
-
-// Столбцы перечислены: audio_key (озвучка — в word_audio) эта сборка не читает, его удаляет следующая выкладка (#119).
-func (q *Queries) GetWord(ctx context.Context, arg GetWordParams) (GetWordRow, error) {
+// Столбцы перечислены: новый столбец таблицы не меняет ответ без правки запроса (а удаление — ломает его сборку).
+func (q *Queries) GetWord(ctx context.Context, arg GetWordParams) (Word, error) {
 	row := q.db.QueryRow(ctx, getWord, arg.ID, arg.ExamID)
-	var i GetWordRow
+	var i Word
 	err := row.Scan(
 		&i.ID,
 		&i.ExamID,

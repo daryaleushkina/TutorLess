@@ -178,7 +178,6 @@ type LearnableWord struct {
 	Status       string
 	PartOfSpeech *string
 	Ipa          *string
-	AudioKey     *string
 	Senses       []byte
 	Synonyms     []string
 	Antonyms     []string
@@ -219,14 +218,6 @@ type MockAttempt struct {
 	QuantLow          *int
 	QuantHigh         *int
 	LayoutID          int64
-}
-
-type MockAttemptItem struct {
-	AttemptID  uuid.UUID
-	Measure    string
-	Stage      string
-	Position   int
-	QuestionID uuid.UUID
 }
 
 type MockEssay struct {
@@ -469,7 +460,6 @@ type UserWord struct {
 	State        string
 	Stability    *float64
 	Difficulty   *float64
-	DueAt        *time.Time
 	Reps         int
 	Lapses       int
 	LastReviewAt *time.Time
@@ -487,7 +477,6 @@ type Word struct {
 	Status       content.Status
 	PartOfSpeech *string
 	Ipa          *string
-	AudioKey     *string
 	Senses       []byte
 	Synonyms     []string
 	Antonyms     []string

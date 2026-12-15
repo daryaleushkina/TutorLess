@@ -39,7 +39,7 @@ func TestImport(t *testing.T) {
 			t.Fatalf("step %d (%s): changed %d, want %d", i, status, changed, want)
 		}
 	}
-	_, err = pool.Exec(ctx, `UPDATE words SET part_of_speech='noun', ipa='/z/', audio_key='fixture/z', senses='[{"definition":"A fixture.","translation":"Тестовый объект."}]', synonyms=ARRAY['flimble'], antonyms=ARRAY['plindle'], status='retired' WHERE lemma='zorble'`)
+	_, err = pool.Exec(ctx, `UPDATE words SET part_of_speech='noun', ipa='/z/', senses='[{"definition":"A fixture.","translation":"Тестовый объект."}]', synonyms=ARRAY['flimble'], antonyms=ARRAY['plindle'], status='retired' WHERE lemma='zorble'`)
 	if err != nil {
 		t.Fatal(err)
 	}

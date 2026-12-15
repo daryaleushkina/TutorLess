@@ -101,10 +101,9 @@ func TestExamQueriesAndCapabilities(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Шестой и седьмой — разделяемая блокировка содержимого заданий (dblock.Share, dblock.QuestionContent) первым
-	// оператором: прежним ключом на переход blue-green и новым. Убрать прежний — снова 6 (#119).
-	if got := counter.total(); got != 7 {
-		t.Errorf("start: %d queries, want 7", got)
+	// Шестой — разделяемая блокировка содержимого заданий (dblock.Share, dblock.QuestionContent) первым оператором.
+	if got := counter.total(); got != 6 {
+		t.Errorf("start: %d queries, want 6", got)
 	}
 	counter.reset()
 	user, err := s.SetActiveExam(ctx, &api.ExamChoice{Exam: api.ExamToefl})

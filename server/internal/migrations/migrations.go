@@ -65,12 +65,12 @@ func Up(ctx context.Context, db *sql.DB) ([]*goose.MigrationResult, error) {
 // noTransaction — пометка goose «без транзакции»; goose разбирает пометки без учёта регистра и пробела после «+goose».
 var noTransaction = regexp.MustCompile(`(?im)^--\s*\+goose\s*no\s+transaction\b`)
 
-// retryableIn — можно ли повторить Up после этой ошибки: отказ по lock_timeout в миграции с транзакцией — она
-// откатилась целиком. Миграция без транзакции могла сделать часть работы (CREATE INDEX CONCURRENTLY оставляет
+// retryableIn — можно ли повторить Up после этой ошибки: отказ по lock_timeout или взаимная блокировка с живым
+// сервером (Postgres прервал миграцию) в миграции с транзакцией — она откатилась целиком. Миграция без транзакции могла сделать часть работы (CREATE INDEX CONCURRENTLY оставляет
 // недостроенный индекс, и IF NOT EXISTS при повторе его пропустил бы) — её не повторяем, разбирает человек.
 func retryableIn(fsys fs.FS) func(error) bool {
 	return func(err error) bool {
-		if !pgerr.Is(err, pgerrcode.LockNotAvailable) {
+		if !pgerr.Is(err, pgerrcode.LockNotAvailable, pgerrcode.DeadlockDetected) {
 			return false
 		}
 		partial, ok := errors.AsType[*goose.PartialError](err)

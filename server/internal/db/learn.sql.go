@@ -504,7 +504,7 @@ type LockUserWordsRow struct {
 
 // Строки слов занятия — одним запросом и по порядку id (блокировки берутся в порядке выдачи): так же, как старт
 // (IntroduceWords) и отметки «Уже знаю», иначе два занятия с общими словами могли бы взять их навстречу друг другу.
-// Столбцы перечислены: due_at (переходный, 00018) эта сборка не читает — его удаляет следующая выкладка (#119).
+// Столбцы перечислены: новый столбец таблицы не меняет ответ без правки запроса (а удаление — ломает его сборку).
 func (q *Queries) LockUserWords(ctx context.Context, arg LockUserWordsParams) ([]LockUserWordsRow, error) {
 	rows, err := q.db.Query(ctx, lockUserWords, arg.UserID, arg.WordIds)
 	if err != nil {

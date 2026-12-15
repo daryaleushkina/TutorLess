@@ -52,6 +52,8 @@ func TestRetryOnlyTransactionalLockTimeouts(t *testing.T) {
 		want bool
 	}{
 		{"lock timeout in a transactional migration", failed("00002_tx.sql", pgerrcode.LockNotAvailable), true},
+		{"deadlock with the live server in a transactional migration", failed("00002_tx.sql", pgerrcode.DeadlockDetected), true},
+		{"deadlock without a transaction", failed("00003_index.sql", pgerrcode.DeadlockDetected), false},
 		{"lock timeout without a transaction may leave an invalid index", failed("00003_index.sql", pgerrcode.LockNotAvailable), false},
 		{"another error", failed("00002_tx.sql", pgerrcode.UndefinedTable), false},
 		{"unknown file", failed("00009_gone.sql", pgerrcode.LockNotAvailable), false},

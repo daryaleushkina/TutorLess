@@ -28,8 +28,6 @@ func TestWordsContractConstraints(t *testing.T) {
 		{"part long", "part_of_speech", strings.Repeat("n", 129)},
 		{"ipa empty", "ipa", ""},
 		{"ipa long", "ipa", strings.Repeat("ɪ", 257)},
-		{"audio empty", "audio_key", ""},
-		{"audio long", "audio_key", strings.Repeat("k", 513)},
 	}
 	for _, column := range []string{"synonyms", "antonyms"} {
 		cases = append(cases,
@@ -71,10 +69,10 @@ func TestWordsContractConstraints(t *testing.T) {
 		full[i] = strings.Repeat("ж", 128)
 	}
 	for i, args := range [][]any{
-		{nil, nil, nil, []string{}, []string{}},
-		{strings.Repeat("n", 128), strings.Repeat("ɪ", 256), strings.Repeat("k", 512), full, full},
+		{nil, nil, []string{}, []string{}},
+		{strings.Repeat("n", 128), strings.Repeat("ɪ", 256), full, full},
 	} {
-		_, err := pool.Exec(ctx, `INSERT INTO words (exam_id,lemma,rank,part_of_speech,ipa,audio_key,synonyms,antonyms) VALUES ('gre',$1,1,$2,$3,$4,$5,$6)`, append([]any{fmt.Sprintf("valid-fixture-%d", i)}, args...)...)
+		_, err := pool.Exec(ctx, `INSERT INTO words (exam_id,lemma,rank,part_of_speech,ipa,synonyms,antonyms) VALUES ('gre',$1,1,$2,$3,$4,$5)`, append([]any{fmt.Sprintf("valid-fixture-%d", i)}, args...)...)
 		if err != nil {
 			t.Fatalf("valid contract boundary: %v", err)
 		}
