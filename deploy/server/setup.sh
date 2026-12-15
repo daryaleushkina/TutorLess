@@ -27,7 +27,8 @@ unset LANGUAGE LC_CTYPE
 
 log() { printf '\n== %s\n' "$*"; }
 
-# Ключ, которым GitHub Actions выкладывает сборки (публичная часть; закрытая — в секрете репозитория).
+# Ключ, которым GitHub Actions выкладывает сборки: открытая часть без опций — «тип ключ [комментарий]» (закрытая — в
+# секретах окружений stage и production, docs/HANDOFF.md, «Смена ключа выкладки»).
 deploy_pubkey="${DEPLOY_PUBKEY:-}"
 
 log "пакеты"
@@ -87,10 +88,31 @@ done
 install -d -m 750 -o root -g tutorless /etc/tutorless
 install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
 if [ -n "$deploy_pubkey" ]; then
-  touch /home/deploy/.ssh/authorized_keys
-  grep -qxF "$deploy_pubkey" /home/deploy/.ssh/authorized_keys || echo "$deploy_pubkey" >>/home/deploy/.ssh/authorized_keys
-  chown deploy:deploy /home/deploy/.ssh/authorized_keys
-  chmod 600 /home/deploy/.ssh/authorized_keys
+  # Ключ CI ложится только с restrict: без проброса портов и агента, без терминала (ревью s5, п. 13). Сверка — по
+  # самому ключу, а не по строке целиком: прежняя строка с этим ключом (без restrict или с другим комментарием)
+  # заменяется, второй копии не появляется. Остальные строки файла не трогаются.
+  read -r key_type key_blob _ <<EOF
+$deploy_pubkey
+EOF
+  # Без второго поля ключ не принимается: пустой key_blob превратил бы фильтр ниже в grep -v " ", а тот стёр бы
+  # все строки файла.
+  [ -n "$key_blob" ] || key_type=""
+  case "$key_type" in
+    ssh-ed25519 | ssh-rsa | ecdsa-sha2-* | sk-ssh-ed25519@openssh.com | sk-ecdsa-sha2-*) ;;
+    *)
+      echo "setup: DEPLOY_PUBKEY — открытый ключ без опций: «тип ключ [комментарий]»" >&2
+      exit 1
+      ;;
+  esac
+  keys=/home/deploy/.ssh/authorized_keys
+  touch "$keys"
+  kept="$(mktemp "$keys.XXXXXX")"
+  # grep -v: 1 — в файле не осталось других строк (это не ошибка), 2 — ошибка чтения.
+  grep -vF -- " $key_blob" "$keys" >"$kept" || [ "$?" -eq 1 ]
+  printf 'restrict %s %s\n' "$key_type" "$key_blob" >>"$kept"
+  chown deploy:deploy "$kept"
+  chmod 600 "$kept"
+  mv -f -- "$kept" "$keys"
 fi
 install -m 755 -o root -g root "$here/tutorless-activate" /usr/local/sbin/tutorless-activate
 install -m 755 -o root -g root "$here/tutorless-backup" /usr/local/sbin/tutorless-backup

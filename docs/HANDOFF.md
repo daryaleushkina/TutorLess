@@ -925,8 +925,9 @@ goose отказывает пропущенной миграции), приме�
     `gh api 'repos/daryaleushkina/TutorLess/dependabot/alerts?state=open'`; уязвимость без PR значит, что Dependabot
     не смог (красный запуск «Dependabot Updates» в Actions) — чинить руками.
 
-  Вливает сессия Claude. Один PR — `gh pr checkout <номер>`, перебазировать на `main`, пуш в `main` через гейт (PR
-  закроет GitHub, если коммит вошёл как есть, иначе Dependabot при следующей проверке). Несколько PR по pnpm спорят за
+  Вливает сессия Claude. Один PR — `gh pr checkout <номер>`, перебазировать на `main`, пуш в `main` через гейт; после
+  перебазирования у коммита другой хэш, и GitHub PR влитым не считает — закрыть его со ссылкой на коммит (иначе он
+  висит до следующей проверки Dependabot). Несколько PR по pnpm спорят за
   `pnpm-lock.yaml` — тогда одной веткой: `pnpm update -r <пакеты>` (pnpm 12 поднимает и вложенные зависимости в
   диапазонах родителей); родитель держит уязвимую версию — сначала свежий родитель в его диапазоне, иначе адресный
   `overrides` в `pnpm-workspace.yaml` (`'родитель>пакет'`) с GHSA и причиной в комментарии; итог — `pnpm audit` чистый,
@@ -934,8 +935,9 @@ goose отказывает пропущенной миграции), приме�
   (Orval, sqlc) меняет сгенерированный код — пересобрать и закоммитить: гейт сверяет его с коммитом. Swift: Dependabot
   правит только пакеты со своим `Package.swift` (GPAPI, Tools), а приложение собирается по отдельному
   `apps/apple/Package.resolved` (`generate-project.sh` кладёт его в проект, гейт Apple выключает разрешение версий) —
-  исправление нужно и там: `sh apps/apple/scripts/generate-project.sh --update`, затем сверить версию пакета в
-  `apps/apple/Package.resolved`.
+  исправление нужно и там. В `apps/apple/Package.resolved` меняется пин только уязвимого пакета (`version` и
+  `revision` тега исправленной версии), затем `sh apps/apple/scripts/generate-project.sh` и гейт Apple:
+  `generate-project.sh --update` переразрешает все пакеты разом, а подъём остальных — уже задача, а не исправление.
 - **Ключ Claude API** для оценки эссе — `sh deploy/put-secret.sh root@62.83.173.55 prod ANTHROPIC_API_KEY`
   (и `stage`) из буфера обмена. Ключ создаёт Даша в console.anthropic.com с лимитом трат; без ключа оценка эссе
   выключена и отвечает `essay_scoring_unavailable`. После первой установки — контрольный прогон 72 эталонных

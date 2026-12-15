@@ -8,7 +8,7 @@
 //   • токен мини-аппа добавляется сам (configureHttp), сайт ходит с кукой — она уходит сама.
 import { Error as ErrorSchema } from './generated/model/index.zod';
 
-/** Схема ответа, которую передаёт сгенерированный код (includeZodSchemaInArguments). */
+/** Схема ответа, которую передаёт сгенерированный код (includeSchemaInArguments). */
 interface ResponseSchema {
   safeParse(data: unknown): { success: true; data: unknown } | { success: false; error: { message: string } };
 }
