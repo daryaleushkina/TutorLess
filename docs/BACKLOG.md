@@ -49,6 +49,7 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#99](https://github.com/daryaleushkina/TutorLess/issues/99) Эссе и теория на Mac: главная кнопка переезжает между шагами, нижняя полоса разная
 - [#100](https://github.com/daryaleushkina/TutorLess/issues/100) Mac, мелочи вёрстки: штрихи на концах капсул, A/B разной высоты, слово в пропуске не выделено, плитки экзаменов
 - [#104](https://github.com/daryaleushkina/TutorLess/issues/104) Mac: выход из тренировки и эссе — справа вверху в системной полосе окна, неочевидно
+- [#130](https://github.com/daryaleushkina/TutorLess/issues/130) Граница полей и вариантов lineStrong — 1,46 : 1 в светлой теме, ниже 3 : 1 для границы элемента
 
 ## Без метки
 
@@ -80,7 +81,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#114](https://github.com/daryaleushkina/TutorLess/issues/114) Сайт: после «Проверить» вопрос переезжает из колонки по центру в левую колонку
 - [#115](https://github.com/daryaleushkina/TutorLess/issues/115) Android: тренировка на планшете — две колонки, как на сайте
 - [#117](https://github.com/daryaleushkina/TutorLess/issues/117) Android: английский текст задания TalkBack читает русским голосом
-- [#119](https://github.com/daryaleushkina/TutorLess/issues/119) dblock: убрать переходные одноключевые замки прежней версии
 - [#120](https://github.com/daryaleushkina/TutorLess/issues/120) Android: кольцо фокуса color.focus у кнопок — с клавиатуры фокус почти не виден
 - [#121](https://github.com/daryaleushkina/TutorLess/issues/121) Английские тексты тренировки: «flagged» на вебе и «marked» в приложениях
 - [#122](https://github.com/daryaleushkina/TutorLess/issues/122) Эссе: промпт балла v2 с тегами — с ключом Anthropic и калибровкой
@@ -90,3 +90,8 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#126](https://github.com/daryaleushkina/TutorLess/issues/126) Android: «Несколько ответов» с числом — «ответ», а не «вариант», как на вебе и Apple
 - [#127](https://github.com/daryaleushkina/TutorLess/issues/127) Android: разбор ввода числа — строки «Ваш ответ / Верный ответ», как на вебе и Apple
 - [#128](https://github.com/daryaleushkina/TutorLess/issues/128) Веб и Android: при отказе лишнего выбора коротко подсвечивать строку задания (R6)
+- [#129](https://github.com/daryaleushkina/TutorLess/issues/129) Apple: английский текст задания VoiceOver читает русским голосом
+- [#131](https://github.com/daryaleushkina/TutorLess/issues/131) Веб: мини-проверка теории без ключа пишет «Ответ сохранён», хотя ничего не сохраняется
+- [#132](https://github.com/daryaleushkina/TutorLess/issues/132) Apple iPad: клавиши сессии тренировки не доходят до неё — буквы, ← →, Return, ↑ ↓
+- [#133](https://github.com/daryaleushkina/TutorLess/issues/133) Таблица DI: у частично видимого столбца заголовок на месте, а числа за краем — столбец читается пустым
+- [#134](https://github.com/daryaleushkina/TutorLess/issues/134) Вердикт в несколько строк: значок стоит по центру блока, а не у первой строки
