@@ -216,6 +216,8 @@ private struct TrainingSessionContent: View {
         }
         // Отказ виден и когда строка задания ушла за край прокрутки: короткий отклик «предупреждение».
         .sensoryFeedback(.warning, trigger: model.limitHits)
+        // Выбор сменился не стрелкой — касанием или вместе с вопросом: отложенная прокрутка к прежнему предложению отменяется.
+        .onChange(of: model.screen?.selection) { _, selection in sentenceFrames.cancel(unless: selection?.first) }
         .onChange(of: model.limitHits) { old, new in
             // Лишний выбор не принят: подсказка повторяется диктору при каждом отказе, как role="status" у веба.
             guard new > old, let q = model.screen?.question else { return }

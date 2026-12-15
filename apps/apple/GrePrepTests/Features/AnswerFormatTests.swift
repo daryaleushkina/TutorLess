@@ -154,14 +154,20 @@ struct AnswerFormatTests {
         #expect(frames.need("top", question: "q", margin: 24) == .unknown)
         frames.resize(600)
         #expect(frames.need("top", question: "q", margin: 24) == .visible)
-        #expect(frames.need("low", question: "q", margin: 24) == .scroll(1040 + 24 - 600))
-        #expect(frames.need("tall", question: "q", margin: 24) == .scroll(400 - 24))
-        // 110…700 в окне 600: поле сжимается до 5 — предложение видно целиком (смещение 105, окно 105…705).
-        #expect(frames.need("fits", question: "q", margin: 24) == .scroll(105))
+        // Рамки считаются с отметкой выбранного (`markOutset` сверху и снизу).
+        let outset = SentenceFrames.markOutset
+        #expect(frames.need("low", question: "q", margin: 24) == .scroll(1040 + outset + 24 - 600))
+        #expect(frames.need("tall", question: "q", margin: 24) == .scroll(400 - outset - 24))
+        // 110…700 с отметкой в окне 600: поле сжимается до свободного места — предложение видно целиком.
+        let room = (600 - (590 + 2 * outset)) / 2
+        #expect(frames.need("fits", question: "q", margin: 24) == .scroll(110 - outset - room))
         #expect(frames.need("lost", question: "q", margin: 24) == .unknown)
         #expect(frames.need("top", question: "other", margin: 24) == .unknown)
         frames.scroll(to: 500)
-        #expect(frames.need("top", question: "q", margin: 24) == .scroll(100 - 24))
+        #expect(frames.need("top", question: "q", margin: 24) == .scroll(100 - outset - 24))
+        // Строка в одном пункте от края: текст виден, но обводка отметки обрезалась бы — докрутить.
+        frames.record(["edge": CGRect(x: 0, y: 401, width: 300, height: 20)], paragraph: 0, question: "q")
+        #expect(frames.need("edge", question: "q", margin: 24) != .visible)
         #expect(frames.need("low", question: "q", margin: 24) == .visible)
         // Новый вопрос: рамки прошлого забыты; запрос до первых рамок ждёт их и прокручивает, когда они придут.
         let arrived = Mutex<CGFloat?>(nil)
@@ -170,7 +176,23 @@ struct AnswerFormatTests {
         #expect(frames.need("top", question: "next", margin: 24) == .unknown)
         frames.record(["far": CGRect(x: 0, y: 2000, width: 300, height: 20)], paragraph: 0, question: "next")
         frames.place(paragraph: 0, at: CGPoint(x: 0, y: 0), question: "next")
-        await eventually { arrived.withLock { $0 } == 2020 + 24 - 600 }
+        await eventually { arrived.withLock { $0 } == 2020 + outset + 24 - 600 }
+        // Смена вопроса: смещение прежней прокрутки к новому вопросу не относится — он открывается сверху.
+        frames.scroll(to: 1800)
+        #expect(frames.request("deep", question: "third", margin: 24) == nil)
+        frames.place(paragraph: 0, at: .zero, question: "third")
+        #expect(frames.need("deep", question: "third", margin: 24) == .unknown)
+        arrived.withLock { $0 = nil }
+        frames.record(["deep": CGRect(x: 0, y: 1900, width: 300, height: 20)], paragraph: 0, question: "third")
+        await eventually { arrived.withLock { $0 } == 1920 + outset + 24 - 600 }
+        // Выбор сменился, пока прокрутка ждала главного актора, — она не выполняется.
+        arrived.withLock { $0 = nil }
+        #expect(frames.request("late", question: "fourth", margin: 24) == nil)
+        frames.place(paragraph: 0, at: .zero, question: "fourth")
+        frames.record(["late": CGRect(x: 0, y: 3000, width: 300, height: 20)], paragraph: 0, question: "fourth")
+        frames.cancel(unless: "another")
+        await MainActor.run {}
+        #expect(arrived.withLock { $0 } == nil)
     }
 
     @Test func decodeAndHasValue() throws {

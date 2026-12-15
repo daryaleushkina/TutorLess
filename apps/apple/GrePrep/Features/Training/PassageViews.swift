@@ -185,8 +185,17 @@ final class SentenceFrames: Sendable {
         var offset: CGFloat = 0
         var height: CGFloat = 0
         var pending: (question: String, sentence: String, margin: CGFloat)?
+        /// Номер последнего запроса: прокрутка, ушедшая в очередь главного актора, выполняется, только если после неё
+        /// не было ни нового запроса, ни смены вопроса или выбора.
+        var serial = 0
+        /// К какому предложению идёт прокрутка, уже поставленная в очередь главного актора.
+        var firing: String?
         var ready: (@MainActor @Sendable (CGFloat) -> Void)?
     }
+
+    /// Отметка выбранного рисуется шире строки (подложка на `GPSpace.s2` и обводка): видимость и прокрутка считаются по
+    /// ней, иначе у самого края обводка выбранного ответа обрезалась бы без докрутки.
+    static let markOutset = GPSpace.s2 + GPSize.hairline
     private let state = Mutex(State())
 
     func record(_ rects: [String: CGRect], paragraph: Int, question: String) {
@@ -231,10 +240,22 @@ final class SentenceFrames: Sendable {
         state.withLock { Self.need(sentence, question: question, margin: margin, in: $0) }
     }
 
+    /// Выбор сменился не стрелкой (касание, другой вопрос): ожидающий запрос к другому предложению больше не нужен.
+    func cancel(unless sentence: String?) {
+        state.withLock { state in
+            guard let target = state.pending?.sentence ?? state.firing, target != sentence else { return }
+            state.pending = nil
+            state.firing = nil
+            state.serial += 1
+        }
+    }
+
     /// Смещение для прокрутки сейчас; nil — прокручивать не нужно или рамок ещё нет (тогда запрос ждёт их).
     func request(_ sentence: String, question: String, margin: CGFloat) -> CGFloat? {
         state.withLock { state in
             state.pending = nil
+            state.firing = nil
+            state.serial += 1
             switch Self.need(sentence, question: question, margin: margin, in: state) {
             case .visible: return nil
             case let .scroll(offset): return offset
@@ -245,11 +266,17 @@ final class SentenceFrames: Sendable {
         }
     }
 
+    /// Новый вопрос открывается сверху (сессия ставит прокрутку в начало): прежнее смещение к нему не относится, а
+    /// запрос к прошлому вопросу отменяется.
     private static func switchTo(_ question: String, in state: inout State) {
         guard state.question != question else { return }
         state.question = question
         state.rects = [:]
         state.origins = [:]
+        state.offset = 0
+        // Запрос, сделанный уже для этого вопроса до его первой отрисовки, остаётся ждать рамок.
+        if state.pending?.question != question { state.pending = nil }
+        state.serial += 1
     }
 
     /// Видно целиком — не трогать; иначе поле у края — сколько позволяет свободное место, чтобы предложение, которое
@@ -258,7 +285,7 @@ final class SentenceFrames: Sendable {
         guard state.question == question, let entry = state.rects[sentence],
             let origin = state.origins[entry.paragraph], state.height > 0
         else { return .unknown }
-        let rect = entry.rect.offsetBy(dx: origin.x, dy: origin.y)
+        let rect = entry.rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: 0, dy: -markOutset)
         let top = state.offset
         let bottom = state.offset + state.height
         if rect.minY >= top && rect.maxY <= bottom { return .visible }
@@ -268,7 +295,9 @@ final class SentenceFrames: Sendable {
         return .scroll(min(rect.minY - room, rect.maxY + room - state.height))
     }
 
-    private static func takePending(_ state: inout State) -> (CGFloat, (@MainActor @Sendable (CGFloat) -> Void))? {
+    private typealias Ready = (offset: CGFloat, serial: Int, action: @MainActor @Sendable (CGFloat) -> Void)
+
+    private static func takePending(_ state: inout State) -> Ready? {
         guard let pending = state.pending else { return nil }
         switch need(pending.sentence, question: pending.question, margin: pending.margin, in: state) {
         case .unknown: return nil
@@ -277,13 +306,18 @@ final class SentenceFrames: Sendable {
             return nil
         case let .scroll(offset):
             state.pending = nil
-            return state.ready.map { (offset, $0) }
+            state.firing = pending.sentence
+            return state.ready.map { (offset, state.serial, $0) }
         }
     }
 
-    private func fire(_ ready: (CGFloat, @MainActor @Sendable (CGFloat) -> Void)?) {
-        guard let (offset, action) = ready else { return }
-        Task { @MainActor in action(offset) }
+    private func fire(_ ready: Ready?) {
+        guard let ready else { return }
+        Task { @MainActor in
+            // Пока задача ждала главного актора, человек мог выбрать другое предложение или уйти с вопроса.
+            guard self.state.withLock({ $0.serial == ready.serial }) else { return }
+            ready.action(ready.offset)
+        }
     }
 }
 
@@ -364,6 +398,7 @@ struct SentenceTextRenderer: TextRenderer {
     /// строк не слипаются.
     private static func draw(_ mark: SentenceMark, _ rect: CGRect, in ctx: inout GraphicsContext) {
         let box = rect.insetBy(dx: -GPSize.hairline, dy: -GPSpace.s2)
+        // Обводка толщиной в две линии ложится по контуру box и выходит за него на одну — это `SentenceFrames.markOutset`.
         let shape = Path(roundedRect: box, cornerRadius: GPRadius.s)
         let thick = GPSize.hairline * 2
         switch mark.state {
