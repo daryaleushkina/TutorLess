@@ -11,6 +11,7 @@
 // squawk берётся из PATH (gate-infra кладёт туда инструменты из tools/lint) или из GATE_SQUAWK.
 // Код выхода 1 — красный, 0 — зелёный; строки «gate:» — на stderr, как у остальных частей гейта.
 import { spawnSync } from 'node:child_process';
+import { stripVTControlCharacters } from 'node:util';
 import { isEntry } from './entry.ts';
 import { chooseBase } from './gate-mutations.ts';
 
@@ -112,12 +113,6 @@ export interface Squawk {
   (file: string, upSql: string, inTransaction: boolean): { status: number | null; output: string };
 }
 
-/** Без управляющих последовательностей терминала: цвета (CSI … m) и ссылок (OSC 8). */
-export function plain(text: string): string {
-  // eslint-disable-next-line no-control-regex -- ровно эти символы и убираем
-  return text.replace(/\x1b\]8;;[^\x1b]*\x1b\\/g, '').replace(/\x1b\[[0-9;]*m/g, '');
-}
-
 function squawk(root: string, bin: string): Squawk {
   return (file, upSql, inTransaction) => {
     // Обычный отчёт, а не gcc: в gcc squawk считает строки с нуля, и номер расходился бы с файлом. Цвет и ссылки
@@ -126,7 +121,7 @@ function squawk(root: string, bin: string): Squawk {
     if (!inTransaction) args.push('--no-assume-in-transaction');
     const r = spawnSync(bin, args, { cwd: root, input: upSql, encoding: 'utf8' });
     if (r.error) return { status: null, output: `${bin}: ${r.error.message}` };
-    return { status: r.status, output: plain(`${r.stdout}${r.stderr}`).trim() };
+    return { status: r.status, output: stripVTControlCharacters(`${r.stdout}${r.stderr}`).trim() };
   };
 }
 
