@@ -75,6 +75,7 @@ import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
@@ -97,6 +98,7 @@ import greprep.design.GpMotion
 import greprep.design.GpRadius
 import greprep.design.GpSize
 import greprep.design.GpSpace
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -302,7 +304,8 @@ private fun FigureFrame(figure: DataFigure) {
                         seen = positions
                         snaps.settled = index
                         val target = positions[index].coerceAtMost(scroll.maxValue)
-                        if (target != scroll.value) scroll.animateScrollTo(target)
+                        // Отдельной корутиной: новый жест отменяет доводку, но не наблюдение (внешнее ревью).
+                        if (target != scroll.value) launch { scroll.animateScrollTo(target) }
                     }
                 }
             }
@@ -340,6 +343,8 @@ private fun FigureFrame(figure: DataFigure) {
                             Modifier
                         },
                     ).clip(shape)
+                    // Своё листание службы доступности — снаружи horizontalScroll: в узле побеждает внешний модификатор.
+                    .then(if (table) Modifier.semantics { scrollBy { x, _ -> scope.pageColumns(scroll, snaps, frame, x) } } else Modifier)
                     .drawWithContent {
                         drawContent()
                         val width = (if (table) GpSpace.s12 else GpSpace.s24).toPx()
@@ -389,6 +394,9 @@ private class ColumnSnaps {
     /** Номер начала столбца, на котором прокрутка остановилась в последний раз. */
     var settled = 0
 
+    /** Ширина закреплённого столбца (0 — не закреплён): лист прокрутки службы доступности — рамка без него. */
+    var pinned = 0
+
     /** Новая раскладка таблицы; одинаковые положения состояние не трогают — иначе каждый замер вызывал бы перерисовку. */
     fun update(next: IntArray) {
         if (!positions.contentEquals(next)) positions = next
@@ -406,6 +414,31 @@ private class ColumnSnaps {
             direction > 0 -> positions.firstOrNull { it > from } ?: positions.last()
             else -> positions.lastOrNull { it < from } ?: positions.first()
         }
+}
+
+/**
+ * Прокрутка таблицы службой доступности: TalkBack листает на ширину рамки, а рядом с закреплённым столбцом видна только
+ * её часть — лист и есть эта часть. Цель — последнее начало столбца в пределах листа, но не меньше одного столбца: иначе
+ * округление к ближайшему началу перескакивало бы столбец (внешнее ревью). Прокрутка на край (Float.MAX_VALUE) — до края.
+ */
+private fun CoroutineScope.pageColumns(
+    scroll: ScrollState,
+    snaps: ColumnSnaps,
+    frame: Int,
+    x: Float,
+): Boolean {
+    val positions = snaps.positions
+    if (positions.isEmpty() || x == 0f || frame <= 0) return false
+    val reach = scroll.value + x * (frame - snaps.pinned) / frame
+    val target =
+        if (x > 0) {
+            positions.lastOrNull { it > scroll.value && it <= reach } ?: snaps.next(scroll.value, 1)
+        } else {
+            positions.firstOrNull { it < scroll.value && it >= reach } ?: snaps.next(scroll.value, -1)
+        }?.coerceIn(0, scroll.maxValue) ?: return false
+    if (target == scroll.value) return false
+    launch { scroll.animateScrollTo(target) }
+    return true
 }
 
 /** Бросок таблицы кончается на ближайшем к месту остановки начале столбца, пружиной с той же скоростью. */
@@ -771,6 +804,7 @@ private fun FigureTable(
     shadow: () -> Float,
 ) {
     val colors = Gp.colors
+    val pinning = frameWidth >= with(LocalDensity.current) { (CELL_MIN * 2).roundToPx() }
     val appLocale = LocaleList(LocalConfiguration.current.locales[0].toLanguageTag())
     val style = Gp.type.meta.copy(color = colors.text2, localeList = English)
     val header = style.copy(fontWeight = FontWeight.W600)
@@ -781,7 +815,7 @@ private fun FigureTable(
     Layout(
         modifier = Modifier.semantics { collectionInfo = CollectionInfo(rows, columns) }.testTag("figure.table"),
         content = {
-            TableCell(0, 0, rows, header = true, shadow = shadow) {
+            TableCell(0, 0, rows, header = true, shadow = shadow.takeIf { pinning }) {
                 if (xLabel.isEmpty()) {
                     Text(stringResource(R.string.figure_category), style = header.copy(localeList = appLocale))
                 } else {
@@ -798,7 +832,7 @@ private fun FigureTable(
                 ) { Text(english(series.label), style = header.copy(textAlign = TextAlign.End)) }
             }
             figure.categories.forEachIndexed { row, category ->
-                TableCell(row + 1, 0, rows, header = true, shadow = shadow) { Text(english(category), style = header) }
+                TableCell(row + 1, 0, rows, header = true, shadow = shadow.takeIf { pinning }) { Text(english(category), style = header) }
                 figure.series.forEachIndexed { column, series ->
                     TableCell(row + 1, column + 1, rows, end = true) {
                         Text(english(FigureGeometry.value(series.propertyValues[row])), style = numbers)
@@ -813,16 +847,19 @@ private fun FigureTable(
         fun natural(column: Int) =
             (0 until rows).maxOf { row -> measurables[row * columns + column].maxIntrinsicWidth(Constraints.Infinity) }
         // Закреплённый столбец не шире половины рамки, остальные — не шире того, что видно рядом с ним: любое число можно
-        // увидеть целиком (внешнее ревью).
-        val pinned = natural(0).coerceIn(min, maxOf(min, minOf(max, frameWidth / 2)))
+        // увидеть целиком (внешнее ревью). В рамке уже двух наименьших столбцов закрепления нет: рядом с закреплённым не
+        // поместилось бы ни одно число.
+        val first = natural(0).coerceIn(min, maxOf(min, minOf(max, if (pinning) frameWidth / 2 else frameWidth)))
+        val pinned = if (pinning) first else 0
+        val beside = frameWidth - pinned
         val widths =
             IntArray(columns) { column ->
                 if (column ==
                     0
                 ) {
-                    pinned
+                    first
                 } else {
-                    natural(column).coerceIn(min, maxOf(min, minOf(max, frameWidth - pinned)))
+                    natural(column).coerceIn(min, maxOf(min, minOf(max, beside)))
                 }
             }
         val natural = widths.sum()
@@ -838,18 +875,24 @@ private fun FigureTable(
         } else {
             // В крайнем положении прокрутки последние столбцы встают ровно за закреплённым: последний получает запас —
             // разницу между видимой шириной и целыми последними столбцами (как alignTableEnd у веба).
-            val visible = frameWidth - pinned
             var fitted = 0
             var count = 0
-            for (column in widths.lastIndex downTo 1) {
-                if (fitted + widths[column] > visible) break
+            for (column in widths.lastIndex downTo (if (pinning) 1 else 0)) {
+                if (fitted + widths[column] > beside) break
                 fitted += widths[column]
                 count++
             }
-            if (count > 0) widths[widths.lastIndex] += visible - fitted
+            if (count > 0) widths[widths.lastIndex] += beside - fitted
         }
-        // Начала столбцов за закреплённым — положения, к которым прилипает прокрутка.
-        snaps.update(IntArray(columns - 1) { column -> widths.take(column + 1).sum() - pinned })
+        // Начала столбцов за закреплённым (без закрепления — всех) — положения, к которым прилипает прокрутка.
+        snaps.pinned = pinned
+        snaps.update(
+            if (pinning) {
+                IntArray(columns - 1) { column -> widths.take(column + 1).sum() - pinned }
+            } else {
+                IntArray(columns) { column -> widths.take(column).sum() }
+            },
+        )
         val heights =
             IntArray(rows) { row ->
                 (0 until columns).maxOf { column -> measurables[row * columns + column].maxIntrinsicHeight(widths[column]) }
@@ -865,7 +908,7 @@ private fun FigureTable(
                 for (column in 0 until columns) {
                     // Прокрутка читается при размещении: на каждый её шаг двигается только закреплённый столбец, без
                     // нового замера таблицы.
-                    if (column == 0) {
+                    if (column == 0 && pinning) {
                         placeables[row * columns].place(scroll.value, y, zIndex = 1f)
                     } else {
                         placeables[row * columns + column].place(x, y)

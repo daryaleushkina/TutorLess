@@ -1,6 +1,7 @@
 package dev.greprepapp.app.flow
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
@@ -29,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -487,6 +489,27 @@ class NewQuestionTypesFlowTest {
         click("review.item.1")
         assertFigure(Q.figureLine)
         assertCapabilities()
+    }
+
+    // Широкая таблица на экране сессии (внешнее ревью): стрелка листает её по столбцу, а не переключает вопрос, и подпись
+    // строки остаётся у края рамки.
+    @Test fun arrowsScrollAWideTableColumnByColumnInTheSession() {
+        start(Q.figureWide, Q.figureTable)
+        assertFigure(Q.figureWide)
+
+        fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+        val monday = cell("Monday").positionInRoot.x
+        val frame = compose.onNodeWithTag("figure.scroll")
+        frame.performSemanticsAction(SemanticsActions.RequestFocus)
+        frame.performKeyInput { pressKey(Key.DirectionRight) }
+        compose.waitForIdle()
+        val pinnedRight = cell("Day").positionInRoot.x + cell("Day").size.width
+        assertEquals(pinnedRight, cell("Depot 2 — weekly parcels").positionInRoot.x, 1f)
+        assertEquals(monday, cell("Monday").positionInRoot.x, 0.5f)
+        compose.waitUntilAtLeastOneExists(
+            (hasTestTag("session.progress") or hasTestTag("session.timer")) and hasContentDescription("1 из 2", substring = true),
+            10_000,
+        )
     }
 
     // Калькулятор R13 (как у веба, e2e calculator): кнопка в шапке Quant, ETS-счёт, перенос числа в поле ответа —

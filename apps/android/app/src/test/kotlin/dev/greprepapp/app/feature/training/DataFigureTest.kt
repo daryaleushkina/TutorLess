@@ -50,6 +50,10 @@ import dev.greprepapp.app.testing.NewQuestionFixtures as Q
 class DataFigureTest {
     @get:Rule val compose = createAppComposeRule()
 
+    // Короткие заголовки: столбцы уже предела 216 dp и растут вместе со шрифтом — «Крупнее» меняет начала столбцов.
+    private val growing =
+        Q.wideTable.copy(series = (0 until 6).map { DataSeries("s$it", "Depot ${it + 1} parcels", listOf(it * 5.0, 0.0, -it * 10.0)) })
+
     // Самый большой график по договору (100 категорий × 20 рядов, длинные числа, «Крупнее») шире, чем умеют Constraints
     // (около 262 тыс. px): он рисуется и листается, а не роняет экран (внешнее ревью).
     @Test fun theLargestContractChartIsDrawn() {
@@ -184,18 +188,75 @@ class DataFigureTest {
     // равно встаёт на начало столбца, после раскладки — на тот же столбец.
     @Test fun tableScrollingRealignsAfterAccessibilityScrollAndRelayout() {
         var large by mutableStateOf(false)
-        compose.setContent { GpTheme(darkTheme = false, largeText = large) { DataFigureCard(Q.wideTable) } }
+        compose.setContent { GpTheme(darkTheme = false, largeText = large) { DataFigureCard(growing) } }
 
         fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
 
         fun pinnedRight() = cell("Day").positionInRoot.x + cell("Day").size.width
         val frame = compose.onNodeWithTag("figure.scroll")
-        frame.performSemanticsAction(SemanticsActions.ScrollBy) { it(cell("Depot 1 — weekly parcels").size.width * 1.3f, 0f) }
+        frame.performSemanticsAction(SemanticsActions.ScrollBy) { it(cell("Depot 1 parcels").size.width * 1.3f, 0f) }
         compose.waitForIdle()
-        assertEquals(pinnedRight(), cell("Depot 2 — weekly parcels").positionInRoot.x, 1f)
+        assertEquals(pinnedRight(), cell("Depot 2 parcels").positionInRoot.x, 1f)
+        val before = cell("Depot 1 parcels").size.width
         large = true
         compose.waitForIdle()
-        assertEquals(pinnedRight(), cell("Depot 2 — weekly parcels").positionInRoot.x, 1f)
+        assertTrue("столбец не вырос: $before", cell("Depot 1 parcels").size.width > before)
+        assertEquals(pinnedRight(), cell("Depot 2 parcels").positionInRoot.x, 1f)
+    }
+
+    // Внешнее ревью: TalkBack листает на ширину рамки, а рядом с закреплённым столбцом видна только её часть — столбцы не
+    // перескакиваются, лист за листом видно каждый.
+    @Test fun accessibilityPagesShowEveryColumn() {
+        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
+
+        fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+        val frame = compose.onNodeWithTag("figure.scroll")
+        val width =
+            frame
+                .fetchSemanticsNode()
+                .size.width
+                .toFloat()
+        val right = frame.fetchSemanticsNode().positionInRoot.x + width
+        val seen = HashSet<String>()
+        repeat(Q.wideTable.series.size + 1) {
+            val pinnedRight = cell("Day").positionInRoot.x + cell("Day").size.width
+            Q.wideTable.series.map { it.label }.filterTo(seen) {
+                cell(it).positionInRoot.x >= pinnedRight - 1f &&
+                    cell(it).positionInRoot.x + cell(it).size.width <= right + 1f
+            }
+            frame.performSemanticsAction(SemanticsActions.ScrollBy) { it(width, 0f) }
+            compose.waitForIdle()
+        }
+        assertEquals(
+            Q.wideTable.series
+                .map { it.label }
+                .toSet(),
+            seen,
+        )
+    }
+
+    // Внешнее ревью: в рамке уже двух наименьших столбцов закрепления нет — рядом с ним не поместилось бы ни одно число, а
+    // крайнее положение было бы недостижимо. Таблица листается целиком, и конец виден.
+    @Test fun aVeryNarrowTableScrollsWholeAndReachesItsEnd() {
+        compose.setContent { GpTheme(darkTheme = false) { Box(Modifier.width(190.dp)) { DataFigureCard(Q.wideTable) } } }
+
+        fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+        val frame = compose.onNodeWithTag("figure.scroll")
+        val monday = cell("Monday").positionInRoot.x
+        frame.performSemanticsAction(SemanticsActions.ScrollBy) { it(Float.MAX_VALUE, 0f) }
+        compose.waitForIdle()
+        val range = frame.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertEquals(range.maxValue(), range.value())
+        assertTrue(
+            "подпись строки ушла вместе с таблицей: ${cell("Monday").positionInRoot.x}",
+            cell("Monday").positionInRoot.x < monday - 1f,
+        )
+        val last = cell("−50")
+        val right = frame.fetchSemanticsNode().positionInRoot.x + frame.fetchSemanticsNode().size.width
+        assertTrue(
+            "последнее число ${last.positionInRoot.x + last.size.width} за краем $right",
+            last.positionInRoot.x + last.size.width <= right + 1f,
+        )
     }
 
     // Любое число можно увидеть целиком: столбец не шире того, что видно рядом с закреплённым (внешнее ревью).
