@@ -88,7 +88,7 @@ function git(root: string, ...args: string[]) {
 
 /** Файлы миграций в коммите: `git ls-tree -z` — имя и блоб, без рабочей папки. Записи через нулевой байт: имя с
  *  кириллицей иначе пришло бы в кавычках и выпало из проверки. */
-export function readTree(root: string, rev: string): Tree {
+function readTree(root: string, rev: string): Tree {
   const r = git(root, 'ls-tree', '-z', rev, '--', `${DIR}/`);
   if (r.status !== 0) throw new Error(`git ls-tree ${rev}: ${r.stderr.trim()}`);
   const tree: Tree = new Map();
