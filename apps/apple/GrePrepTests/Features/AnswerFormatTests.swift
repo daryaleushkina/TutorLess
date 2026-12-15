@@ -137,6 +137,20 @@ struct AnswerFormatTests {
         #expect(!AnswerFormat.keyMissing(TrainingFixture.question("tc_one_blank_correct")))
     }
 
+    /// Место предложения для прокрутки после выбора стрелкой: абзац и доля текста до середины предложения.
+    @Test func sentencePlaceForKeyboardScroll() throws {
+        let q = try TrainingFixture.newType("sentence_correct")
+        let ids = q.passage?.paragraphs.flatMap { $0.sentences.map(\.id) } ?? []
+        let firstID = try #require(ids.first)
+        let lastID = try #require(ids.last)
+        let first = try #require(PassageText.place(of: firstID, in: q))
+        let last = try #require(PassageText.place(of: lastID, in: q))
+        #expect(first.paragraph == 0 && last.paragraph == 0)
+        #expect(first.fraction > 0 && first.fraction < 0.3)
+        #expect(last.fraction > 0.7 && last.fraction < 1)
+        #expect(PassageText.place(of: "unknown", in: q) == nil)
+    }
+
     @Test func decodeAndHasValue() throws {
         let fraction = try TrainingFixture.newType("fraction_reduced")
         let answer = AnswerFormat.draftAnswer(fraction, ["1", "2"])

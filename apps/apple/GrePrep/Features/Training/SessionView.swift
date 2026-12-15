@@ -75,6 +75,15 @@ private struct TrainingSessionContent: View {
     @State private var pastExplanation = false
     /// Фокус в поле числа: пока он там, буквы, стрелки и Return — поля, а не сессии.
     @State private var inputFocused = false
+    /// Куда прокрутить текст после выбора предложения стрелкой: выбранное с клавиатуры должно быть видно.
+    @State private var sentenceScroll: SentenceScroll?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    struct SentenceScroll: Equatable {
+        let id: String
+        let fraction: Double
+        let serial: Int
+    }
 
     /// Клавиши — только у незаконченной сессии: на итоге и «Время вышло» Return не запускает «Повторить» сам (веб
     /// тоже их там не слушает). Пока фокус в поле числа, клавиши — его: буквы и стрелки идут в поле, Return — его
@@ -149,6 +158,12 @@ private struct TrainingSessionContent: View {
                 let s = model.screen, s.format == .passage, !s.revealed
             else { return .ignored }
             model.moveSentence(press.key == .downArrow ? 1 : -1)
+            if let selected = model.screen?.selection.first, let place = PassageText.place(of: selected, in: s.question)
+            {
+                sentenceScroll = .init(
+                    id: PassageText.paragraphID(place.paragraph), fraction: place.fraction,
+                    serial: (sentenceScroll?.serial ?? 0) + 1)
+            }
             return .handled
         }
         .task(id: runsClock && model.hasTimer && scenePhase == .active) {
@@ -282,11 +297,21 @@ private struct TrainingSessionContent: View {
     }
 
     private func content(_ s: SessionModel.Screen, wide: Bool, frame: CGFloat) -> some View {
-        ScrollView {
-            layout(s, wide: wide).padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s20)
-                .frame(maxWidth: frame).frame(maxWidth: .infinity, alignment: .top)
+        ScrollViewReader { proxy in
+            ScrollView {
+                layout(s, wide: wide).padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s20)
+                    .frame(maxWidth: frame).frame(maxWidth: .infinity, alignment: .top)
+            }
+            .scrollBounceBehavior(.basedOnSize).accessibilityIdentifier("session.content")
+            .onChange(of: sentenceScroll) { _, target in
+                // Абзац ставится так, что его точка на доле `fraction` совпадает с той же долей окна: середина
+                // выбранного предложения оказывается на экране и в абзаце выше экрана.
+                guard let target else { return }
+                withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) {
+                    proxy.scrollTo(target.id, anchor: UnitPoint(x: 0, y: target.fraction))
+                }
+            }
         }
-        .scrollBounceBehavior(.basedOnSize).accessibilityIdentifier("session.content")
         // Новый вопрос начинается сверху; разбор добавляется рядом с условием без принудительной прокрутки.
         .id("question-\(s.position)")
     }

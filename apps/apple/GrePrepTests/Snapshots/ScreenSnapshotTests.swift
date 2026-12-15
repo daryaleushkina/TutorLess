@@ -842,6 +842,43 @@ struct ScreenSnapshotTests {
                 NavigationStack { TrainingSessionView(model: model, keyboardAvailable: Self.snapshotHasKeyboard) },
                 named: "training-mac-keyboard")
         }
+
+        /// Выбор предложения с клавиатуры (обзор интерфейса 3б-1): ↓ без выбора — первое, ↑ ↓ — соседние, Return
+        /// проверяет; буквы здесь ничего не выбирают.
+        @Test("клавиши выбора предложения в окне Mac")
+        func trainingMacSentenceKeys() async throws {
+            let model = try await sessionModel(try TrainingFixture.newType("sentence_correct"))
+            let controller = NSHostingController(rootView: NavigationStack { TrainingSessionView(model: model) })
+            let window = NSWindow(
+                contentRect: NSRect(x: -2000, y: -2000, width: 1100, height: 760),
+                styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.contentViewController = controller
+            window.makeKeyAndOrderFront(nil)
+            defer { window.orderOut(nil) }
+            await eventually { window.firstResponder.map { $0 !== window } == true }
+            func key(_ scalar: Int, code: UInt16) throws {
+                let characters = String(UnicodeScalar(scalar).map(Character.init) ?? " ")
+                let event = try #require(
+                    NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+                        keyCode: code))
+                window.sendEvent(event)
+            }
+            try key(Int(Character("a").asciiValue ?? 0), code: 0)
+            try key(NSDownArrowFunctionKey, code: 125)
+            await eventually { model.screen?.selection == ["s1"] }
+            try key(NSDownArrowFunctionKey, code: 125)
+            await eventually { model.screen?.selection == ["s2"] }
+            try key(NSUpArrowFunctionKey, code: 126)
+            await eventually { model.screen?.selection == ["s1"] }
+            try key(NSDownArrowFunctionKey, code: 125)
+            await eventually { model.screen?.selection == ["s2"] }
+            try key(13, code: 36)
+            await eventually { model.screen?.revealed == true }
+            #expect(AnswerFormat.isCorrect(model.screen!.question, model.screen?.answer))
+        }
     #endif
 
     /// Симулятор может сам подключить клавиатуру при первом окне. Эталон задаёт её явно:

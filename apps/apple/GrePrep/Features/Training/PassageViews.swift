@@ -30,6 +30,7 @@ struct PassageText: View {
                         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("passage.paragraph.\(index)")
                     sentences(paragraph)
                 }
+                .id(Self.paragraphID(index))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -127,12 +128,30 @@ struct PassageText: View {
                 // подпись ближе к рамке соседнего и не понять, к какому она относится.
                 let label = state == .wrong ? String("ваше", locale: chrome) : String("верное", locale: chrome)
                 interpolation.appendInterpolation(
-                    Text(verbatim: "\u{00A0}" + label + "\u{00A0}").font(.gp(type.caption, scale: textScale)).fontWeight(.semibold)
+                    Text(verbatim: "\u{00A0}" + label + "\u{00A0}").font(.gp(type.caption, scale: textScale))
+                        .fontWeight(.semibold)
                         .foregroundStyle(state == .wrong ? Color(.wrong) : Color(.right))
                         .customAttribute(SentenceMark(index: index, state: state)))
             }
         }
         return Text(LocalizedStringKey(stringInterpolation: interpolation))
+    }
+
+    /// Якорь прокрутки абзаца.
+    nonisolated static func paragraphID(_ index: Int) -> String { "passage.paragraph.scroll.\(index)" }
+
+    /// Где предложение в тексте: абзац и доля его текста до середины предложения. Высота строк одинакова, поэтому доля
+    /// знаков почти совпадает с долей высоты абзаца — по ней прокрутка ставит предложение в видимую часть даже у абзаца
+    /// выше экрана.
+    nonisolated static func place(of sentenceID: String, in question: Question) -> (paragraph: Int, fraction: Double)? {
+        for (index, paragraph) in (question.passage?.paragraphs ?? []).enumerated() {
+            guard let target = paragraph.sentences.firstIndex(where: { $0.id == sentenceID }) else { continue }
+            let lengths = paragraph.sentences.map { $0.text.count + 1 }
+            let total = max(1, lengths.reduce(0, +))
+            let before = lengths[..<target].reduce(0, +)
+            return (index, (Double(before) + Double(lengths[target]) / 2) / Double(total))
+        }
+        return nil
     }
 
     private static func sentence(_ url: URL, in paragraph: Components.Schemas.PassageParagraph) -> String? {
