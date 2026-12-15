@@ -1,10 +1,15 @@
 package migrations_test
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // 00027: раскладки — версии. Перенос: форма и попытки с той же раскладкой делят версию, попытки с прежней раскладкой —
 // свою, попытка без копии — пустую. Попытка прежней сборки (без layout_id) получает действующую версию формы; версия
-// неизменна и принадлежит своей форме. Откат возвращает копию попыткам, созданным без неё.
+// неизменна и принадлежит своей форме. Раскладку, записанную кем угодно (импорт прежней сборки пишет только
+// mock_form_items), база при коммите снимает новой версией — если она изменилась. Откат возвращает копию попыткам,
+// созданным без неё.
 func TestMockFormLayoutsMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -90,6 +95,55 @@ func TestMockFormLayoutsMigration(t *testing.T) {
 	fails("23001", `DELETE FROM mock_form_layouts WHERE form_id = 'other'`)
 	fails("23503", `UPDATE mock_forms SET layout_id = `+current+` WHERE id = 'other'`)
 	fails("23503", `UPDATE mock_attempts SET layout_id = 4 WHERE id = '`+same+`'`)
+
+	// Импорт прежней сборки (только mock_form_items) во время создания её попытки: попытка берёт версию из снимка своего
+	// оператора — той раскладки, которую копирует, а форма после коммита импорта — новую версию.
+	exec(`UPDATE mock_attempts SET finished_at = now() WHERE id = '` + legacy + `'`)
+	const racer = "00000000-0000-4000-8000-0000000000c6"
+	created := make(chan error, 1)
+	go func() {
+		_, err := pool.Exec(ctx, `INSERT INTO mock_attempts (id, user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
+			SELECT '`+racer+`', '`+user+`', 'mfl', 'verbal', 'pp1-community', 'ets-2026-27', 'Claim.', 'Write.', now() FROM pg_sleep(1)`)
+		created <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	reimport := func(second string) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		for _, q := range []string{
+			`DELETE FROM mock_form_items WHERE form_id = 'mfl'`,
+			`INSERT INTO mock_form_items (form_id, measure, stage, position, question_id)
+				VALUES ('mfl', 'verbal', 's1', 0, '` + q1 + `'), ('mfl', 'verbal', 's1', 1, '` + second + `')`,
+		} {
+			if _, err := tx.Exec(ctx, q); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reimport(q3)
+	if err := <-created; err != nil {
+		t.Fatal(err)
+	}
+	reimported := text(`SELECT layout_id::text FROM mock_forms WHERE id = 'mfl'`)
+	if layoutOf(racer) != current || itemsOf(reimported) != q1+","+q3 {
+		t.Fatalf("attempt during an import on %s (want %s); form after it on %s (%s)", layoutOf(racer), current, reimported, itemsOf(reimported))
+	}
+	// Та же раскладка заново — версия прежняя; раскладка новой формы — её первая версия.
+	reimport(q3)
+	if got := text(`SELECT layout_id::text FROM mock_forms WHERE id = 'mfl'`); got != reimported {
+		t.Fatalf("an unchanged layout got version %s, want %s", got, reimported)
+	}
+	exec(`INSERT INTO mock_form_items (form_id, measure, stage, position, question_id) VALUES ('other', 'verbal', 's1', 0, '` + q2 + `')`)
+	if l := text(`SELECT coalesce(layout_id::text, '') FROM mock_forms WHERE id = 'other'`); itemsOf(l) != q2 {
+		t.Fatalf("new form layout %q (%s)", l, itemsOf(l))
+	}
 
 	if _, err := provider.DownTo(ctx, 26); err != nil {
 		t.Fatalf("down: %v", err)

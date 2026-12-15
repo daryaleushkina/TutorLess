@@ -1,6 +1,6 @@
 -- Шкала пересчёта и издание перцентилей — версии: попытка помнит id своей шкалы и издания, и её итог считается по ним
--- и через год. Поэтому строки версии не меняют и не удаляют: поправка — новая версия с новым id, а у прежней меняется
--- только флаг active. Сервер держит версии в памяти по id (ревью s2b п. 30: закрытие последней части и итог читали
+-- и через год. Поэтому строки версии не меняют и не удаляют, а опубликованную версию (действующую или уже в попытке)
+-- и не дополняют: поправка — новая версия с новым id, она наполняется до включения, у прежней меняется только active. Сервер держит версии в памяти по id (ревью s2b п. 30: закрытие последней части и итог читали
 -- 117 строк шкалы, итог — ещё 94 строки перцентилей, на каждый запрос); правило записано в базе, чтобы память не
 -- разошлась с ней.
 
@@ -24,6 +24,33 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
+-- Наполнение — только до публикации: версию, которую сервер мог прочитать (действующую — по ней создаются попытки,
+-- или уже записанную в попытку), не дополняют — в памяти осталась бы неполная таблица.
+-- +goose StatementBegin
+CREATE FUNCTION score_version_unpublished() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  published boolean;
+BEGIN
+  -- Ветки — отдельными операторами: у строки каждой таблицы своё поле версии.
+  IF TG_TABLE_NAME = 'score_conversions' THEN
+    published := EXISTS (SELECT 1 FROM score_scales WHERE id = NEW.scale AND active)
+              OR EXISTS (SELECT 1 FROM mock_attempts WHERE scale = NEW.scale);
+  ELSE
+    published := EXISTS (SELECT 1 FROM score_percentile_editions WHERE id = NEW.edition AND active)
+              OR EXISTS (SELECT 1 FROM mock_attempts WHERE percentile_edition = NEW.edition);
+  END IF;
+  IF published THEN
+    RAISE EXCEPTION '% is versioned: a published version is not extended, add a new version', TG_TABLE_NAME
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER score_conversions_unpublished BEFORE INSERT ON score_conversions
+  FOR EACH ROW EXECUTE FUNCTION score_version_unpublished();
+CREATE TRIGGER score_percentiles_unpublished BEFORE INSERT ON score_percentiles
+  FOR EACH ROW EXECUTE FUNCTION score_version_unpublished();
+
 CREATE TRIGGER score_conversions_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON score_conversions
   FOR EACH STATEMENT EXECUTE FUNCTION version_rows_immutable();
 CREATE TRIGGER score_percentiles_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON score_percentiles
@@ -38,6 +65,9 @@ CREATE TRIGGER score_percentile_editions_only_active BEFORE UPDATE ON score_perc
   FOR EACH ROW EXECUTE FUNCTION version_rows_only_active();
 
 -- +goose Down
+DROP TRIGGER score_percentiles_unpublished ON score_percentiles;
+DROP TRIGGER score_conversions_unpublished ON score_conversions;
+DROP FUNCTION score_version_unpublished();
 DROP TRIGGER score_percentile_editions_only_active ON score_percentile_editions;
 DROP TRIGGER score_scales_only_active ON score_scales;
 DROP TRIGGER score_percentile_editions_immutable ON score_percentile_editions;

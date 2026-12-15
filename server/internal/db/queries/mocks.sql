@@ -189,7 +189,8 @@ SELECT measure, score::integer AS score, percentile FROM score_percentiles
 WHERE edition = $1 AND measure IN ('verbal', 'quant');
 
 -- Форма пробника (greprep import-mock-form): строка формы и раскладка целиком. Раскладку начатых попыток это не
--- меняет — у них своя версия (SnapshotMockFormLayout). Статус только повышается из draft, как у заданий.
+-- меняет — у них своя версия (её пишет база при коммите, миграция 00027). Статус только повышается из draft, как у
+-- заданий.
 -- name: UpsertMockForm :execrows
 INSERT INTO mock_forms (id, exam_id, title, position, status, essay_claim, essay_instructions)
 VALUES (sqlc.arg(id), sqlc.arg(exam_id), sqlc.arg(title), sqlc.arg(position), sqlc.arg(status), sqlc.arg(essay_claim), sqlc.arg(essay_instructions))
@@ -209,26 +210,6 @@ DELETE FROM mock_form_items WHERE form_id = $1;
 
 -- name: InsertMockFormItem :exec
 INSERT INTO mock_form_items (form_id, measure, stage, position, question_id) VALUES ($1, $2, $3, $4, $5);
-
--- Новая версия раскладки — если действующая раскладка формы отличается от её версии (или версии ещё нет); иначе
--- ничего. Версия неизменна: новые попытки берут новую, начатые доживают на своей.
--- name: SnapshotMockFormLayout :execrows
-WITH changed AS (
-  SELECT f.id FROM mock_forms f
-  WHERE f.id = sqlc.arg(form_id) AND (f.layout_id IS NULL OR EXISTS (
-    (SELECT measure, stage, position, question_id FROM mock_form_items WHERE form_id = f.id
-     EXCEPT SELECT measure, stage, position, question_id FROM mock_layout_items WHERE layout_id = f.layout_id)
-    UNION ALL
-    (SELECT measure, stage, position, question_id FROM mock_layout_items WHERE layout_id = f.layout_id
-     EXCEPT SELECT measure, stage, position, question_id FROM mock_form_items WHERE form_id = f.id)))
-), layout AS (
-  INSERT INTO mock_form_layouts (form_id) SELECT id FROM changed RETURNING id, form_id
-), items AS (
-  INSERT INTO mock_layout_items (layout_id, measure, stage, position, question_id)
-  SELECT l.id, i.measure, i.stage, i.position, i.question_id
-  FROM layout l JOIN mock_form_items i ON i.form_id = l.form_id
-)
-UPDATE mock_forms f SET layout_id = l.id FROM layout l WHERE f.id = l.form_id;
 
 -- Статус формы напрямую — только для набора разработки (seed-dev возвращает, retire-dev-seed снимает).
 -- name: SetMockFormStatus :execrows

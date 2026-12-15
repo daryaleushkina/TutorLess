@@ -2,9 +2,9 @@ package migrations_test
 
 import "testing"
 
-// Шкала и издание перцентилей — неизменяемые версии: строки не меняют и не удаляют (даже пустым оператором), у версии
-// меняется только active, новая версия добавляется. Сервер держит версии в памяти по id — на этом правиле. Откат
-// убирает триггеры.
+// Шкала и издание перцентилей — неизменяемые версии: строки не меняют и не удаляют (даже пустым оператором),
+// опубликованную версию (действующую или уже в попытке) не дополняют, у версии меняется только active, новая версия
+// наполняется до включения. Сервер держит версии в памяти по id — на этом правиле. Откат убирает триггеры.
 func TestScoreVersionsMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -30,13 +30,24 @@ func TestScoreVersionsMigration(t *testing.T) {
 		fails(restrict, q)
 	}
 
-	// Смена действующей версии — только флагом, и новая версия добавляется целиком.
+	// Действующую версию не дополняют.
+	fails(restrict, `INSERT INTO score_conversions (scale, measure, tier, raw, scaled) VALUES ('pp1-community', 'verbal', 'medium', 0, 130)`)
+	fails(restrict, `INSERT INTO score_percentiles (edition, measure, score, percentile) VALUES ('ets-2026-27', 'verbal', 129.5, 1)`)
+	// Новая версия наполняется до включения; смена действующей — только флагом.
+	exec(`INSERT INTO score_conversions (scale, measure, tier, raw, scaled) VALUES ('sv-unused', 'verbal', 'easy', 0, 130)`)
+	exec(`INSERT INTO score_percentiles (edition, measure, score, percentile) VALUES ('sv-unused', 'verbal', 130, 1)`)
 	exec(`UPDATE score_scales SET active = false WHERE id = 'pp1-community'`)
 	exec(`UPDATE score_scales SET active = true WHERE id = 'sv-unused'`)
-	exec(`INSERT INTO score_conversions (scale, measure, tier, raw, scaled) VALUES ('sv-unused', 'verbal', 'easy', 0, 130)`)
 	exec(`UPDATE score_percentile_editions SET active = false WHERE id = 'ets-2026-27'`)
 	exec(`UPDATE score_percentile_editions SET active = true WHERE id = 'sv-unused'`)
-	exec(`INSERT INTO score_percentiles (edition, measure, score, percentile) VALUES ('sv-unused', 'verbal', 130, 1)`)
+	fails(restrict, `INSERT INTO score_conversions (scale, measure, tier, raw, scaled) VALUES ('sv-unused', 'verbal', 'easy', 1, 130)`)
+	// Снятая версия, записанная в попытку, — тоже опубликована: её мог прочитать итог.
+	exec(`INSERT INTO users (id, name) VALUES ('00000000-0000-4000-8000-0000000000d1', 'Ученик')`)
+	exec(`INSERT INTO mock_forms (id, exam_id, title, position, essay_claim, essay_instructions) VALUES ('sv', 'gre', 'Form', 900, 'Claim.', 'Write.')`)
+	exec(`INSERT INTO mock_attempts (user_id, form_id, scope, scale, percentile_edition, essay_claim, essay_instructions, started_at)
+		VALUES ('00000000-0000-4000-8000-0000000000d1', 'sv', 'essay', 'pp1-community', 'ets-2026-27', 'Claim.', 'Write.', now())`)
+	fails(restrict, `INSERT INTO score_conversions (scale, measure, tier, raw, scaled) VALUES ('pp1-community', 'verbal', 'medium', 0, 130)`)
+	fails(restrict, `INSERT INTO score_percentiles (edition, measure, score, percentile) VALUES ('ets-2026-27', 'verbal', 129.5, 1)`)
 
 	if _, err := provider.DownTo(ctx, 25); err != nil {
 		t.Fatalf("down: %v", err)
@@ -44,7 +55,7 @@ func TestScoreVersionsMigration(t *testing.T) {
 	exec(`UPDATE score_conversions SET scaled = 131 WHERE scale = 'sv-unused'`)
 	exec(`DELETE FROM score_percentiles WHERE edition = 'sv-unused'`)
 	var left int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_proc WHERE proname IN ('version_rows_immutable', 'version_rows_only_active')`).Scan(&left); err != nil || left != 0 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_proc WHERE proname IN ('version_rows_immutable', 'version_rows_only_active', 'score_version_unpublished')`).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("after down: %d functions left, %v", left, err)
 	}
 }
