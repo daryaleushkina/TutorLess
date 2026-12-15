@@ -79,7 +79,6 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#109](https://github.com/daryaleushkina/TutorLess/issues/109) Apple: ошибки старта на главной тренировки не объявляются диктору
 - [#113](https://github.com/daryaleushkina/TutorLess/issues/113) Веб: лишний выбор в «несколько ответов» — отказ с напоминанием, как в SE
 - [#114](https://github.com/daryaleushkina/TutorLess/issues/114) Сайт: после «Проверить» вопрос переезжает из колонки по центру в левую колонку
-- [#115](https://github.com/daryaleushkina/TutorLess/issues/115) Android: тренировка на планшете — две колонки, как на сайте
 - [#117](https://github.com/daryaleushkina/TutorLess/issues/117) Android: английский текст задания TalkBack читает русским голосом
 - [#120](https://github.com/daryaleushkina/TutorLess/issues/120) Android: кольцо фокуса color.focus у кнопок — с клавиатуры фокус почти не виден
 - [#121](https://github.com/daryaleushkina/TutorLess/issues/121) Английские тексты тренировки: «flagged» на вебе и «marked» в приложениях
@@ -95,3 +94,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#132](https://github.com/daryaleushkina/TutorLess/issues/132) Apple iPad: клавиши сессии тренировки не доходят до неё — буквы, ← →, Return, ↑ ↓
 - [#133](https://github.com/daryaleushkina/TutorLess/issues/133) Таблица DI: у частично видимого столбца заголовок на месте, а числа за краем — столбец читается пустым
 - [#134](https://github.com/daryaleushkina/TutorLess/issues/134) Вердикт в несколько строк: значок стоит по центру блока, а не у первой строки
+- [#140](https://github.com/daryaleushkina/TutorLess/issues/140) Android планшет: «Выбор предложения» одной колонкой по центру, а на сайте и Apple — вопрос с текстом слева, разбор справа
