@@ -61,6 +61,10 @@
 	handle_errors {
 		import security_headers
 		header Cache-Control "no-store"
+		# Ошибка после file_server уносила бы заголовки сжатого файла: Caddy ставит Content-Encoding и Content-Length
+		# раньше, чем отказывает в методе (405 на POST), а тело здесь — несжатый текст ошибки (обзор D3).
+		header -Content-Encoding
+		header -Content-Length
 		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 	handle {

@@ -8,9 +8,18 @@ set -eu
 base=http://localhost:8080
 web=/opt/tutorless/test/current/web
 install -d -m 755 "$web/assets" /opt/tutorless/test/assets
-install -d -m 700 /run/caddy
+# Папка сокета администрирования — такой, какой её создаст systemd по вставке в юнит (caddy.service.conf): убранная
+# или переименованная папка уронит запуск Caddy ниже — сокет из Caddyfile открыть будет негде (обзор D3).
+runtime_dir="$(sed -n 's/^RuntimeDirectory=//p' /src/caddy.service.conf)"
+runtime_mode="$(sed -n 's/^RuntimeDirectoryMode=//p' /src/caddy.service.conf)"
+if [ -z "$runtime_dir" ] || [ "$runtime_mode" != 0700 ]; then
+  echo "check-server: Caddy — во вставке в юнит нет RuntimeDirectory или права не 0700: сокет увидят чужие" >&2
+  exit 1
+fi
+install -d -m "$runtime_mode" "/run/$runtime_dir"
 printf 'app\n' >"$web/index.html"
 printf 'landing-ru\n' >"$web/landing.html"
+printf 'brotli\n' >"$web/landing.html.br"
 printf 'landing-en\n' >"$web/landing-en.html"
 printf 'plain\n' >"$web/assets/app-AbCd1234.js"
 # Содержимое .br Caddy не распаковывает — отдаёт как есть с Content-Encoding: br; по нему и видно, какой файл ушёл.
@@ -83,6 +92,16 @@ expect "файл сборки — сжатый заранее" "$r" '^brotli$'
 expect "файл сборки — навсегда" "$r" '^cache-control: public, max-age=31536000, immutable$'
 r="$(get "$base/assets/app-AbCd1234.js")"
 expect "файл сборки без br" "$r" '^plain$'
+# Не GET к файлу: Caddy file_server ставит заголовки сжатого файла раньше, чем отказывает в методе (обзор D3) —
+# ошибка не должна унести их с собой: клиент стал бы распаковывать текст ошибки.
+for path in /assets/app-AbCd1234.js /; do
+  r="$(get -X POST -H 'Accept-Encoding: br, zstd' "$base$path")"
+  expect "POST $path — 405" "$r" '^HTTP/1.1 405 '
+  expect "POST $path — Allow" "$r" '^allow: GET, HEAD$'
+  reject "POST $path — заголовки сжатого файла" "$r" '^content-encoding:'
+  expect "POST $path — текст ошибки" "$r" '^405 Method Not Allowed$'
+  reject "POST $path — длина сжатого файла" "$r" '^content-length: 7$'
+done
 r="$(get "$base/assets/gone-AbCd1234.js")"
 expect "нет файла — 404" "$r" '^HTTP/1.1 404 '
 expect "ошибка — HSTS" "$r" '^strict-transport-security: '

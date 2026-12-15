@@ -331,18 +331,20 @@ if [ ! -f /etc/caddy/stage-dev-auth ]; then
 fi
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 # Вставка в юнит (папка сокета API администрирования) действует только после перезапуска: reload по новой настройке
-# искал бы сокет, которого у работающего Caddy ещё нет. Поэтому её смена — перезапуск (секунда без сайта), иначе —
-# перечитать настройку без обрыва запросов.
+# искал бы сокет, которого у работающего Caddy ещё нет. Поэтому её смена — перезапуск (секунда без сайта), и он же,
+# если сокета нет (прошлый bootstrap оборвался между вставкой и перезапуском, обзор D3); иначе — перечитать настройку
+# без обрыва запросов.
 caddy_unit=/etc/systemd/system/caddy.service.d/tutorless.conf
 restart_caddy=no
 if ! cmp -s "$here/caddy.service.conf" "$caddy_unit"; then
   install -d -m 755 "${caddy_unit%/*}"
   install -m 644 "$here/caddy.service.conf" "$caddy_unit"
-  systemctl daemon-reload
   restart_caddy=yes
 fi
 systemctl enable caddy >/dev/null
-if [ "$restart_caddy" = yes ]; then
+if [ "$restart_caddy" = yes ] || [ ! -S /run/caddy/admin.sock ]; then
+  # daemon-reload — и при повторе: обрыв мог прийтись между вставкой и ним, и без него нет папки сокета.
+  systemctl daemon-reload
   systemctl restart caddy
 else
   systemctl reload-or-restart caddy
