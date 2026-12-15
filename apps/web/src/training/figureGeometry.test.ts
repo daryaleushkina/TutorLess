@@ -16,7 +16,7 @@ const cases = z.object({
   labels: z.array(z.object({ name: z.string(), text: z.string(), limit: z.number().optional(), lines: z.array(z.string()) })),
   keep: z.array(z.object({ text: z.string(), repeat: z.int().positive(), limit: z.number().optional() })),
   positions: z.array(z.object({ name: z.string(), positions: numbers, top: z.number(), bottom: z.number(), gap: z.number(), placed: numbers })),
-  lineLabels: z.object({ metrics: lineMetrics, cases: z.array(lineMetrics.partial().extend({ name: z.string(), points: numbers, placed: numbers }).strict()) }).strict(),
+  lineLabels: z.object({ metrics: lineMetrics, cases: z.array(lineMetrics.partial().extend({ name: z.string(), points: numbers, own: z.array(z.array(z.tuple([z.number(), z.number()]))).optional(), placed: numbers }).strict()) }).strict(),
   valid: z.array(z.object({ name: z.string(), categories: z.array(z.string()), series: z.array(numbers), valid: z.boolean() })),
 }).strict().parse(JSON.parse(readFileSync(new URL('../../../../api/conformance/figure-geometry.json', import.meta.url), 'utf8')));
 
@@ -47,7 +47,7 @@ describe('figure geometry (api/conformance/figure-geometry.json)', () => {
     expect(lines.every((line) => figureLabelUnits(line) <= (c.limit ?? 18))).toBe(true);
   });
   test.each(cases.positions)('подписи точек: $name', (c) => expect(figureLabelPositions(c.positions, c.top, c.bottom, c.gap)).toEqual(c.placed));
-  test.each(cases.lineLabels.cases)('подписи линий у маркеров: $name', ({ name: _, points, placed, ...metrics }) => expect(figureLineLabels(points, { ...cases.lineLabels.metrics, ...metrics })).toEqual(placed));
+  test.each(cases.lineLabels.cases)('подписи линий у маркеров: $name', ({ name: _, points, placed, own, ...metrics }) => expect(figureLineLabels(points, { ...cases.lineLabels.metrics, ...metrics }, own)).toEqual(placed));
   test.each(cases.valid)('рисуется: $name', (c) => expect(validFigure(figure(c.categories, c.series))).toBe(c.valid));
 });
 

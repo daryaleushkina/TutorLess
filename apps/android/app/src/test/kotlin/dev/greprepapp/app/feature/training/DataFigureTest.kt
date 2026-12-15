@@ -1,6 +1,11 @@
 package dev.greprepapp.app.feature.training
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
@@ -8,17 +13,22 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import dev.greprepapp.api.models.DataFigure
 import dev.greprepapp.api.models.DataSeries
 import dev.greprepapp.app.testing.createAppComposeRule
 import dev.greprepapp.design.GpTheme
+import greprep.design.GpLightColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,6 +36,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 import dev.greprepapp.app.testing.NewQuestionFixtures as Q
 
 /** Карточка рисунка вне экрана сессии: пределы договора и то, что слышит диктор. */
@@ -127,6 +139,82 @@ class DataFigureTest {
         assertEquals(frame, left("Monday"), 0.5f)
         assertEquals(frame, left("Day"), 0.5f)
         assertEquals(number - range.value(), left("Depot 1 — weekly parcels"), 0.5f)
+    }
+
+    // Решение Даши 15.12.2026: прокрутка таблицы прилипает к началам столбцов — после броска, после стрелки и в крайнем
+    // положении столбец встаёт ровно за закреплённым, а не наполовину под ним.
+    @Test fun tableScrollingStopsAtColumnStarts() {
+        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
+
+        fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+        val pinnedRight = cell("Day").positionInRoot.x + cell("Day").size.width
+        val headers = Q.wideTable.series.map { it.label }
+
+        fun offset() =
+            compose
+                .onNodeWithTag("figure.scroll")
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.HorizontalScrollAxisRange]
+                .value()
+
+        fun assertAligned(step: String) {
+            compose.waitForIdle()
+            assertTrue("$step: прокрутка ${offset()}", offset() > 0f)
+            val starts = headers.map { cell(it).positionInRoot.x }
+            assertTrue("$step: начала столбцов $starts, край закреплённого $pinnedRight", starts.any { abs(it - pinnedRight) < 1f })
+        }
+        val frame = compose.onNodeWithTag("figure.scroll")
+        // Короткий медленный жест не дотягивает до середины столбца — прокрутка возвращается к началу.
+        frame.performTouchInput { swipeLeft(startX = centerX, endX = centerX - width / 10, durationMillis = 600) }
+        compose.waitForIdle()
+        assertEquals(0f, offset())
+        frame.performTouchInput { swipeLeft(startX = right - 1f, endX = left + width / 5, durationMillis = 600) }
+        assertAligned("бросок")
+        frame.performSemanticsAction(SemanticsActions.RequestFocus)
+        frame.performKeyInput { pressKey(Key.DirectionRight) }
+        assertAligned("стрелка")
+        frame.performSemanticsAction(SemanticsActions.ScrollBy) { it(Float.MAX_VALUE, 0f) }
+        assertAligned("конец")
+    }
+
+    // Любое число можно увидеть целиком: столбец не шире того, что видно рядом с закреплённым (внешнее ревью).
+    @Test fun aNumberColumnFitsBesideThePinnedOne() {
+        val long =
+            Q.wideTable.copy(
+                categories = listOf("Synthetic category with a very long name", "B", "C"),
+                series = listOf(DataSeries("n", "N", listOf(9007199254740991.0, 1.0, 2.0)), DataSeries("m", "M", listOf(1.0, 2.0, 3.0))),
+            )
+        compose.setContent { GpTheme(darkTheme = false) { Box(Modifier.width(300.dp)) { DataFigureCard(long) } } }
+        val frame =
+            compose
+                .onNodeWithTag("figure.scroll")
+                .fetchSemanticsNode()
+                .size.width
+        val pinned =
+            compose
+                .onNode(hasText(long.categories[0]) and hasTestTag("figure.cell"))
+                .fetchSemanticsNode()
+                .size.width
+        val number =
+            compose
+                .onNode(hasText("9007199254740991") and hasTestTag("figure.cell"))
+                .fetchSemanticsNode()
+                .size.width
+        assertTrue("столбец $number при рамке $frame и закреплённом $pinned", number <= frame - pinned)
+    }
+
+    // До первого замера ScrollState считает, что листать есть куда; таблица, которая помещается, не мелькает тенью
+    // в первом кадре (внешнее ревью).
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun aFittingTableShowsNoShadowOnItsFirstFrame() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.parcelsTable) } }
+        compose.mainClock.advanceTimeByFrame()
+        val image = compose.onNodeWithTag("figure.scroll").captureToImage().toPixelMap()
+        val surface = GpLightColors.surface
+        val edge = image[image.width - 1, image.height / 2]
+        assertEquals("край ${edge.toArgb().toUInt().toString(16)}", surface.toArgb(), edge.toArgb())
     }
 
     // Длинные подписи строк не съедают узкую рамку: закреплённый столбец не шире её половины.

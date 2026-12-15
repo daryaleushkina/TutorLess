@@ -86,6 +86,7 @@ class FigureGeometryTest {
         val name: String,
         val points: List<Double>,
         val placed: List<Double>,
+        val own: List<List<List<Double>>> = emptyList(),
         val above: Double? = null,
         val below: Double? = null,
         val ascent: Double? = null,
@@ -191,7 +192,8 @@ class FigureGeometryTest {
                     bottom = pick(case.bottom, base.bottom),
                     gap = pick(case.gap, base.gap),
                 )
-            assertEquals(case.name, case.placed, FigureGeometry.lineLabels(case.points, metrics))
+            val own = case.own.map { spans -> spans.map { (start, end) -> start to end } }
+            assertEquals(case.name, case.placed, FigureGeometry.lineLabels(case.points, metrics, own))
         }
     }
 

@@ -9,18 +9,20 @@
 .legend line, .line { stroke: currentColor; stroke-width: calc(var(--size-hairline) * 2); fill: none; stroke-linejoin: round; }
 .fontMetric { position: absolute; width: 1em; height: 1em; font: var(--font-caption); visibility: hidden; pointer-events: none; }
 .frame { position: relative; min-width: 0; max-width: 100%; }
-/* Затухание у края, за которым ещё есть данные: полосы прокрутки нет ни в мобильном вебе, ни в Telegram, и столбец за
-   краем рамки легко не заметить (#116; решение Даши 15.12.2026 — только затухание, без подписи «листается»). Слой —
-   поверх рамки, а не маской на ней: маска срезала бы и рамку фокуса. У таблицы левое затухание — у закреплённого
-   столбца (ниже), край рамки там всегда занят им. */
+/* Знак у края, за которым ещё есть данные: полосы прокрутки нет ни в мобильном вебе, ни в Telegram, и столбец за краем
+   рамки легко не заметить (#116). У графика — затухание к фону карточки (решение Даши 15.12.2026, без подписи
+   «листается»), у таблицы — тень у края (её решение после обзора интерфейса: край часто приходится на пустое поле
+   ячейки, где затухание не видно, а числа под ним бледнеют и читаются неверно). Слой — поверх рамки, а не маской на
+   ней: маска срезала бы и рамку фокуса. У таблицы левая тень — у закреплённого столбца (ниже), край рамки занят им. */
 .frame::before, .frame::after, .scroll th:first-child::after { content: ''; position: absolute; top: 0; bottom: 0; width: var(--space-24); pointer-events: none; opacity: 0; transition: opacity var(--motion-duration-press) var(--motion-easing-out); }
 /* Над рамкой явно: .scroll — свой контекст наложения (isolation), а ::before идёт в дереве раньше неё и иначе лёг бы под
    график (внешнее ревью). */
 .frame::before, .frame::after { z-index: 1; }
 .frame::before { left: 0; background: linear-gradient(to right, var(--color-surface), transparent); }
 .frame::after { right: 0; background: linear-gradient(to left, var(--color-surface), transparent); }
+.frame[data-figure-kind='table']::after { width: var(--space-12); background: linear-gradient(to left, var(--color-line-strong), transparent); }
 .frame[data-fade-start]:not([data-figure-kind='table'])::before, .frame[data-fade-end]::after, .frame[data-fade-start] .scroll th:first-child::after { opacity: 1; }
-.scroll { --figure-frame: 100vw; /* ширину рамки задаёт style после замера, здесь — запасное */ position: relative; isolation: isolate; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; border-radius: calc(var(--radius-s) / 2); font: var(--font-body); }
+.scroll { --figure-frame: 100vw; --figure-pinned: 0px; --figure-last-width: 0px; /* замеры задаёт DataFigure, здесь — запасные */ position: relative; isolation: isolate; min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; border-radius: calc(var(--radius-s) / 2); font: var(--font-body); }
 .chart { display: block; }
 .grid line { stroke: var(--color-line); stroke-width: var(--size-hairline); }
 .zero { stroke: var(--color-line-strong); stroke-width: var(--size-hairline); }
@@ -34,16 +36,22 @@
 /* Пунктир ряда задан на всей группе ради линии; контур маркера остаётся сплошным, иначе фигура рвётся. */
 .marker { fill: var(--color-surface); stroke: currentColor; stroke-width: calc(var(--size-hairline) * 2); stroke-dasharray: none; }
 .connector { stroke: var(--color-line-strong); stroke-width: var(--size-hairline); stroke-dasharray: none; }
-.scroll table { min-width: 100%; width: max-content; border-collapse: collapse; font: var(--font-meta); color: var(--color-text-2); }
+.scroll table { min-width: 100%; width: max-content; border-collapse: separate; border-spacing: 0; font: var(--font-meta); color: var(--color-text-2); }
 .scroll th, .scroll thead th:not(:first-child), .scroll td { padding: var(--space-10) var(--space-14); border-bottom: var(--size-hairline) solid var(--color-line); min-width: calc(var(--space-48) * 2); max-width: calc(var(--space-72) * 3); overflow-wrap: anywhere; }
 .scroll th { text-align: left; font-weight: var(--font-weight-semibold); }
 .scroll thead th:not(:first-child), .scroll td { text-align: right; font-variant-numeric: tabular-nums; }
 .scroll tbody tr:last-child > * { border-bottom: 0; }
-/* Подписи строк не уезжают при прокрутке таблицы (#116). Границы остаются слитыми: Chromium и WebKit ведут линию строки
-   и под закреплённой ячейкой, а раздельные границы на дробной высоте строки (line-height 20,3 px) размываются на два
-   пикселя. Столбец не шире половины рамки — иначе на узком экране он закрыл бы числа. */
+/* Подписи строк не уезжают при прокрутке таблицы (#116). Границы раздельные: линию строки под закреплённой ячейкой рисует
+   она сама, а слитую WebKit при «Крупнее» на дробной высоте строки терял (обзор интерфейса). Закреплённый столбец не шире
+   половины рамки, остальные — не шире того, что видно рядом с ним: любое число можно увидеть целиком (внешнее ревью). */
 .scroll th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-surface); max-width: min(calc(var(--space-72) * 3), calc(var(--figure-frame) / 2)); }
-.scroll th:first-child::after { left: 100%; background: linear-gradient(to right, var(--color-surface), transparent); }
+.scroll thead th:not(:first-child), .scroll td { max-width: min(calc(var(--space-72) * 3), calc(var(--figure-frame) - var(--figure-pinned))); }
+.scroll th:first-child::after { left: 100%; width: var(--space-12); background: linear-gradient(to right, var(--color-line-strong), transparent); }
+/* Прокрутка таблицы прилипает к началам столбцов за закреплённым (решение Даши 15.12.2026): столбец не остаётся
+   наполовину под ним без заголовка и знака. Запас последнего столбца (alignTableEnd) ставит в ряд и крайнее положение. */
+.frame[data-figure-kind='table'] .scroll { scroll-snap-type: x mandatory; scroll-padding-inline-start: var(--figure-pinned); }
+.scroll thead th:not(:first-child) { scroll-snap-align: start; }
+.scroll thead th:last-child:not(:first-child) { min-width: max(calc(var(--space-48) * 2), var(--figure-last-width)); max-width: calc(var(--figure-frame) - var(--figure-pinned)); }
 @media (prefers-reduced-motion: reduce) { .frame::before, .frame::after, .scroll th:first-child::after { transition: none; } }
 .columns { display: grid; gap: var(--space-24); min-width: 0; }
 .question { min-width: 0; }

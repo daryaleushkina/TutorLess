@@ -2,7 +2,7 @@ import type { DataFigure as Figure } from '@greprep/api-client';
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useI18n } from '../i18n/i18n';
 import { useShell } from '../shellContext';
-import { figureLabel, figureLabelUnits, figureLineLabels, figureScale, figureValue, validFigure } from './figureGeometry';
+import { figureLabel, figureLabelUnits, figureLineLabels, figureScale, figureValue, validFigure, type Span } from './figureGeometry';
 import styles from './DataFigure.module.css';
 
 // Цвета графики имеют ≥ 3:1 к поверхности в обеих темах; Quant остаётся первым по R12.
@@ -35,9 +35,10 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
   const scrollId = useId();
   const frame = useRef<HTMLDivElement>(null);
   const font = useRef<HTMLSpanElement>(null);
-  const [size, setSize] = useState({ width: 0, fontSize: 0, overflow: false });
-  // Края, за которыми есть данные: там рисунок затухает к фону карточки (#116; решение Даши 15.12.2026 — только
-  // затухание, без подписи «листается»).
+  const [size, setSize] = useState({ width: 0, fontSize: 0, overflow: false, pinned: 0 });
+  // Края, за которыми есть данные (#116): у графика там затухание к фону карточки (решение Даши 15.12.2026 — без подписи
+  // «листается»), у таблицы — тень у края (её решение после обзора интерфейса: над пустым полем ячейки затухание не видно,
+  // а числа под ним бледнеют и читаются неверно).
   const [edges, setEdges] = useState({ start: false, end: false });
   const measureEdges = useCallback(() => {
     const element = frame.current;
@@ -46,15 +47,20 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
     const next = { start: element.scrollLeft > EDGE_SLACK, end: element.scrollWidth - element.clientWidth - element.scrollLeft > EDGE_SLACK };
     setEdges((previous) => previous.start === next.start && previous.end === next.end ? previous : next);
   }, []);
+  const measure = useCallback(() => {
+    const element = frame.current, metric = font.current;
+    if (!element || !metric) return;
+    const pinned = alignTableEnd(element);
+    const next = { width: element.clientWidth, fontSize: Number.parseFloat(getComputedStyle(metric).fontSize), overflow: element.scrollWidth > element.clientWidth, pinned };
+    setSize((previous) => previous.width === next.width && previous.fontSize === next.fontSize && previous.overflow === next.overflow && previous.pinned === next.pinned ? previous : next);
+    measureEdges();
+  }, [measureEdges]);
+  // Каждая отрисовка заново сверяет замеры: новые ширины (рамка, закреплённый столбец) меняют содержимое, а без
+  // ResizeObserver повторного замера иначе не было бы (внешнее ревью). Неизменный замер состояние не трогает.
+  useLayoutEffect(() => { measure(); });
   useLayoutEffect(() => {
     const element = frame.current, metric = font.current;
     if (!element || !metric) return;
-    const measure = () => {
-      const next = { width: element.clientWidth, fontSize: Number.parseFloat(getComputedStyle(metric).fontSize), overflow: element.scrollWidth > element.clientWidth };
-      setSize((previous) => previous.width === next.width && previous.fontSize === next.fontSize && previous.overflow === next.overflow ? previous : next);
-      measureEdges();
-    };
-    measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -63,7 +69,7 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
     // Содержимое (график, таблица) перестраивается уже после замера пробы: ширина прокрутки меняется без смены рамки.
     for (const child of element.children) if (child !== metric) observer.observe(child);
     return () => observer.disconnect();
-  }, [figure, measureEdges]);
+  }, [figure, measure]);
   const xLabel = figure.xLabel.trim();
   const axisLabel = [figure.yLabel.trim(), figure.unit.trim()].filter((label, index, labels) => label && labels.findIndex((other) => other.toLowerCase() === label.toLowerCase()) === index).join(' · ');
   return <figure className={styles.figure} aria-label={figure.description} lang="en" data-data-figure={figure.kind}>
@@ -74,7 +80,7 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
         <svg viewBox={`0 0 ${LEGEND_WIDTH} ${LEGEND_HEIGHT}`} aria-hidden="true" style={seriesStyle(index)}><line x1={0} y1={LEGEND_HEIGHT / 2} x2={LEGEND_WIDTH} y2={LEGEND_HEIGHT / 2} /><Marker index={index} x={LEGEND_WIDTH / 2} y={LEGEND_HEIGHT / 2} /></svg><span>{series.label}</span>
       </li>)}</ul>}
       <div className={styles.frame} data-figure-kind={figure.kind} data-fade-start={edges.start ? '' : undefined} data-fade-end={edges.end ? '' : undefined} data-figure-frame>
-      <div ref={frame} data-scroll-restoration-id={`figure/${figure.id}/${scrollId}`} className={styles.scroll} tabIndex={size.overflow ? 0 : undefined} role={size.overflow ? 'region' : undefined} aria-label={size.overflow ? t.training.figure_scroll(figure.title) : undefined} lang={locale} onScroll={measureEdges} style={{ '--figure-frame': `${size.width}px` } as CSSProperties} data-figure-scroll>
+      <div ref={frame} data-scroll-restoration-id={`figure/${figure.id}/${scrollId}`} className={styles.scroll} tabIndex={size.overflow ? 0 : undefined} role={size.overflow ? 'region' : undefined} aria-label={size.overflow ? t.training.figure_scroll(figure.title) : undefined} lang={locale} onScroll={measureEdges} style={{ '--figure-frame': `${size.width}px`, '--figure-pinned': `${size.pinned}px` } as CSSProperties} data-figure-scroll>
         <span ref={font} className={styles.fontMetric} aria-hidden="true" />
         {figure.kind === 'table' ? <table lang="en" aria-label={figure.title}>
           <thead><tr><th scope="col" lang={xLabel ? 'en' : locale}>{xLabel || t.training.figure_category}</th>{figure.series.map((series, index) => <th scope="col" key={index}>{series.label}</th>)}</tr></thead>
@@ -86,6 +92,26 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
     </>}
   </figure>;
 });
+
+/**
+ * Конец широкой таблицы (#116, прилипание к столбцам — решение Даши 15.12.2026): в крайнем положении прокрутки последние
+ * столбцы должны вставать ровно за закреплённым, иначе столбец перед ними наполовину уходит под него и теряет знак.
+ * Последний столбец получает запас — разницу между видимой шириной и целыми последними столбцами: его ширина задаётся
+ * прямо (поле ячейки поглотила бы её наименьшая ширина). Ширины меряются без прежнего запаса, поэтому замер устойчив.
+ * Возвращает ширину закреплённого столбца (0 — не таблица).
+ */
+function alignTableEnd(element: HTMLElement): number {
+  const heads = element.querySelector('thead tr')?.children;
+  if (!heads) return 0;
+  element.style.setProperty('--figure-last-width', '0px');
+  const [first, ...rest] = [...heads].map((cell) => cell.getBoundingClientRect().width);
+  const visible = element.clientWidth - first!;
+  let fitted = 0, count = 0;
+  for (const width of [...rest].reverse()) { if (fitted + width > visible) break; fitted += width; count++; }
+  const slack = element.scrollWidth > element.clientWidth && count > 0 ? visible - fitted : 0;
+  element.style.setProperty('--figure-last-width', slack > 0 ? `${rest[rest.length - 1]! + slack}px` : '0px');
+  return first!;
+}
 
 // Множители координат SVG выражены в измеренном размере шрифта подписи.
 // Это геометрия рисунка, не новые размеры интерфейса: шрифт задаёт --font-caption.
@@ -103,9 +129,18 @@ const VALUE_BELOW_EM = 1.4;
 const TEXT_BASELINE_EM = 0.3;
 const TICK_GAP_EM = 0.62;
 const LABEL_TOP_EM = 1.1;
-// Подпись значения от базовой линии: цифры поднимаются на высоту прописной с запасом и почти не опускаются ниже неё.
-const VALUE_ASCENT_EM = 0.8;
-const VALUE_DESCENT_EM = 0.15;
+// Подпись значения от базовой линии: цифры Onest 600 поднимаются на 0,716 em и опускаются на 0,01 em (замер canvas
+// measureText); ореол учитывается отдельно (VALUE_HALO).
+const VALUE_ASCENT_EM = 0.72;
+const VALUE_DESCENT_EM = 0.02;
+// Подпись под точкой линии — зеркально подписи над ней: от маркера до цифр тот же просвет.
+const LINE_BELOW_EM = VALUE_ABOVE_EM + VALUE_ASCENT_EM;
+// Ореол подписи (.values .value: обводка в шесть толщин линии) выходит за глиф на три; линия ряда — две толщины.
+const VALUE_HALO = 3;
+const LINE_HALF = 1;
+// Своя линия должна заметно доходить до маркера: за его краем видны хотя бы 4 px; дальше она может пройти под уголком
+// подписи, как любая чужая линия. Шире — подписи у линий средней крутизны уходили бы в стопку без нужды.
+const OWN_LINE_REACH = MARKER_EXTENT + 4;
 
 function Chart({ figure, frameWidth, fontSize }: { figure: Figure; frameWidth: number; fontSize: number }) {
   const scale = useMemo(() => figureScale(figure.series), [figure]);
@@ -117,8 +152,13 @@ function Chart({ figure, frameWidth, fontSize }: { figure: Figure; frameWidth: n
     const labelWidth = Math.max(...labels.flatMap((lines) => lines.map((line) => textWidth(line) + padding)));
     const step = Math.max(labelWidth, figure.kind === 'bar' ? valueWidth * figure.series.length : valueWidth);
     const left = Math.max(fontSize * MIN_CELL_EM, ...scale.ticks.map((tick) => textWidth(figureValue(tick.value)) + padding));
-    const right = fontSize * RIGHT_PADDING_EM;
-    const width = Math.max(frameWidth, left + figure.categories.length * step + right);
+    // Рисунок листается, только когда за краем данные: если хватает ужать правое поле и половину воздуха вокруг подписей
+    // категорий (их ширина и так с запасом), он встаёт в рамку — иначе листался бы ради пустоты, с затуханием поверх
+    // последнего столбца (обзор интерфейса).
+    const content = left + figure.categories.length * step;
+    const fits = content - figure.categories.length * padding / 2 <= frameWidth;
+    const right = fits ? Math.max(0, Math.min(fontSize * RIGHT_PADDING_EM, frameWidth - content)) : fontSize * RIGHT_PADDING_EM;
+    const width = fits ? frameWidth : content + right;
     const stride = (width - left - right) / figure.categories.length;
     const plotHeight = fontSize * Math.max(PLOT_HEIGHT_EM, figure.series.length * SERIES_HEIGHT_EM);
     const top = fontSize * TOP_PADDING_EM;
@@ -127,9 +167,20 @@ function Chart({ figure, frameWidth, fontSize }: { figure: Figure; frameWidth: n
     const categoryY = top + plotHeight + fontSize * CATEGORY_OFFSET_EM;
     const labelGap = fontSize * LABEL_LINE_EM;
     const height = categoryY + Math.max(...labels.map((lines) => lines.length)) * labelGap;
-    const metrics = { above: fontSize * VALUE_ABOVE_EM, below: fontSize * VALUE_BELOW_EM, ascent: fontSize * VALUE_ASCENT_EM, descent: fontSize * VALUE_DESCENT_EM,
+    const metrics = { above: fontSize * VALUE_ABOVE_EM, below: fontSize * LINE_BELOW_EM, ascent: fontSize * VALUE_ASCENT_EM + VALUE_HALO, descent: fontSize * VALUE_DESCENT_EM + VALUE_HALO,
       marker: MARKER_EXTENT, top: fontSize * LABEL_TOP_EM, bottom: top + plotHeight - fontSize * TICK_GAP_EM, gap: labelGap };
-    const lineLabels = figure.kind === 'line' ? figure.categories.map((_, category) => figureLineLabels(figure.series.map((series) => y(series.values[category]!)), metrics)) : [];
+    // Своя линия у маркера: по вертикали — куда отрезки к соседним категориям доходят у точки (OWN_LINE_REACH, не дальше
+    // полуширины подписи с ореолом), чтобы ореол не оторвал линию от маркера (решение Даши 15.12.2026).
+    const ownLine = (values: number[], category: number): Span[] => {
+      const reach = Math.min(stride, OWN_LINE_REACH, textWidth(figureValue(values[category]!)) / 2 + VALUE_HALO) / stride;
+      const from = y(values[category]!);
+      return [category - 1, category + 1].filter((neighbour) => neighbour >= 0 && neighbour < values.length).map((neighbour) => {
+        const to = from + (y(values[neighbour]!) - from) * reach;
+        return [Math.min(from, to) - LINE_HALF, Math.max(from, to) + LINE_HALF];
+      });
+    };
+    const lineLabels = figure.kind === 'line' ? figure.categories.map((_, category) =>
+      figureLineLabels(figure.series.map((series) => y(series.values[category]!)), metrics, figure.series.map((series) => ownLine(series.values, category)))) : [];
     // Точка значения: у линии — центр категории, у столбцов — свой столбец в группе; подпись — над точкой или под ней.
     const points = figure.series.map((series, index) => series.values.map((value, category) => {
       const pointX = figure.kind === 'line' ? x(category) : x(category) + (index - (figure.series.length - 1) / 2) * valueWidth;
@@ -142,7 +193,7 @@ function Chart({ figure, frameWidth, fontSize }: { figure: Figure; frameWidth: n
   const zero = y(0);
   // Выносная линия кончается у края подписи: над точкой — под текстом, под точкой — над ним, на том же расстоянии от
   // точки, что у подписи сверху.
-  const connectorEnd = (point: { y: number; label: number }) => point.label < point.y ? point.label + fontSize * TEXT_BASELINE_EM : point.label - fontSize * (VALUE_BELOW_EM - VALUE_ABOVE_EM + TEXT_BASELINE_EM);
+  const connectorEnd = (point: { y: number; label: number }) => point.label < point.y ? point.label + fontSize * TEXT_BASELINE_EM : point.label - fontSize * (VALUE_ASCENT_EM + TEXT_BASELINE_EM);
   return <svg className={styles.chart} viewBox={`0 0 ${width} ${height}`} style={{ width, height }} aria-hidden="true" lang="en">
     {scale.ticks.map((tick, index) => <g key={index} className={styles.grid}>
       <line x1={left} x2={width - right} y1={top + tick.ratio * plotHeight} y2={top + tick.ratio * plotHeight} />

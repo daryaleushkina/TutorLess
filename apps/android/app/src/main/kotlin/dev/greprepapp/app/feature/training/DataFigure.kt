@@ -1,12 +1,20 @@
 package dev.greprepapp.app.feature.training
 
+import androidx.compose.animation.core.DecayAnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.calculateTargetValue
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -128,12 +136,19 @@ private const val TEXT_BASELINE_EM = 0.3f
 private const val TICK_GAP_EM = 0.62f
 private const val LABEL_TOP_EM = 1.1f
 
-// Подпись значения от базовой линии: цифры поднимаются на высоту прописной с запасом и почти не опускаются ниже неё.
-private const val VALUE_ASCENT_EM = 0.8f
-private const val VALUE_DESCENT_EM = 0.15f
+// Подпись значения от базовой линии: цифры Onest 600 поднимаются на 0,716 em и опускаются на 0,01 em (замер, как у веба);
+// ореол учитывается отдельно.
+private const val VALUE_ASCENT_EM = 0.72f
+private const val VALUE_DESCENT_EM = 0.02f
+
+// Подпись под точкой линии — зеркально подписи над ней: от маркера до цифр тот же просвет.
+private const val LINE_BELOW_EM = VALUE_ABOVE_EM + VALUE_ASCENT_EM
 
 // Ореол цвета фона под подписью значения: шесть толщин линии, по три с каждой стороны глифа, как у веба.
 private const val VALUE_HALO_HAIRLINES = 6
+
+// Своя линия видна за краем маркера хотя бы на столько, прежде чем может уйти под уголок подписи (как у веба).
+private val OWN_LINE_VISIBLE = 4.dp
 
 // Ячейка таблицы: не уже двух --space-48 и не шире трёх --space-72, как у веба.
 private val CELL_MIN = GpSpace.s48 * 2
@@ -242,10 +257,14 @@ private fun FigureLegend(figure: DataFigure) {
  * стрелками ← и →, с подписью для диктора и видимой рамкой фокуса (обзор интерфейса 15.12.2026). Стрелки рамка забирает
  * себе и на нажатии, и на отпускании: иначе TrainingKeyboard экрана перелистнул бы вопрос.
  *
- * Край, за которым ещё есть данные, затухает к фону карточки: полосы прокрутки в Compose нет, и столбец за краем легко не
- * заметить (#116; решение Даши 15.12.2026 — только затухание, без подписи «листается»). Затухание рисуется поверх окна
- * рамки (модификатор до horizontalScroll), а не поверх листаемого содержимого. У таблицы левое затухание — у
- * закреплённого столбца (FigureTable): край рамки занят им самим.
+ * У края, за которым ещё есть данные, — знак: полосы прокрутки в Compose нет, и столбец за краем легко не заметить (#116).
+ * У графика — затухание к фону карточки (решение Даши 15.12.2026, без подписи «листается»), у таблицы — тень у края (её
+ * решение после обзора интерфейса: край часто приходится на пустое поле ячейки, где затухание не видно, а числа под ним
+ * бледнеют и читаются неверно). Знак рисуется поверх окна рамки (модификатор до horizontalScroll), а не поверх
+ * листаемого содержимого; у таблицы левая тень — у закреплённого столбца (FigureTable), край рамки занят им самим. До
+ * первого замера ScrollState считает, что листать есть куда (maxValue = Int.MAX_VALUE), — знак ждёт замера окна.
+ * Прокрутка таблицы прилипает к началам столбцов (решение Даши 15.12.2026): столбец не остаётся наполовину под
+ * закреплённым без заголовка и знака; стрелки листают по столбцу.
  */
 @Composable
 private fun FigureFrame(figure: DataFigure) {
@@ -255,11 +274,15 @@ private fun FigureFrame(figure: DataFigure) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val frame = constraints.maxWidth
             val scroll = rememberScrollState()
-            val fade = tween<Float>(GpMotion.PRESS, easing = GpMotion.EaseOut)
-            val startFade = animateFloatAsState(if (scroll.canScrollBackward) 1f else 0f, fade, label = "figure.fade.start")
-            val endFade = animateFloatAsState(if (scroll.canScrollForward) 1f else 0f, fade, label = "figure.fade.end")
-            val surface = Gp.colors.surface
+            val cue = tween<Float>(GpMotion.PRESS, easing = GpMotion.EaseOut)
+            val measured = scroll.viewportSize > 0
+            val startCue = animateFloatAsState(if (measured && scroll.canScrollBackward) 1f else 0f, cue, label = "figure.cue.start")
+            val endCue = animateFloatAsState(if (measured && scroll.canScrollForward) 1f else 0f, cue, label = "figure.cue.end")
             val table = figure.kind == DataFigure.Kind.TABLE
+            val edge = if (table) Gp.colors.lineStrong else Gp.colors.surface
+            val snaps = remember { ColumnSnaps() }
+            val decay = rememberSplineBasedDecay<Float>()
+            val fling = remember(scroll, decay) { SnapToColumns(scroll, snaps, decay) }
             val overflow = scroll.maxValue > 0
             val scrollLabel = stringResource(R.string.figure_scroll, figure.title)
             val scope = rememberCoroutineScope()
@@ -281,7 +304,12 @@ private fun FigureFrame(figure: DataFigure) {
                                             Key.DirectionRight -> 1
                                             else -> return@onKeyEvent false
                                         }
-                                    if (event.type == KeyEventType.KeyDown) scope.launch { scroll.animateScrollBy(direction * step) }
+                                    if (event.type == KeyEventType.KeyDown) {
+                                        scope.launch {
+                                            val next = if (table) snaps.next(scroll.value, direction) else null
+                                            if (next != null) scroll.animateScrollTo(next) else scroll.animateScrollBy(direction * step)
+                                        }
+                                    }
                                     true
                                 }.focusable(interactionSource = interaction)
                                 .border(GpSize.hairline * 2, if (focused) Gp.colors.focus else Color.Transparent, shape)
@@ -291,33 +319,79 @@ private fun FigureFrame(figure: DataFigure) {
                     ).clip(shape)
                     .drawWithContent {
                         drawContent()
-                        val width = GpSpace.s24.toPx()
-                        // Значения читаются в фазе рисования: прокрутка и затухание не перестраивают рамку.
-                        if (!table) drawEdgeFade(surface, startFade.value, 0f, width)
-                        drawEdgeFade(surface, endFade.value, size.width, size.width - width)
-                    }.horizontalScroll(scroll)
+                        val width = (if (table) GpSpace.s12 else GpSpace.s24).toPx()
+                        // Значения читаются в фазе рисования: прокрутка и знак у края не перестраивают рамку.
+                        if (!table) drawEdgeCue(edge, startCue.value, 0f, width)
+                        drawEdgeCue(edge, endCue.value, size.width, size.width - width)
+                    }.horizontalScroll(scroll, flingBehavior = if (table) fling else ScrollableDefaults.flingBehavior())
                     .testTag("figure.scroll"),
             ) {
-                if (table) FigureTable(figure, frame, scroll) { startFade.value } else FigureChart(figure, frame, overflow, scrollLabel)
+                if (table) {
+                    FigureTable(
+                        figure,
+                        frame,
+                        scroll,
+                        snaps,
+                    ) { startCue.value }
+                } else {
+                    FigureChart(figure, frame, overflow, scrollLabel)
+                }
             }
         }
     }
 }
 
-/** Полоса затухания от края [from] к [to]: у края — цвет фона карточки, к содержимому — прозрачно. */
-private fun DrawScope.drawEdgeFade(
-    surface: Color,
+/** Знак у края от [from] к [to]: у края — [color] (фон карточки для затухания, lineStrong для тени), к содержимому — прозрачно. */
+private fun DrawScope.drawEdgeCue(
+    color: Color,
     alpha: Float,
     from: Float,
     to: Float,
 ) {
     if (alpha <= 0f) return
     drawRect(
-        Brush.horizontalGradient(listOf(surface, surface.copy(alpha = 0f)), startX = from, endX = to),
+        Brush.horizontalGradient(listOf(color, color.copy(alpha = 0f)), startX = from, endX = to),
         topLeft = Offset(min(from, to), 0f),
         size = Size(abs(to - from), size.height),
         alpha = alpha,
     )
+}
+
+/**
+ * Положения прокрутки таблицы, где следующий столбец встаёт ровно за закреплённым; FigureTable пишет их при замере. Не
+ * состояние Compose: читают их только бросок и стрелки, перерисовка от них не зависит.
+ */
+private class ColumnSnaps {
+    var positions: IntArray = IntArray(0)
+
+    /** Следующее положение в сторону [direction] (−1 — влево, 1 — вправо) от [from]; null — таблица ещё не замерена. */
+    fun next(
+        from: Int,
+        direction: Int,
+    ): Int? =
+        when {
+            positions.isEmpty() -> null
+            direction > 0 -> positions.firstOrNull { it > from } ?: positions.last()
+            else -> positions.lastOrNull { it < from } ?: positions.first()
+        }
+}
+
+/** Бросок таблицы кончается на ближайшем к месту остановки начале столбца, пружиной с той же скоростью. */
+private class SnapToColumns(
+    private val scroll: ScrollState,
+    private val snaps: ColumnSnaps,
+    private val decay: DecayAnimationSpec<Float>,
+) : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+        val positions = snaps.positions
+        if (positions.isEmpty()) return initialVelocity
+        val current = scroll.value
+        val landing = current + decay.calculateTargetValue(0f, initialVelocity)
+        val target = positions.minBy { abs(it - landing) }.coerceIn(0, scroll.maxValue)
+        var travelled = 0f
+        animate(0f, (target - current).toFloat(), initialVelocity, spring()) { value, _ -> travelled += scrollBy(value - travelled) }
+        return 0f
+    }
 }
 
 /** Геометрия графика в пикселях: та же, что у веба (DataFigure.tsx, Chart), с размером шрифта подписи. */
@@ -325,7 +399,11 @@ private class ChartGeometry(
     figure: DataFigure,
     frameWidth: Int,
     val fontSize: Float,
+    /** Маркер с половиной контура, ореол подписи за глифом и половина толщины линии ряда — в пикселях. */
     markerExtent: Float,
+    halo: Float,
+    lineHalf: Float,
+    ownLineVisible: Float,
 ) {
     val scale = FigureGeometry.scale(figure.series)
     val labels = figure.categories.map { FigureGeometry.label(it) }
@@ -344,8 +422,14 @@ private class ChartGeometry(
     private val labelWidth = labels.flatMap { lines -> lines.map { textWidth(it) + padding } }.maxOrNull() ?: 0f
     private val step = max(labelWidth, if (figure.kind == DataFigure.Kind.BAR) valueWidth * figure.series.size else valueWidth)
     val left = max(fontSize * MIN_CELL_EM, scale.ticks.maxOfOrNull { textWidth(FigureGeometry.value(it.value)) + padding } ?: 0f)
-    val right = fontSize * RIGHT_PADDING_EM
-    val width = max(frameWidth.toFloat(), left + figure.categories.size * step + right)
+    private val content = left + figure.categories.size * step
+
+    // Рисунок листается, только когда за краем данные: если хватает ужать правое поле и половину воздуха вокруг подписей
+    // категорий (их ширина и так с запасом), он встаёт в рамку — иначе листался бы ради пустоты, с затуханием поверх
+    // последнего столбца (обзор интерфейса).
+    private val fits = content - figure.categories.size * padding / 2 <= frameWidth
+    val right = if (fits) (frameWidth - content).coerceIn(0f, fontSize * RIGHT_PADDING_EM) else fontSize * RIGHT_PADDING_EM
+    val width = if (fits) frameWidth.toFloat() else content + right
     private val stride = (width - left - right) / figure.categories.size
     val plotHeight = fontSize * max(PLOT_HEIGHT_EM, figure.series.size * SERIES_HEIGHT_EM)
     val top = fontSize * TOP_PADDING_EM
@@ -390,17 +474,36 @@ private class ChartGeometry(
             val metrics =
                 FigureGeometry.LineLabelMetrics(
                     above = (fontSize * VALUE_ABOVE_EM).toDouble(),
-                    below = (fontSize * VALUE_BELOW_EM).toDouble(),
-                    ascent = (fontSize * VALUE_ASCENT_EM).toDouble(),
-                    descent = (fontSize * VALUE_DESCENT_EM).toDouble(),
+                    below = (fontSize * LINE_BELOW_EM).toDouble(),
+                    ascent = (fontSize * VALUE_ASCENT_EM + halo).toDouble(),
+                    descent = (fontSize * VALUE_DESCENT_EM + halo).toDouble(),
                     marker = markerExtent.toDouble(),
                     top = (fontSize * LABEL_TOP_EM).toDouble(),
                     bottom = (top + plotHeight - fontSize * TICK_GAP_EM).toDouble(),
                     gap = labelGap.toDouble(),
                 )
+
+            // Своя линия у маркера: по вертикали — куда отрезки к соседним категориям доходят у точки (маркер и ещё
+            // OWN_LINE_VISIBLE видимой линии, не дальше полуширины подписи с ореолом), чтобы ореол не оторвал линию от
+            // маркера (решение Даши 15.12.2026). Шире — подписи у линий средней крутизны уходили бы в стопку без нужды.
+            fun ownLine(
+                index: Int,
+                category: Int,
+            ): List<FigureSpan> {
+                val reach = minOf(stride, markerExtent + ownLineVisible, textWidth(valueTexts[index][category]) / 2 + halo) / stride
+                val from = points[index][category].y
+                return listOf(category - 1, category + 1).filter { it in figure.categories.indices }.map { neighbour ->
+                    val to = from + (points[index][neighbour].y - from) * reach
+                    (min(from, to) - lineHalf).toDouble() to (max(from, to) + lineHalf).toDouble()
+                }
+            }
             val placed =
                 figure.categories.indices.map { category ->
-                    FigureGeometry.lineLabels(points.map { it[category].y.toDouble() }, metrics)
+                    FigureGeometry.lineLabels(
+                        points.map { it[category].y.toDouble() },
+                        metrics,
+                        figure.series.indices.map { ownLine(it, category) },
+                    )
                 }
             figure.series.indices.map { index -> figure.categories.indices.map { category -> placed[category][index].toFloat() } }
         } else {
@@ -423,7 +526,7 @@ private class ChartGeometry(
     ) {
         label + fontSize * TEXT_BASELINE_EM
     } else {
-        label - fontSize * (VALUE_BELOW_EM - VALUE_ABOVE_EM + TEXT_BASELINE_EM)
+        label - fontSize * (VALUE_ASCENT_EM + TEXT_BASELINE_EM)
     }
 }
 
@@ -444,7 +547,13 @@ private fun FigureChart(
     val fontSize = with(density) { caption.fontSize.toPx() }
     // Контур маркера — две толщины линии: половина его выходит за фигуру.
     val markerExtent = with(density) { (MARKER_RADIUS * MARKER_POINT_SCALE + GpSize.hairline).toPx() }
-    val geometry = remember(figure, frameWidth, fontSize, markerExtent) { ChartGeometry(figure, frameWidth, fontSize, markerExtent) }
+    val halo = with(density) { (GpSize.hairline * VALUE_HALO_HAIRLINES / 2).toPx() }
+    val lineHalf = with(density) { GpSize.hairline.toPx() }
+    val ownLineVisible = with(density) { OWN_LINE_VISIBLE.toPx() }
+    val geometry =
+        remember(figure, frameWidth, fontSize, markerExtent, halo, lineHalf, ownLineVisible) {
+            ChartGeometry(figure, frameWidth, fontSize, markerExtent, halo, lineHalf, ownLineVisible)
+        }
     val measurer = rememberTextMeasurer()
     val tickStyle = caption.copy(color = colors.text3)
     val valueStyle = caption.copy(color = colors.text2, fontWeight = FontWeight.W600, fontFeatureSettings = "tnum")
@@ -616,14 +725,15 @@ private fun DrawScope.drawMarker(
  *
  * Первый столбец закреплён (#116): его ячейки ставятся на текущую прокрутку рамки поверх остальных, с фоном карточки, и
  * подписи строк не уезжают от чисел. Он не шире половины рамки, иначе на узком экране закрыл бы числа; справа от него —
- * затухание [fade], когда слева под ним есть прокрученные столбцы.
+ * тень [shadow], когда слева под ним есть прокрученные столбцы.
  */
 @Composable
 private fun FigureTable(
     figure: DataFigure,
     frameWidth: Int,
     scroll: ScrollState,
-    fade: () -> Float,
+    snaps: ColumnSnaps,
+    shadow: () -> Float,
 ) {
     val colors = Gp.colors
     val appLocale = LocaleList(LocalConfiguration.current.locales[0].toLanguageTag())
@@ -636,7 +746,7 @@ private fun FigureTable(
     Layout(
         modifier = Modifier.semantics { collectionInfo = CollectionInfo(rows, columns) }.testTag("figure.table"),
         content = {
-            TableCell(0, 0, rows, header = true, fade = fade) {
+            TableCell(0, 0, rows, header = true, shadow = shadow) {
                 if (xLabel.isEmpty()) {
                     Text(stringResource(R.string.figure_category), style = header.copy(localeList = appLocale))
                 } else {
@@ -653,7 +763,7 @@ private fun FigureTable(
                 ) { Text(english(series.label), style = header.copy(textAlign = TextAlign.End)) }
             }
             figure.categories.forEachIndexed { row, category ->
-                TableCell(row + 1, 0, rows, header = true, fade = fade) { Text(english(category), style = header) }
+                TableCell(row + 1, 0, rows, header = true, shadow = shadow) { Text(english(category), style = header) }
                 figure.series.forEachIndexed { column, series ->
                     TableCell(row + 1, column + 1, rows, end = true) {
                         Text(english(FigureGeometry.value(series.propertyValues[row])), style = numbers)
@@ -664,13 +774,21 @@ private fun FigureTable(
     ) { measurables, _ ->
         val min = CELL_MIN.roundToPx()
         val max = CELL_MAX.roundToPx()
-        val pinnedMax = maxOf(min, minOf(max, frameWidth / 2))
+
+        fun natural(column: Int) =
+            (0 until rows).maxOf { row -> measurables[row * columns + column].maxIntrinsicWidth(Constraints.Infinity) }
+        // Закреплённый столбец не шире половины рамки, остальные — не шире того, что видно рядом с ним: любое число можно
+        // увидеть целиком (внешнее ревью).
+        val pinned = natural(0).coerceIn(min, maxOf(min, minOf(max, frameWidth / 2)))
         val widths =
             IntArray(columns) { column ->
-                (0 until rows)
-                    .maxOf { row ->
-                        measurables[row * columns + column].maxIntrinsicWidth(Constraints.Infinity)
-                    }.coerceIn(min, if (column == 0) pinnedMax else max)
+                if (column ==
+                    0
+                ) {
+                    pinned
+                } else {
+                    natural(column).coerceIn(min, maxOf(min, minOf(max, frameWidth - pinned)))
+                }
             }
         val natural = widths.sum()
         if (natural < frameWidth) {
@@ -682,7 +800,21 @@ private fun FigureTable(
                 widths[column] += share
                 given += share
             }
+        } else {
+            // В крайнем положении прокрутки последние столбцы встают ровно за закреплённым: последний получает запас —
+            // разницу между видимой шириной и целыми последними столбцами (как alignTableEnd у веба).
+            val visible = frameWidth - pinned
+            var fitted = 0
+            var count = 0
+            for (column in widths.lastIndex downTo 1) {
+                if (fitted + widths[column] > visible) break
+                fitted += widths[column]
+                count++
+            }
+            if (count > 0) widths[widths.lastIndex] += visible - fitted
         }
+        // Начала столбцов за закреплённым — положения, к которым прилипает прокрутка.
+        snaps.positions = IntArray(columns - 1) { column -> widths.take(column + 1).sum() - pinned }
         val heights =
             IntArray(rows) { row ->
                 (0 until columns).maxOf { column -> measurables[row * columns + column].maxIntrinsicHeight(widths[column]) }
@@ -718,20 +850,21 @@ private fun TableCell(
     rows: Int,
     header: Boolean = false,
     end: Boolean = false,
-    fade: (() -> Float)? = null,
+    shadow: (() -> Float)? = null,
     content: @Composable () -> Unit,
 ) {
     val line = Gp.colors.line
+    val lineStrong = Gp.colors.lineStrong
     val surface = Gp.colors.surface
     Box(
         Modifier
             .then(
-                // Закреплённая ячейка непрозрачна (под ней проходят числа) и тянет затухание вправо, за свой край.
-                if (fade != null) {
+                // Закреплённая ячейка непрозрачна (под ней проходят числа) и отбрасывает тень вправо, за свой край.
+                if (shadow != null) {
                     Modifier
                         .drawWithContent {
                             drawContent()
-                            drawEdgeFade(surface, fade(), size.width, size.width + GpSpace.s24.toPx())
+                            drawEdgeCue(lineStrong, shadow(), size.width, size.width + GpSpace.s12.toPx())
                         }.background(surface)
                 } else {
                     Modifier

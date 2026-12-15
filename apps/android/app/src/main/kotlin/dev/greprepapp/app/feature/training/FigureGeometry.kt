@@ -9,6 +9,9 @@ import java.math.MathContext
 import java.math.RoundingMode
 import java.util.Locale
 
+/** Отрезок рисунка по вертикали: начало и конец. */
+internal typealias FigureSpan = Pair<Double, Double>
+
 /**
  * Геометрия рисунков Data Interpretation — та же, что у веба (`apps/web/src/training/figureGeometry.ts`); случаи общие
  * для трёх клиентов — `api/conformance/figure-geometry.json`. Шкала считается в десятичных целых (BigInteger): шаги
@@ -248,15 +251,19 @@ internal object FigureGeometry {
 
     /**
      * Подписи значений одной категории линейного графика (как figureLineLabels у веба): ни подпись, ни маркер другого ряда
-     * не ложатся на подпись. Сначала каждая подпись — у своей точки: сверху, а если там чужой маркер или подпись — снизу
-     * (решение Даши 15.12.2026: нижняя из близких точек подписывается под маркером). Нет места и там — стопка в порядке точек
-     * вне маркеров, с выносными линиями; не помещается и стопка — подписи расходятся только между собой.
+     * не ложатся на подпись. Каждая подпись — у своей точки: сверху, а если там чужой маркер, подпись или своя линия — снизу
+     * (решения Даши 15.12.2026: нижняя из близких точек подписывается под маркером, подпись не ложится на свою линию).
+     * [own] — по вертикали, где своя линия ряда проходит у маркера под шириной подписи. Нет места и там — ближайшее
+     * свободное место с выносной линией, в порядке точек; не нашлось и его — стопка всей категории вне маркеров; не
+     * помещается и стопка — подписи расходятся только между собой.
      */
     fun lineLabels(
         points: List<Double>,
         m: LineLabelMetrics,
+        own: List<List<FigureSpan>> = emptyList(),
     ): List<Double> =
-        lineLabelsBeside(points, m) ?: lineLabelsStacked(points, m) ?: labelPositions(points.map { it - m.above }, m.top, m.bottom, m.gap)
+        lineLabelsBeside(points, m, own) ?: lineLabelsStacked(points, m, own)
+            ?: labelPositions(points.map { it - m.above }, m.top, m.bottom, m.gap)
 
     /** Порядок точек сверху вниз, равные — по порядку рядов (сортировка устойчива). */
     private fun topDown(points: List<Double>) = points.indices.sortedBy { points[it] }
@@ -264,44 +271,81 @@ internal object FigureGeometry {
     private fun lineLabelsBeside(
         points: List<Double>,
         m: LineLabelMetrics,
+        own: List<List<FigureSpan>>,
     ): List<Double>? {
-        val taken = points.mapTo(ArrayList()) { (it - m.marker) to (it + m.marker) }
+        val taken = points.mapTo(ArrayList<FigureSpan>()) { (it - m.marker) to (it + m.marker) }
         val result = DoubleArray(points.size)
-        for (index in topDown(points)) {
+        val order = topDown(points)
+        order.forEachIndexed { i, index ->
             val y = points[index]
+            // База b запрещена, если подпись [b − ascent, b + descent] задевает занятое: маркеры, поставленные подписи,
+            // свою линию.
+            val blocked = (taken + own.getOrElse(index) { emptyList() }).map { (start, end) -> (start - m.descent) to (end + m.ascent) }
+
+            fun inside(b: Double) = blocked.firstOrNull { (start, end) -> start < b && b < end }
+
+            // Порядок подписей — порядок точек: не выше подписей верхних точек и не ниже следующей точки ниже
+            // (совпадающая точка не в счёт: её маркер — тот же, что свой).
+            val next = order.firstOrNull { points[it] > y }
+            val ceiling = maxOf(m.top, order.take(i).maxOfOrNull { result[it] } ?: m.top)
+            val floor = minOf(m.bottom, next?.let { points[it] } ?: Double.POSITIVE_INFINITY)
+            // Над точкой, иначе под ней; занято — ближайшее свободное выше места над точкой или ниже места под ней (при
+            // равенстве — выше), с выносной линией. Свободное своё место сдвига не требует и выигрывает само.
+            val above = y - m.above
+            val below = y + m.below
+            var up = above
+            while (true) up = inside(up)?.first ?: break
+            var down = below
+            while (true) down = inside(down)?.second ?: break
             val baseline =
-                listOf(y - m.above, y + m.below).firstOrNull { b ->
-                    b >= m.top && b <= m.bottom && taken.all { (start, end) -> b - m.ascent >= end || b + m.descent <= start }
-                } ?: return null
+                listOf(up to above - up, down to down - below)
+                    .filter { (b, _) -> b >= ceiling && b <= floor }
+                    .minByOrNull { it.second }
+                    ?.first ?: return null
             result[index] = baseline
             taken += (baseline - m.ascent) to (baseline + m.descent)
         }
         return result.toList()
     }
 
-    /** Стопка в порядке точек: базовые линии не ближе gap, в [top, bottom] и вне маркеров, каждая — как можно ближе к месту над своей точкой, выше его. */
+    /**
+     * Стопка в порядке точек: базовые линии не ближе gap, в [top, bottom], вне маркеров и своей линии, каждая — как можно
+     * ближе к месту над своей точкой, выше него.
+     */
     private fun lineLabelsStacked(
         points: List<Double>,
         m: LineLabelMetrics,
+        own: List<List<FigureSpan>>,
     ): List<Double>? {
-        // База b запрещена, если подпись [b − ascent, b + descent] задевает маркер [y − marker, y + marker].
-        val blocked = points.map { (it - m.marker - m.descent) to (it + m.marker + m.ascent) }
+        // База b запрещена, если подпись [b − ascent, b + descent] задевает маркер [y − marker, y + marker] или свою линию.
+        fun blocking(span: FigureSpan) = (span.first - m.descent) to (span.second + m.ascent)
+        val markers = points.map { blocking((it - m.marker) to (it + m.marker)) }
+        val blockedFor = points.indices.map { index -> markers + own.getOrElse(index) { emptyList() }.map(::blocking) }
 
-        fun inside(b: Double) = blocked.firstOrNull { (start, end) -> start < b && b < end }
+        fun inside(
+            index: Int,
+            b: Double,
+        ) = blockedFor[index].firstOrNull { (start, end) -> start < b && b < end }
 
-        fun down(from: Double): Double {
+        fun down(
+            index: Int,
+            from: Double,
+        ): Double {
             var b = from
-            while (true) b = inside(b)?.second ?: return b
+            while (true) b = inside(index, b)?.second ?: return b
         }
 
-        fun up(from: Double): Double {
+        fun up(
+            index: Int,
+            from: Double,
+        ): Double {
             var b = from
-            while (true) b = inside(b)?.first ?: return b
+            while (true) b = inside(index, b)?.first ?: return b
         }
         val order = topDown(points)
         // Самое высокое место каждой подписи, чтобы над ней поместились все верхние.
         val highest = ArrayList<Double>(order.size)
-        order.indices.forEach { i -> highest += down(if (i == 0) m.top else highest[i - 1] + m.gap) }
+        order.forEachIndexed { i, index -> highest += down(index, if (i == 0) m.top else highest[i - 1] + m.gap) }
         if (highest.last() > m.bottom) return null
         val result = DoubleArray(points.size)
         var below = m.bottom + m.gap
@@ -309,7 +353,7 @@ internal object FigureGeometry {
             val index = order[i]
             // Не выше своего самого высокого места: below − gap в плавающей точке бывает на долю ниже highest[i], и up()
             // перенёс бы подпись через весь запрещённый интервал, а следующие — за верх графика (внешнее ревью).
-            below = up(maxOf(minOf(maxOf(points[index] - m.above, highest[i]), below - m.gap), highest[i]))
+            below = up(index, maxOf(minOf(maxOf(points[index] - m.above, highest[i]), below - m.gap), highest[i]))
             result[index] = below
         }
         return result.toList()
