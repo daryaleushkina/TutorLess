@@ -198,8 +198,13 @@ a.reviewTopic svg { width: var(--size-icon-sm); height: var(--size-icon-sm); fle
 /* Ширины границ взяты из токенов: CSS media не принимает var(). */
 @media (min-width: 900px) {
   .title { font: var(--font-h1-wide); letter-spacing: var(--tracking-h1-wide); }
-  .session[data-shell='site'] .questionLayout:has(.explanation), .readTraining[data-shell='site'] .reviewQuestionLayout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-48); }
-  .session[data-shell='site'] .questionLayout:not(:has(.explanation)) { max-width: var(--layout-content-max); margin-inline: auto; width: 100%; }
+  /* Вопрос с самого начала в левой колонке, разбор появляется справа: после «Проверить» условие не уезжает и не
+     переносится иначе; в «Проверке» правая колонка пуста — туда встаёт окно калькулятора (#114, #123, решения Даши
+     15.12.2026 — так же на Mac, iPad и планшете Android). */
+  .session[data-shell='site'] .questionLayout, .readTraining[data-shell='site'] .reviewQuestionLayout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-48); }
+  /* Экран экзамена (пробник): разбора на нём не бывает — вопрос одной колонкой по центру, как раньше. Рисунок и RC
+     со своими колонками перекрывают это ниже. */
+  .session[data-shell='site'] .examLayout { grid-template-columns: minmax(0, 1fr); max-width: var(--layout-content-max); margin-inline: auto; width: 100%; }
   .explanation { border: 0; padding: 0; }
   .sheetDialog { inset: 0; margin: auto; max-width: var(--layout-content-max); border-radius: var(--radius-l); max-height: calc(var(--app-height) - var(--space-48)); }
   .sheetBody { padding: var(--space-24) calc(var(--space-24) + var(--app-inset-right)) var(--space-24) calc(var(--space-24) + var(--app-inset-left)); }

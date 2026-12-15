@@ -194,7 +194,7 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
       : <TrainingActions secondary={position > 0 ? { text: text.back, disabled: expired, onClick: () => go(position - 1) } : undefined}
         primary={{ text: text.next, disabled: expired, onClick: () => position < total - 1 ? go(position + 1) : (flushDraft(), setReview(true)) }} />}
   </div></SessionFooter>;
-  const content = <div className={training.questionLayout}>
+  const content = <div className={`${training.questionLayout} ${training.examLayout}`}>
     <section className={training.question}>
       <p className={training.note}>{format?.instruction(question, dictionaries.en.training)}</p>
       <QuestionPrompt question={question} selection={selection} />

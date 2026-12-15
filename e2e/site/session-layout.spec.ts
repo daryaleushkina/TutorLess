@@ -124,3 +124,33 @@ test('наведение сохраняет подложку выбранног�
   await option.hover();
   await expect.poll(() => option.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(background);
 });
+
+/** Рамка вопроса и разбора: вопрос — секция с условием и вариантами, разбор — блок `explanation`. */
+const box = (page: Page, selector: string) => page.locator(selector).first().evaluate((node) => {
+  const { left, right, width } = node.getBoundingClientRect();
+  return { left, right, width };
+});
+const wide = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
+
+// #114, #123 (решения Даши 15.12.2026): от 900 px вопрос с самого начала в левой колонке, разбор появляется справа —
+// условие не уезжает и не переносится иначе, пока человек читает вердикт. На узком экране разбор, как и был, под вопросом.
+test('после «Проверить» вопрос остаётся на месте, разбор встаёт рядом', { tag: LAYOUT }, async ({ site: page }) => {
+  const session = await layoutSession(page);
+  const before = await box(page, 'section[data-revealed]');
+  await pick(page, session.items[0]!.question, true);
+  await page.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect(page.getByTestId('explanation')).toBeVisible();
+  const after = await box(page, 'section[data-revealed]');
+  expect(after.left).toBeCloseTo(before.left, 0);
+  expect(after.width).toBeCloseTo(before.width, 0);
+  if (wide(page)) expect((await box(page, '[data-testid="explanation"]')).left).toBeGreaterThan(after.right);
+});
+
+// «Проверка» без разбора до итога — вопрос там же, где в «Практике»: в левой колонке, правая — под окно калькулятора.
+test('в «Проверке» вопрос в левой колонке, как в «Практике»', { tag: LAYOUT }, async ({ site: page }) => {
+  await startSession(page, 'check', 5);
+  const question = await box(page, 'section[data-revealed]');
+  const header = await box(page, 'main header');
+  expect(question.left).toBeCloseTo(header.left, 0);
+  if (wide(page)) expect(question.right).toBeLessThan(header.left + header.width / 2);
+});
