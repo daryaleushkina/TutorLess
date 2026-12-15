@@ -543,6 +543,7 @@ fun ReviewItemContent(
     val systemEnglish = LocalConfiguration.current.locales[0].language == "en"
     var english by rememberSaveable { mutableStateOf(systemEnglish) }
     var whyNotOpen by rememberSaveable(current) { mutableStateOf(false) }
+    val wide = Gp.isWide
 
     fun next() {
         if (index < order.lastIndex) current = order[index + 1] else onSummary()
@@ -556,37 +557,53 @@ fun ReviewItemContent(
         modifier = modifier,
         containerColor = Gp.colors.bg,
         topBar = {
-            Row(Modifier.fillMaxWidth().statusBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.IconButton(onClick = onBack) {
-                    Icon(painterResource(R.drawable.ic_close), stringResource(R.string.summary_all_answers))
-                }
-                Text(stringResource(R.string.review_question, current + 1), style = Gp.type.sessionCount, modifier = Modifier.weight(1f))
-                androidx.compose.material3.IconButton(
-                    onClick = ::previous,
-                    enabled = index > 0,
-                    modifier = Modifier.testTag("reviewItem.previous"),
+            // На планшете шапка — в ширину колонок, как у сессии (решение Даши 15.12.2026, после обзора интерфейса); на
+            // телефоне sessionMax шире экрана, и шапка как была.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Row(
+                    Modifier
+                        .widthIn(max = GpLayout.sessionMax)
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .then(if (wide) Modifier.padding(horizontal = GpSpace.s4) else Modifier),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.question_previous))
-                }
-                androidx.compose.material3.IconButton(
-                    onClick = ::next,
-                    enabled = index < order.lastIndex,
-                    modifier = Modifier.testTag("reviewItem.next"),
-                ) {
-                    Icon(painterResource(R.drawable.ic_chevron_right), stringResource(R.string.review_next))
+                    androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.testTag("reviewItem.close")) {
+                        Icon(painterResource(R.drawable.ic_close), stringResource(R.string.summary_all_answers))
+                    }
+                    Text(
+                        stringResource(R.string.review_question, current + 1),
+                        style = Gp.type.sessionCount,
+                        modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.IconButton(
+                        onClick = ::previous,
+                        enabled = index > 0,
+                        modifier = Modifier.testTag("reviewItem.previous"),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.question_previous))
+                    }
+                    androidx.compose.material3.IconButton(
+                        onClick = ::next,
+                        enabled = index < order.lastIndex,
+                        modifier = Modifier.testTag("reviewItem.next"),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_chevron_right), stringResource(R.string.review_next))
+                    }
                 }
             }
         },
         bottomBar = {
-            BottomActions {
+            // Кнопки на планшете — как у сессии: справа по ширине подписей, вровень с колонками (там же).
+            BottomActions(end = wide) {
                 if (index == order.lastIndex) {
                     GpPrimaryButton(
                         stringResource(R.string.timeout_summary),
                         onSummary,
-                        modifier = Modifier.fillMaxWidth().testTag("reviewItem.summary"),
+                        modifier = Modifier.actionWidth(wide).testTag("reviewItem.summary"),
                     )
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s12)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s12), verticalAlignment = Alignment.CenterVertically) {
                         dev.greprepapp.design.GpSecondaryButton(
                             stringResource(R.string.timeout_summary),
                             onSummary,
@@ -595,7 +612,7 @@ fun ReviewItemContent(
                         GpPrimaryButton(
                             stringResource(R.string.review_next),
                             ::next,
-                            modifier = Modifier.weight(1f).testTag("reviewItem.forward"),
+                            modifier = (if (wide) Modifier else Modifier.weight(1f)).testTag("reviewItem.forward"),
                         )
                     }
                 }
@@ -643,12 +660,12 @@ fun ReviewItemContent(
                     q()
                     explanation()
                 }
-            } else if (Gp.isWide && question.figure != null) {
+            } else if (wide && question.figure != null) {
                 QuestionSplit(padding, "reviewItem", material = true, left = figure, right = {
                     q()
                     explanation()
                 }, leftScroll = scrolls.material, rightScroll = scrolls.question)
-            } else if (Gp.isWide && question.questionType != QuestionType.SELECT_IN_PASSAGE) {
+            } else if (wide && question.questionType != QuestionType.SELECT_IN_PASSAGE) {
                 QuestionSplit(
                     padding,
                     "reviewItem",

@@ -1155,7 +1155,7 @@ fun BottomActions(
 }
 
 /** Кнопка панели сессии: на телефоне — на всю ширину или остаток ряда, на планшете — по ширине подписи (#115). */
-private fun Modifier.actionWidth(wide: Boolean): Modifier = if (wide) this else fillMaxWidth()
+internal fun Modifier.actionWidth(wide: Boolean): Modifier = if (wide) this else fillMaxWidth()
 
 @Composable
 private fun QuestionActions(

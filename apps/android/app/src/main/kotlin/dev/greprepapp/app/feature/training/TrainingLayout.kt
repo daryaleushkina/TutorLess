@@ -21,8 +21,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -160,7 +163,9 @@ internal class QuestionScrolls(
 /**
  * Две колонки остаются тем же экземпляром от задания к заданию, поэтому прокрутка — своя у каждого задания: следующее
  * открывается сверху; общий рисунок помнит прокрутку на всех своих заданиях, как текст Reading. После «Проверить»
- * колонка вопроса встаёт наверх, к вердикту (внешнее ревью).
+ * колонка вопроса встаёт наверх, к вердикту (внешнее ревью) — только на самом переходе к разбору: пересозданный экран
+ * (шрифт, окно, клавиатура) уже разобранный вопрос не поднимает, иначе теряется место в длинном разборе (обзор
+ * интерфейса 15.12.2026).
  */
 @Composable
 internal fun rememberQuestionScrolls(
@@ -171,7 +176,11 @@ internal fun rememberQuestionScrolls(
     val question = rememberSaveable(questionId, saver = ScrollState.Saver) { ScrollState(0) }
     val explanation = rememberSaveable(questionId, saver = ScrollState.Saver) { ScrollState(0) }
     val material = rememberSaveable(materialId, saver = ScrollState.Saver) { ScrollState(0) }
-    LaunchedEffect(questionId, revealed) { if (revealed) question.scrollTo(0) }
+    var shownRevealed by rememberSaveable(questionId) { mutableStateOf(revealed) }
+    LaunchedEffect(questionId, revealed) {
+        if (revealed && !shownRevealed) question.scrollTo(0)
+        shownRevealed = revealed
+    }
     return QuestionScrolls(question, explanation, material)
 }
 

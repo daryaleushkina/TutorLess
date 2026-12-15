@@ -15,6 +15,7 @@ import dev.greprepapp.app.snapshots.TrainingScreens
 import dev.greprepapp.app.testing.Fixtures
 import dev.greprepapp.app.testing.createAppComposeRule
 import dev.greprepapp.design.GpTheme
+import greprep.design.GpLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -104,5 +105,19 @@ class TabletSessionLayoutTest {
         assertEquals("«Проверить» у правого края колонок", screen.right, check.right, 2f)
         assertTrue("«Не знаю» слева от «Проверить»", dontKnow.right <= check.left)
         assertTrue("кнопка по ширине подписи, а не на всю панель: ${check.width}", check.width < screen.width / 4)
+    }
+
+    // Разбор вопроса после итога (решение Даши 15.12.2026, после обзора интерфейса): шапка — в ширину колонок, как у
+    // сессии, а кнопки — справа по ширине подписей, вровень с колонками; на экране один край, а не три.
+    @Test fun reviewItemHeaderAndActionsMeetTheColumns() {
+        compose.setContent { GpTheme { TrainingScreens.ReviewItem() } }
+        val columns = bounds("reviewItem.split")
+        // Шапка — поле sessionMax, колонки — ещё на gutter внутрь (при 160 dpi 1 dp = 1 px).
+        val frame = columns.inflate(GpLayout.gutter.value)
+        assertInside("шапка", bounds("reviewItem.close").copy(right = bounds("reviewItem.next").right), frame)
+        val forward = bounds("reviewItem.forward")
+        assertEquals("«Дальше» у правого края колонок", columns.right, forward.right, 2f)
+        assertTrue("«Итог» слева от «Дальше»", bounds("reviewItem.summary").right <= forward.left)
+        assertTrue("кнопка по ширине подписи: ${forward.width}", forward.width < columns.width / 4)
     }
 }
