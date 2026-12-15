@@ -89,8 +89,7 @@ install -d -m 750 -o root -g tutorless /etc/tutorless
 install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
 if [ -n "$deploy_pubkey" ]; then
   # Строкой «restrict <ключ>», прежняя строка с этим ключом заменяется; негодный ключ останавливает setup до правки.
-  sh "$here/install-deploy-key" /home/deploy/.ssh/authorized_keys "$deploy_pubkey"
-  chown deploy:deploy /home/deploy/.ssh/authorized_keys
+  sh "$here/install-deploy-key" /home/deploy/.ssh/authorized_keys "$deploy_pubkey" deploy:deploy
 fi
 install -m 755 -o root -g root "$here/tutorless-activate" /usr/local/sbin/tutorless-activate
 install -m 755 -o root -g root "$here/tutorless-backup" /usr/local/sbin/tutorless-backup

@@ -1,13 +1,14 @@
 #!/bin/sh
 # Ключ выкладки GitHub Actions в authorized_keys пользователя deploy (зовёт setup.sh; тест —
 # scripts/install-deploy-key.test.ts).
-#   sh install-deploy-key <authorized_keys> "<тип> <ключ> [комментарий]"
+#   sh install-deploy-key <authorized_keys> "<тип> <ключ> [комментарий]" [владелец:группа]
 # Ключ ложится строкой «restrict <тип> <ключ>»: без проброса портов и агента, без терминала (ревью s5, п. 13). Прежние
 # строки с этим же ключом — без restrict, с другими опциями, разделителем или комментарием — убираются, второй копии
 # не появляется; остальные строки не трогаются.
 set -eu
-keys="${1:?usage: install-deploy-key <authorized_keys> <public key>}"
-pubkey="${2:?usage: install-deploy-key <authorized_keys> <public key>}"
+keys="${1:?usage: install-deploy-key <authorized_keys> <public key> [owner:group]}"
+pubkey="${2:?usage: install-deploy-key <authorized_keys> <public key> [owner:group]}"
+owner="${3:-}"
 read -r key_type key_blob _ <<KEY
 $pubkey
 KEY
@@ -24,11 +25,12 @@ touch "$keys"
 kept="$(mktemp "$keys.XXXXXX")"
 trap 'rm -f -- "$kept"' EXIT
 # Строка разбирается, как её читает sshd: отступ, затем опции (если первое поле — не тип ключа; в кавычках бывают
-# пробелы и \"), затем тип и ключ через пробелы или табуляцию. Совпадение — по полю ключа целиком, а не подстрокой:
-# тот же текст в комментарии чужой строки её не задевает.
+# пробелы и \"), затем тип и ключ через пробелы или табуляцию; \r конца строки (файл правили в Windows) — не часть
+# ключа. Совпадение — по полю ключа целиком, а не подстрокой: тот же текст в комментарии чужой строки её не задевает.
 awk -v blob="$key_blob" '
   {
     line = $0
+    sub(/\r$/, "", line)
     sub(/^[ \t]+/, "", line)
     if (line == "" || substr(line, 1, 1) == "#") { print; next }
     if (line !~ /^(ssh-|ecdsa-|sk-)/) {
@@ -49,5 +51,8 @@ awk -v blob="$key_blob" '
 ' "$keys" >"$kept"
 printf 'restrict %s %s\n' "$key_type" "$key_blob" >>"$kept"
 chmod 600 "$kept"
+# Владелец — до замены: setup.sh идёт от root, и файл root:root 0600 между mv и chown закрыл бы вход всем ключам
+# deploy, а прерванная настройка оставила бы его таким.
+if [ -n "$owner" ]; then chown -- "$owner" "$kept"; fi
 mv -f -- "$kept" "$keys"
 trap - EXIT

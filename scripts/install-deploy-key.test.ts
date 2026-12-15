@@ -31,11 +31,18 @@ afterAll(() => {
 });
 
 let file = 0;
-function install(before: string | undefined, pubkey: string) {
+function install(before: string | undefined, pubkey: string, owner?: string) {
   const keys = path.join(dir, `authorized_keys-${(file += 1)}`);
   if (before !== undefined) fs.writeFileSync(keys, before);
-  const result = spawnSync('sh', [SCRIPT, keys, pubkey], { encoding: 'utf8' });
-  return { status: result.status, stderr: result.stderr, after: fs.existsSync(keys) ? fs.readFileSync(keys, 'utf8') : undefined };
+  const result = spawnSync('sh', [SCRIPT, keys, pubkey, ...(owner === undefined ? [] : [owner])], { encoding: 'utf8' });
+  const exists = fs.existsSync(keys);
+  return {
+    status: result.status,
+    stderr: result.stderr,
+    after: exists ? fs.readFileSync(keys, 'utf8') : undefined,
+    mode: exists ? fs.statSync(keys).mode & 0o777 : undefined,
+    leftovers: fs.readdirSync(dir).filter((name) => name.startsWith(`${path.basename(keys)}.`)),
+  };
 }
 
 describe('install-deploy-key', () => {
@@ -48,6 +55,7 @@ describe('install-deploy-key', () => {
     ['пустой файл', () => '', () => restricted()],
     ['ключ без restrict рядом с чужим', () => `${manual}\n${ci.type} ${ci.blob} old-ci\n`, () => `${manual}\n${restricted()}`],
     ['разделитель — табуляция', () => `${ci.type}\t${ci.blob}\told-ci\n${manual}\n`, () => `${manual}\n${restricted()}`],
+    ['конец строки CRLF, без комментария', () => `${ci.type} ${ci.blob}\r\n${manual}\r\n`, () => `${manual}\r\n${restricted()}`],
     [
       'опции с пробелами в кавычках',
       () => `command="echo \\"a b\\"",no-pty ${ci.type} ${ci.blob} old\n${manual}\n`,
@@ -66,6 +74,17 @@ describe('install-deploy-key', () => {
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
     expect(result.after).toBe(expected());
+    expect(result.mode).toBe(0o600);
+    expect(result.leftovers).toEqual([]);
+  });
+
+  // Владелец назначается временному файлу до замены: не назначился — прежний файл цел, временного не осталось.
+  it('владелец — до замены файла', () => {
+    const own = `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`;
+    expect(install(`${manual}\n`, `${ci.type} ${ci.blob}`, own)).toMatchObject({ status: 0, after: `${manual}\n${restricted()}` });
+    const before = `${manual}\n${ci.type} ${ci.blob} old-ci\n`;
+    const failed = install(before, `${ci.type} ${ci.blob}`, 'gp-no-such-user:gp-no-such-group');
+    expect(failed).toMatchObject({ status: 1, after: before, leftovers: [] });
   });
 
   // Негодный ключ отклоняется до правки файла: обрезанный при копировании ключ с общим префиксом иначе стёр бы
@@ -81,5 +100,6 @@ describe('install-deploy-key', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/^install-deploy-key: /);
     expect(result.after).toBe(before);
+    expect(result.leftovers).toEqual([]);
   });
 });

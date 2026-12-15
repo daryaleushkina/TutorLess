@@ -934,10 +934,12 @@ goose отказывает пропущенной миграции), приме�
   PR закрыть со ссылкой на коммит. Override убирать, когда родитель сам взял исправленную версию. Новый генератор
   (Orval, sqlc) меняет сгенерированный код — пересобрать и закоммитить: гейт сверяет его с коммитом. Swift: Dependabot
   правит только пакеты со своим `Package.swift` (GPAPI, Tools), а приложение собирается по отдельному
-  `apps/apple/Package.resolved` (`generate-project.sh` кладёт его в проект, гейт Apple выключает разрешение версий) —
-  исправление нужно и там. В `apps/apple/Package.resolved` меняется пин только уязвимого пакета (`version` и
-  `revision` тега исправленной версии), затем `sh apps/apple/scripts/generate-project.sh` и гейт Apple:
-  `generate-project.sh --update` переразрешает все пакеты разом, а подъём остальных — уже задача, а не исправление.
+  `apps/apple/Package.resolved` (`generate-project.sh` кладёт его в проект, гейт Apple выключает разрешение версий).
+  Пакет есть и в этом файле (зависимости GPAPI — да, генератор из Tools — нет) — исправление нужно и там: меняется пин
+  только уязвимого пакета (`version` и `revision` тега исправленной версии), затем
+  `sh apps/apple/scripts/generate-project.sh` и гейт Apple; `generate-project.sh --update` переразрешает все пакеты
+  разом, а подъём остальных — уже задача, а не исправление. PR по Tools (генератор клиента) в приложение не
+  переносится: проверка — `sh apps/apple/scripts/generate-api.sh` даёт тот же код, что в коммите.
 - **Ключ Claude API** для оценки эссе — `sh deploy/put-secret.sh root@62.83.173.55 prod ANTHROPIC_API_KEY`
   (и `stage`) из буфера обмена. Ключ создаёт Даша в console.anthropic.com с лимитом трат; без ключа оценка эссе
   выключена и отвечает `essay_scoring_unavailable`. После первой установки — контрольный прогон 72 эталонных
