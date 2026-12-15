@@ -19,10 +19,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,6 +70,38 @@ import greprep.design.GpSize
 import greprep.design.GpSpace
 
 /**
+ * Сырой ввод полей числа. Держит его тот, кто стоит выше развилки раскладки: экран сессии рисует вопрос то одной, то двумя
+ * колонками (планшет у 900 dp), а сохранение `rememberSaveable` привязано к месту в дереве — экран, пересозданный в
+ * другой ширине, не нашёл бы недописанную дробь, которой в модели нет (в ответе это пустой ответ; внешнее ревью #115).
+ */
+@Stable
+internal class NumericDraft(
+    number: String,
+    numerator: String,
+    denominator: String,
+) {
+    var number by mutableStateOf(number)
+    var numerator by mutableStateOf(numerator)
+    var denominator by mutableStateOf(denominator)
+
+    companion object {
+        val Saver: Saver<NumericDraft, Any> =
+            listSaver({ listOf(it.number, it.numerator, it.denominator) }, { NumericDraft(it[0], it[1], it[2]) })
+    }
+}
+
+/** Черновик вопроса из его ответа; новый вопрос — новый черновик. */
+@Composable
+internal fun rememberNumericDraft(
+    question: Question,
+    response: Response,
+): NumericDraft =
+    rememberSaveable(question.id, saver = NumericDraft.Saver) {
+        val value = (response as? Response.Numeric)?.value ?: NumericAnswer()
+        NumericDraft(value.number.orEmpty(), value.numerator.orEmpty(), value.denominator.orEmpty())
+    }
+
+/**
  * Сырой ввод принадлежит полю и переживает пересоздание. В ответ сессии попадает только валидное число
  * с точкой; иначе — пустой ответ. Поэтому «Проверка», сохраняющая каждый ввод, не отправит плохую вставку.
  * Ответ приходит снаружи: новый Numeric (в том числе из будущего калькулятора) обновляет поля.
@@ -78,13 +113,14 @@ internal fun NumericResponse(
     revealed: Boolean,
     onEdit: (ResponseEdit) -> Unit,
     calculator: CalculatorLink? = null,
+    draft: NumericDraft = rememberNumericDraft(question, response),
 ) {
     val transfer = calculator?.transfer
     val format = checkNotNull(question.numericEntry).format
     val value = (response as? Response.Numeric)?.value ?: NumericAnswer()
-    var number by rememberSaveable(question.id) { mutableStateOf(value.number.orEmpty()) }
-    var numerator by rememberSaveable(question.id) { mutableStateOf(value.numerator.orEmpty()) }
-    var denominator by rememberSaveable(question.id) { mutableStateOf(value.denominator.orEmpty()) }
+    var number by draft::number
+    var numerator by draft::numerator
+    var denominator by draft::denominator
     var emitted by remember(question.id) { mutableStateOf(response) }
     LaunchedEffect(response, revealed) {
         if (response != emitted || (revealed && response.isEmpty)) {

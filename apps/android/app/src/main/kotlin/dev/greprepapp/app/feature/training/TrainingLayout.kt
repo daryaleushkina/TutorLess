@@ -162,10 +162,10 @@ internal class QuestionScrolls(
 
 /**
  * Две колонки остаются тем же экземпляром от задания к заданию, поэтому прокрутка — своя у каждого задания: следующее
- * открывается сверху; общий рисунок помнит прокрутку на всех своих заданиях, как текст Reading. После «Проверить»
- * колонка вопроса встаёт наверх, к вердикту (внешнее ревью) — только на самом переходе к разбору: пересозданный экран
- * (шрифт, окно, клавиатура) уже разобранный вопрос не поднимает, иначе теряется место в длинном разборе (обзор
- * интерфейса 15.12.2026).
+ * открывается сверху; общий материал (рисунок, текст Reading) помнит прокрутку на всех своих заданиях. После «Проверить»
+ * колонка вопроса на планшете встаёт наверх, к вердикту (внешнее ревью) — только на самом переходе к разбору:
+ * пересозданный экран (шрифт, окно, клавиатура) уже разобранный вопрос не поднимает, иначе теряется место в длинном
+ * разборе (обзор интерфейса 15.12.2026). Телефон прокрутку на «Проверить» не трогает, как и раньше.
  */
 @Composable
 internal fun rememberQuestionScrolls(
@@ -177,8 +177,9 @@ internal fun rememberQuestionScrolls(
     val explanation = rememberSaveable(questionId, saver = ScrollState.Saver) { ScrollState(0) }
     val material = rememberSaveable(materialId, saver = ScrollState.Saver) { ScrollState(0) }
     var shownRevealed by rememberSaveable(questionId) { mutableStateOf(revealed) }
+    val wide = Gp.isWide
     LaunchedEffect(questionId, revealed) {
-        if (revealed && !shownRevealed) question.scrollTo(0)
+        if (revealed && !shownRevealed && wide) question.scrollTo(0)
         shownRevealed = revealed
     }
     return QuestionScrolls(question, explanation, material)

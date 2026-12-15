@@ -22,6 +22,7 @@ internal fun QuestionContent(
     selectionLimitHit: Boolean = false,
     includePassage: Boolean = true,
     calculator: CalculatorLink? = null,
+    numericDraft: NumericDraft? = null,
 ) = when (question.questionType) {
     QuestionType.TEXT_COMPLETION -> {
         CompletionResponse(question, response, revealed, onEditResponse, selectionLimitHit)
@@ -41,7 +42,12 @@ internal fun QuestionContent(
     }
 
     QuestionType.NUMERIC_ENTRY -> {
-        NumericResponse(question, response, revealed, onEditResponse, calculator)
+        // Экран сессии держит черновик над развилкой раскладки; остальным хватает своего.
+        if (numericDraft != null) {
+            NumericResponse(question, response, revealed, onEditResponse, calculator, numericDraft)
+        } else {
+            NumericResponse(question, response, revealed, onEditResponse, calculator)
+        }
     }
 
     QuestionType.SELECT_IN_PASSAGE -> {

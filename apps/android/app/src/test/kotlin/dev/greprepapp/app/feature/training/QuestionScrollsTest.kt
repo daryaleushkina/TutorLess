@@ -11,18 +11,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
 import dev.greprepapp.app.testing.createAppComposeRule
+import dev.greprepapp.design.GpTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Прокрутка колонок вопроса на планшете (#115): «Проверить» поднимает колонку вопроса к вердикту, а пересозданный экран
  * (размер шрифта, окно в многооконном режиме, клавиатура — configChanges держит только uiMode) оставляет разобранный
- * вопрос там, где его читали (обзор интерфейса 15.12.2026).
+ * вопрос там, где его читали (обзор интерфейса 15.12.2026). Телефон прокрутку на «Проверить» не трогает.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "ru-w1280dp-h800dp-land-160dpi")
 class QuestionScrollsTest {
     @get:Rule val compose = createAppComposeRule()
 
@@ -31,8 +34,10 @@ class QuestionScrollsTest {
 
     private fun StateRestorationTester.show() =
         setContent {
-            scrolls = rememberQuestionScrolls("q1", null, revealed)
-            Column(Modifier.height(100.dp).verticalScroll(scrolls.question)) { Spacer(Modifier.height(1000.dp)) }
+            GpTheme {
+                scrolls = rememberQuestionScrolls("q1", null, revealed)
+                Column(Modifier.height(100.dp).verticalScroll(scrolls.question)) { Spacer(Modifier.height(1000.dp)) }
+            }
         }
 
     @Test fun checkRaisesTheQuestionColumnToTheVerdict() {
@@ -41,6 +46,15 @@ class QuestionScrollsTest {
         compose.runOnIdle { assertEquals(300, scrolls.question.value) }
         revealed = true
         compose.runOnIdle { assertEquals(0, scrolls.question.value) }
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w411dp-h914dp-420dpi")
+    fun checkKeepsThePhoneColumnWhereItWas() {
+        StateRestorationTester(compose).show()
+        compose.runOnIdle { scrolls.question.dispatchRawDelta(300f) }
+        revealed = true
+        compose.runOnIdle { assertEquals(300, scrolls.question.value) }
     }
 
     @Test fun aRecreatedScreenKeepsTheRevealedQuestionWhereItWasRead() {

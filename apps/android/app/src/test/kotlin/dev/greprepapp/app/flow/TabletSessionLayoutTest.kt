@@ -1,10 +1,21 @@
 package dev.greprepapp.app.flow
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.IntSize
 import dev.greprepapp.api.models.GivenAnswer
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.app.feature.training.SessionActions
@@ -36,28 +47,29 @@ class TabletSessionLayoutTest {
 
     private var answered by mutableStateOf(false)
 
-    private fun show(question: Question) {
-        compose.setContent {
-            val answers =
-                if (answered) {
-                    listOf(
-                        GivenAnswer(0, listOf(question.answer.first()), false, false, "2026-10-06T09:02:00Z", 30_000),
-                    )
-                } else {
-                    emptyList()
-                }
-            val screen =
-                SessionViewModel.Screen(
-                    TrainingScreens.stored(question, answers = answers),
-                    0,
-                    emptyResponse(question),
-                    null,
-                    false,
-                    false,
-                    false,
+    private fun show(question: Question) = compose.setContent { Session(question) }
+
+    @Composable
+    private fun Session(question: Question) {
+        val answers =
+            if (answered) {
+                listOf(
+                    GivenAnswer(0, listOf(question.answer.first()), false, false, "2026-10-06T09:02:00Z", 30_000),
                 )
-            GpTheme { SessionContent(SessionViewModel.UiState.Active(screen), SessionViewModel.RepeatState(), SessionActions()) }
-        }
+            } else {
+                emptyList()
+            }
+        val screen =
+            SessionViewModel.Screen(
+                TrainingScreens.stored(question, answers = answers),
+                0,
+                emptyResponse(question),
+                null,
+                false,
+                false,
+                false,
+            )
+        GpTheme { SessionContent(SessionViewModel.UiState.Active(screen), SessionViewModel.RepeatState(), SessionActions()) }
     }
 
     private fun bounds(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -77,6 +89,9 @@ class TabletSessionLayoutTest {
         assertEquals(prompt.left, bounds("question.prompt").left, 0.5f)
         assertEquals(prompt.width, bounds("question.prompt").width, 0.5f)
         assertInside("разбор", bounds("explanation"), bounds("question.right"))
+        // Во главе своей колонки разбор — в линию с вердиктом слева, без отступа под вопросом (у сайта от 900 px
+        // `.explanation` без отступов; обзор интерфейса 15.12.2026).
+        assertEquals("разбор в линию с вердиктом", bounds("question.right").top, bounds("explanation").top, 0.5f)
     }
 
     @Test fun aFigureSitsLeftOfTheQuestionAndItsExplanation() {
@@ -89,6 +104,29 @@ class TabletSessionLayoutTest {
         compose.waitForIdle()
         assertInside("разбор", bounds("explanation"), bounds("question.right"))
     }
+
+    // Reading: правая колонка с вопросом листается своим состоянием, и «Проверить» поднимает её к вердикту, как у
+    // остальных вопросов; текст слева остаётся на месте (внешнее ревью).
+    @Test fun checkRaisesTheReadingQuestionColumnToTheVerdict() {
+        val passage = Q.passage.copy(paragraphs = List(4) { Q.passage.paragraphs }.flatten())
+        show(Q.rc.copy(prompt = List(14) { Q.rc.prompt }.joinToString(" "), passage = passage))
+        compose.onNodeWithTag("question.right").performTouchInput { swipeUp() }
+        compose.onNodeWithTag("question.left").performTouchInput { swipeUp() }
+        val text = scroll("question.left")
+        assertTrue("колонку вопроса прокрутили: ${scroll("question.right")}", scroll("question.right") > 0f)
+        assertTrue("текст прокрутили: $text", text > 0f)
+        answered = true
+        compose.waitForIdle()
+        assertEquals(0f, scroll("question.right"))
+        assertEquals(text, scroll("question.left"))
+    }
+
+    private fun scroll(tag: String) =
+        compose
+            .onNodeWithTag(tag)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.VerticalScrollAxisRange]
+            .value()
 
     @Test fun actionsSitAtTheRightByTheirText() = assertActionsAtTheRight()
 
@@ -119,5 +157,26 @@ class TabletSessionLayoutTest {
         assertEquals("«Дальше» у правого края колонок", columns.right, forward.right, 2f)
         assertTrue("«Итог» слева от «Дальше»", bounds("reviewItem.summary").right <= forward.left)
         assertTrue("кнопка по ширине подписи: ${forward.width}", forward.width < columns.width / 4)
+    }
+
+    // Окно пересекло 900 dp (поворот, многоконный режим) — экран пересоздаётся (configChanges держит только uiMode) уже в
+    // другой раскладке: недописанная дробь, в модели это пустой ответ, остаётся в поле (внешнее ревью).
+    @Test fun aDraftFractionSurvivesTheWindowCrossingTheBreakpoint() {
+        var width = 1280
+        val restorer = StateRestorationTester(compose)
+        restorer.setContent {
+            val window = LocalWindowInfo.current
+            val resized =
+                object : WindowInfo by window {
+                    override val containerSize: IntSize get() = IntSize(width, 800)
+                }
+            CompositionLocalProvider(LocalWindowInfo provides resized) { Session(Q.fraction) }
+        }
+        compose.onNodeWithTag("question.left").assertExists()
+        compose.onNodeWithTag("numeric.numerator").performTextInput("3")
+        width = 600
+        restorer.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("question.left").assertDoesNotExist()
+        compose.onNodeWithTag("numeric.numerator").assertTextEquals("3", includeEditableText = true)
     }
 }

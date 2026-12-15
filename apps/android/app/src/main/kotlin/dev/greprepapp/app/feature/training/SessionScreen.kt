@@ -580,15 +580,19 @@ private fun QuestionPane(
                 }
             }
             val scrolls = rememberQuestionScrolls(s.question.id, s.question.figure?.id, s.revealed)
+            // Над развилкой раскладки, как и прокрутка: смена ширины окна не теряет недописанное число.
+            val numericDraft = rememberNumericDraft(s.question, s.response)
             // Рисунок — часть условия: над вердиктом и вопросом, на планшете — слева от них, как у веба (FigureQuestion).
             val figure: @Composable () -> Unit = { s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } } }
             val question: @Composable () -> Unit = {
                 if (s.revealed) AnswerVerdict(s.question, s.training.answer(s.position), s.explanationInEnglish())
                 QuestionHeading(s.question, section, onReport = { actions.onReport(s.position) })
-                QuestionBody(s, actions, link)
+                QuestionBody(s, actions, link, numericDraft)
             }
 
-            val companion: @Composable () -> Unit = {
+            // Под вопросом разбор отступает на s8; во главе своей колонки (обычный вопрос на планшете) — в линию с вердиктом
+            // слева, как у сайта: от 900 px у `.explanation` нет отступов (обзор интерфейса 15.12.2026).
+            val companion: @Composable (stacked: Boolean) -> Unit = { stacked ->
                 if (s.revealed && (!s.browsingPast || s.pastExplanation)) {
                     ExplanationPanel(
                         question = s.question,
@@ -599,7 +603,7 @@ private fun QuestionPane(
                         onToggleWhyNot = actions.onToggleWhyNot,
                         onTopic = null,
                         topicStarting = repeat.starting,
-                        modifier = Modifier.padding(top = GpSpace.s8),
+                        modifier = if (stacked) Modifier.padding(top = GpSpace.s8) else Modifier,
                         theory = theory,
                     )
                 } else if (s.browsingPast) {
@@ -622,25 +626,25 @@ private fun QuestionPane(
                 ) {
                     notice()
                     question()
-                    if (s.revealed) companion()
+                    if (s.revealed) companion(true)
                 }
             } else if (Gp.isWide && s.question.figure != null) {
                 QuestionSplit(padding, "question", material = true, left = figure, right = {
                     notice()
                     question()
-                    companion()
+                    companion(true)
                 }, leftScroll = scrolls.material, rightScroll = scrolls.question)
             } else if (Gp.isWide && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
                 QuestionSplit(padding, "question", material = false, left = {
                     notice()
                     question()
-                }, right = companion, leftScroll = scrolls.question, rightScroll = scrolls.explanation)
+                }, right = { companion(false) }, leftScroll = scrolls.question, rightScroll = scrolls.explanation)
             } else {
                 SessionColumn(padding = padding, tag = "question") {
                     notice()
                     figure()
                     question()
-                    if (s.revealed) companion()
+                    if (s.revealed) companion(true)
                 }
             }
         }
@@ -753,7 +757,8 @@ private fun QuestionHeading(
 private fun QuestionBody(
     s: Screen,
     actions: SessionActions,
-    calculator: CalculatorLink? = null,
+    calculator: CalculatorLink?,
+    numericDraft: NumericDraft,
 ) {
     QuestionContent(
         s.question,
@@ -763,6 +768,7 @@ private fun QuestionBody(
         selectionLimitHit = s.selectionLimitHit,
         includePassage = false,
         calculator = calculator,
+        numericDraft = numericDraft,
     )
 }
 

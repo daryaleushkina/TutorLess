@@ -1,7 +1,6 @@
 package dev.greprepapp.app.feature.training
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,8 +62,11 @@ internal fun ReadingQuestionLayout(
     content: @Composable () -> Unit,
 ) {
     val passage = checkNotNull(question.passage)
-    val textScroll = rememberSaveable(passage.id, saver = ScrollState.Saver) { ScrollState(0) }
-    val questionScroll = rememberSaveable(question.id, saver = ScrollState.Saver) { ScrollState(0) }
+    // Те же правила прокрутки, что у остальных вопросов: текст помнит место на всех своих заданиях, колонка вопроса —
+    // своя у задания и после «Проверить» на планшете встаёт к вердикту (внешнее ревью #115).
+    val scrolls = rememberQuestionScrolls(question.id, passage.id, revealed)
+    val textScroll = scrolls.material
+    val questionScroll = scrolls.question
     var tab by rememberSaveable(question.id) { mutableIntStateOf(if (firstForPassage && !revealed) 0 else 1) }
     val currentContent by rememberUpdatedState(content)
     // Один экземпляр переносится между раскладками: поворот не сбрасывает состояние компонента ответа.
