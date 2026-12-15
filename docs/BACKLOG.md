@@ -95,3 +95,5 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#133](https://github.com/daryaleushkina/TutorLess/issues/133) Таблица DI: у частично видимого столбца заголовок на месте, а числа за краем — столбец читается пустым
 - [#134](https://github.com/daryaleushkina/TutorLess/issues/134) Вердикт в несколько строк: значок стоит по центру блока, а не у первой строки
 - [#140](https://github.com/daryaleushkina/TutorLess/issues/140) Android планшет: «Выбор предложения» одной колонкой по центру, а на сайте и Apple — вопрос с текстом слева, разбор справа
+- [#141](https://github.com/daryaleushkina/TutorLess/issues/141) Калькулятор на сайте закрывает условие в пробнике и в заданиях с рисунком или текстом Reading
+- [#142](https://github.com/daryaleushkina/TutorLess/issues/142) Условие задания: висячие последние слова — у .prompt нет text-wrap: pretty, как у текста Reading
