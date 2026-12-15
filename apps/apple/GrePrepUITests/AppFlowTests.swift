@@ -27,7 +27,10 @@ final class AppFlowTests: XCTestCase {
     {
         let app = XCUIApplication()
         app.launchArguments =
-            ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "ru" ? "ru_RU" : "en_US"]
+            [
+                "-AppleLanguages", "(\(language))", "-AppleLocale", language == "ru" ? "ru_RU" : "en_US",
+                "-GPNoAnimations",
+            ]
             + (reset ? ["-GPResetState"] : [])
         if let theme = theme ?? (useReviewTheme ? ProcessInfo.processInfo.environment["GP_REVIEW_THEME"] : nil) {
             guard ["light", "dark"].contains(theme) else {
@@ -320,13 +323,14 @@ final class AppFlowTests: XCTestCase {
     }
 
     /// quantTopics — раздел Quant (тип по умолчанию — сравнение величин) и только эти темы, по заданию на тему;
-    /// type — тип заданий из листа типов (`QuestionType`), без него — первый тип раздела.
+    /// type — тип заданий из листа типов (`QuestionType`), без него — первый тип раздела; signedIn — вторая сессия того же
+    /// запуска: вход уже был, приложение на главной.
     private func startSession(
         _ app: XCUIApplication, check: Bool = false, threeBlanks: Bool = false, quantTopics: [String]? = nil,
-        verbalTopics: [String]? = nil, difficulty: String? = nil, type: String? = nil
+        verbalTopics: [String]? = nil, difficulty: String? = nil, type: String? = nil, signedIn: Bool = false
     ) {
         let topics = quantTopics ?? verbalTopics
-        signIn(app)
+        if !signedIn { signIn(app) }
         app.swipeUp()
         app.buttons["home.configure"].tap()
         XCTAssertTrue(app.buttons["builder.start"].waitForExistence(timeout: 10))
@@ -686,9 +690,11 @@ final class AppFlowTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    /// Ввод числа и дроби (R11, R11b) на заданиях набора для разработки: буква не принимается, «3,5» с запятой
-    /// засчитано, дробь не сокращают; ответ виден в строке «Ваш ответ» с единицами задания.
-    func testTrainingNumberAndFractionEntry() throws {
+    /// Ввод числа и дроби (R11, R11b) и «Несколько ответов» (R10) на заданиях набора для разработки — одним запуском:
+    /// шаг iPhone в гейте ограничен 25 минутами, а запуск со входом стоит четверть сценария. Буква в поле числа не
+    /// принимается, «3,5» с запятой засчитано, дробь не сокращают, ответ — в строке «Ваш ответ» с единицами; квадраты
+    /// отмечаются и снимаются, засчитывается только полный набор.
+    func testTrainingNumberFractionAndSeveralAnswers() throws {
         let app = launch(reset: true)
         startSession(app, quantTopics: ["numeric-values"], difficulty: "Лёгкая", type: "numeric_entry")
         for index in 0..<2 {
@@ -713,13 +719,12 @@ final class AppFlowTests: XCTestCase {
             XCTAssertTrue(yours.label.contains(fraction ? "3 / 6" : "3,5\u{00A0}meters"), yours.label)
             app.buttons["question.next"].tap()
         }
-        XCTAssertTrue(app.buttons["summary.review"].waitForExistence(timeout: 5))
-    }
-
-    /// «Несколько ответов» без заданного числа (R10): квадраты отмечаются и снимаются, засчитывается только полный набор.
-    func testTrainingSeveralAnswers() throws {
-        let app = launch(reset: true)
-        startSession(app, quantTopics: ["integer-properties"], difficulty: "Лёгкая", type: "multiple_choice_multi")
+        XCTAssertTrue(app.buttons["summary.done"].waitForExistence(timeout: 5))
+        app.buttons["summary.done"].tap()
+        XCTAssertTrue(app.buttons["home.configure"].waitForExistence(timeout: 5))
+        startSession(
+            app, quantTopics: ["integer-properties"], difficulty: "Лёгкая", type: "multiple_choice_multi",
+            signedIn: true)
         let check = app.buttons["question.check"]
         XCTAssertTrue(app.buttons["option.D"].waitForExistence(timeout: 5))
         XCTAssertFalse(check.isEnabled)
@@ -738,29 +743,10 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["explanation.verdict"].label, "Верно.")
     }
 
-    /// Выбор предложения в тексте (R8): первое предложение выбрано касанием, после проверки — «Неверно.», верное
-    /// предложение отмечено.
-    func testTrainingSentenceInPassage() throws {
-        let app = launch(reset: true)
-        startSession(app, verbalTopics: ["reading-evidence"], difficulty: "Лёгкая", type: "select_in_passage")
-        let first = app.buttons["sentence.s1"]
-        XCTAssertTrue(first.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["question.check"].isEnabled)
-        first.tap()
-        let selected = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "Выбрано"), object: first)
-        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, first.debugDescription)
-        try capture("sentence")
-        app.buttons["question.check"].tap()
-        XCTAssertTrue(app.staticTexts["explanation.verdict"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["explanation.verdict"].label, "Неверно.")
-        XCTAssertEqual(app.descendants(matching: .any)["sentence.s2"].value as? String, "верное")
-        XCTAssertEqual(app.descendants(matching: .any)["sentence.s1"].value as? String, "ваш ответ")
-    }
-
-    /// Задание к тексту (R7): первый вопрос текста открывается на вкладке «Текст»; «Проверить» с неё переводит на
-    /// «Вопрос» с вердиктом (решение Даши 15.12.2026). Узкая раскладка: iPhone и iPad в книжной ориентации.
-    func testTrainingReadingTabsSwitchToVerdict() throws {
+    /// Задание к тексту (R7) и выбор предложения (R8) — одним запуском, как выше. Первый вопрос текста открывается на
+    /// вкладке «Текст»; «Проверить» с неё переводит на «Вопрос» с вердиктом (решение Даши 15.12.2026; узкая раскладка —
+    /// iPhone и iPad в книжной). Предложение выбирается касанием, после проверки — «Неверно.», верное отмечено.
+    func testTrainingReadingTabsAndSentencePick() throws {
         let app = launch(reset: true)
         startSession(app, verbalTopics: ["reading-evidence"], difficulty: "Лёгкая", type: "multiple_choice")
         let text = app.buttons["passage.tab.text"]
@@ -779,6 +765,25 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [question], timeout: 5), .completed)
         XCTAssertEqual(app.staticTexts["explanation.verdict"].label, "Верно.")
         try capture("reading-checked")
+        app.buttons["question.next"].tap()
+        XCTAssertTrue(app.buttons["summary.done"].waitForExistence(timeout: 5))
+        app.buttons["summary.done"].tap()
+        XCTAssertTrue(app.buttons["home.configure"].waitForExistence(timeout: 5))
+        startSession(
+            app, verbalTopics: ["reading-evidence"], difficulty: "Лёгкая", type: "select_in_passage", signedIn: true)
+        let first = app.buttons["sentence.s1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["question.check"].isEnabled)
+        first.tap()
+        let selected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Выбрано"), object: first)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, first.debugDescription)
+        try capture("sentence")
+        app.buttons["question.check"].tap()
+        XCTAssertTrue(app.staticTexts["explanation.verdict"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["explanation.verdict"].label, "Неверно.")
+        XCTAssertEqual(app.descendants(matching: .any)["sentence.s2"].value as? String, "верное")
+        XCTAssertEqual(app.descendants(matching: .any)["sentence.s1"].value as? String, "ваш ответ")
     }
 
     func testTrainingCheckSkipFlagReturnAndFinish() throws {

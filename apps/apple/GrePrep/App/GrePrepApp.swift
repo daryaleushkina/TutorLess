@@ -24,6 +24,11 @@ struct GrePrepApp: App {
             if let index = arguments.firstIndex(of: "-GPColorTheme"), arguments.indices.contains(index + 1) {
                 UserDefaults.standard.set(AppTheme(stored: arguments[index + 1]).rawValue, forKey: AppTheme.storageKey)
             }
+            #if os(iOS)
+                // Сценарии UI — без анимаций UIKit (переходы стека, листы): XCTest опрашивает экран раз в секунду, и
+                // каждое ожидание появляющегося элемента стоило секунду. Шаг iPhone в гейте ограничен 25 минутами.
+                if arguments.contains("-GPNoAnimations") { UIView.setAnimationsEnabled(false) }
+            #endif
         #endif
         #if os(iOS)
             NativeAppearance.configureNavigation()
