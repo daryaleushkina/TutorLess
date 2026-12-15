@@ -608,8 +608,9 @@ fun ReviewItemContent(
         }
         val question = training.question(current)
         val answer = training.answer(current)
+        // Рисунок — над вердиктом и вопросом, на планшете — слева от них, как в сессии (#115).
+        val figure: @Composable () -> Unit = { question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } } }
         val q: @Composable () -> Unit = {
-            question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } }
             AnswerVerdict(question, answer, english)
             if (training.isCheck) {
                 val elapsed = answer?.elapsedMs ?: 0
@@ -641,8 +642,13 @@ fun ReviewItemContent(
                     q()
                     explanation()
                 }
+            } else if (Gp.isWide && question.figure != null) {
+                QuestionSplit(padding, "reviewItem", material = true, left = figure, right = {
+                    q()
+                    explanation()
+                })
             } else if (Gp.isWide && question.questionType != QuestionType.SELECT_IN_PASSAGE) {
-                TrainingSplit(padding, "reviewItem", q, explanation)
+                QuestionSplit(padding, "reviewItem", material = false, left = q, right = explanation)
             } else {
                 Column(
                     Modifier
@@ -652,6 +658,7 @@ fun ReviewItemContent(
                         .padding(GpLayout.gutter),
                     verticalArrangement = Arrangement.spacedBy(GpSpace.s20),
                 ) {
+                    figure()
                     q()
                     explanation()
                 }

@@ -60,8 +60,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.Key
@@ -569,15 +571,17 @@ private fun QuestionPane(
                 } else {
                     scaffold
                 }
-            val question: @Composable () -> Unit = {
+            val notice: @Composable () -> Unit = {
                 if (s.browsingPast) {
                     StatusLine(
                         R.drawable.ic_resume,
                         stringResource(R.string.question_past_notice, s.position + 1, s.frontier + 1),
                     )
                 }
-                // Рисунок — часть условия: над вердиктом и вопросом, как у веба (FigureQuestion).
-                s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } }
+            }
+            // Рисунок — часть условия: над вердиктом и вопросом, на планшете — слева от них, как у веба (FigureQuestion).
+            val figure: @Composable () -> Unit = { s.question.figure?.let { figure -> key(figure.id) { DataFigureCard(figure) } } }
+            val question: @Composable () -> Unit = {
                 if (s.revealed) AnswerVerdict(s.question, s.training.answer(s.position), s.explanationInEnglish())
                 QuestionHeading(s.question, section, onReport = { actions.onReport(s.position) })
                 QuestionBody(s, actions, link)
@@ -615,13 +619,25 @@ private fun QuestionPane(
                             .none { it.question.passage?.id == s.question.passage?.id },
                     revealed = s.revealed,
                 ) {
+                    notice()
                     question()
                     if (s.revealed) companion()
                 }
-            } else if (Gp.isWide && s.revealed && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
-                TrainingSplit(padding, "question", question, companion)
+            } else if (Gp.isWide && s.question.figure != null) {
+                QuestionSplit(padding, "question", material = true, left = figure, right = {
+                    notice()
+                    question()
+                    companion()
+                })
+            } else if (Gp.isWide && s.question.questionType != QuestionType.SELECT_IN_PASSAGE) {
+                QuestionSplit(padding, "question", material = false, left = {
+                    notice()
+                    question()
+                }, right = companion)
             } else {
                 SessionColumn(padding = padding, tag = "question") {
+                    notice()
+                    figure()
                     question()
                     if (s.revealed) companion()
                 }
@@ -1084,30 +1100,60 @@ private fun TimerPill(
     }
 }
 
-/** Нижняя панель на bg: одна главная кнопка в одном месте, без затухания (каталог сессии). */
+/**
+ * Нижняя панель на bg: одна главная кнопка в одном месте, без затухания (каталог сессии). [end] — панель сессии на
+ * планшете, как у сайта (#115, решение Даши 15.12.2026): под тонкой линией, кнопки справа по ширине своих подписей.
+ */
 @Composable
 fun BottomActions(
     modifier: Modifier = Modifier,
     note: (@Composable () -> Unit)? = null,
+    end: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val bg = Gp.colors.bg
+    val line = Gp.colors.line
     Column(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .background(bg)
-                    .navigationBarsPadding()
+                    .then(
+                        if (end) {
+                            Modifier
+                                .drawBehind {
+                                    drawLine(
+                                        line,
+                                        Offset.Zero,
+                                        Offset(size.width, 0f),
+                                        GpSize.hairline.toPx(),
+                                    )
+                                }.padding(top = GpSpace.s12)
+                        } else {
+                            Modifier
+                        },
+                    ).navigationBarsPadding()
                     .padding(start = GpLayout.gutter, end = GpLayout.gutter, bottom = GpSpace.s12),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(GpSpace.s12),
         ) {
-            note?.invoke()
-            Box(modifier = Modifier.widthIn(max = GpLayout.sessionMax).fillMaxWidth()) { content() }
+            // На планшете панель шириной с колонки вопроса (QuestionSplit: sessionMax с полями), её подсказка и кнопки — у
+            // правого края колонок.
+            val inner =
+                Modifier
+                    .widthIn(
+                        max = GpLayout.sessionMax,
+                    ).fillMaxWidth()
+                    .then(if (end) Modifier.padding(horizontal = GpLayout.gutter) else Modifier)
+            note?.let { Box(inner, contentAlignment = if (end) Alignment.CenterEnd else Alignment.Center) { it() } }
+            Box(inner, contentAlignment = if (end) Alignment.CenterEnd else Alignment.TopStart) { content() }
         }
     }
 }
+
+/** Кнопка панели сессии: на телефоне — на всю ширину или остаток ряда, на планшете — по ширине подписи (#115). */
+private fun Modifier.actionWidth(wide: Boolean): Modifier = if (wide) this else fillMaxWidth()
 
 @Composable
 private fun QuestionActions(
@@ -1121,19 +1167,20 @@ private fun QuestionActions(
         } else {
             stringResource(R.string.question_next_plain)
         }
+    val wide = Gp.isWide
     when {
         s.browsingPast -> {
-            BottomActions {
+            BottomActions(end = wide) {
                 GpPrimaryButton(
                     stringResource(R.string.question_return, s.frontier + 1),
                     actions.onNext,
-                    modifier = Modifier.fillMaxWidth().testTag("question.return"),
+                    modifier = Modifier.actionWidth(wide).testTag("question.return"),
                 )
             }
         }
 
         s.training.isCheck -> {
-            BottomActions {
+            BottomActions(end = wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s12), verticalAlignment = Alignment.CenterVertically) {
                     PreviousButton(s, actions)
                     GpPrimaryButton(
@@ -1146,24 +1193,24 @@ private fun QuestionActions(
                                 stringResource(R.string.question_skip)
                             },
                         onClick = actions.onNext,
-                        modifier = Modifier.weight(1f).testTag("question.next"),
+                        modifier = (if (wide) Modifier else Modifier.weight(1f)).testTag("question.next"),
                     )
                 }
             }
         }
 
         s.revealed -> {
-            BottomActions {
+            BottomActions(end = wide) {
                 GpPrimaryButton(
                     text = nextLabel,
                     onClick = actions.onNext,
-                    modifier = Modifier.fillMaxWidth().testTag("question.next"),
+                    modifier = Modifier.actionWidth(wide).testTag("question.next"),
                 )
             }
         }
 
         else -> {
-            BottomActions(note = missingNote(s)?.let { text -> { Note(text) } }) {
+            BottomActions(note = missingNote(s)?.let { text -> { Note(text) } }, end = wide) {
                 ActionRow(
                     secondary = stringResource(R.string.question_dont_know) to actions.onDontKnow,
                     primary = stringResource(R.string.question_check),
@@ -1217,8 +1264,10 @@ private fun ActionRow(
     primaryBusy: Boolean = false,
     secondaryTag: String = "session.secondary",
 ) {
+    val wide = Gp.isWide
     Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s12)) {
-        // Вторичная — по своей ширине, главная — всё остальное: длинная подпись главной не переносится.
+        // Вторичная — по своей ширине, главная — всё остальное: длинная подпись главной не переносится. На планшете обе —
+        // по ширине подписей справа, как у сайта (#115).
         GpSecondaryButton(
             text = secondary.first,
             onClick = secondary.second,
@@ -1229,7 +1278,7 @@ private fun ActionRow(
             onClick = onPrimary,
             enabled = primaryEnabled,
             busy = primaryBusy,
-            modifier = Modifier.weight(1f).testTag(primaryTag),
+            modifier = (if (wide) Modifier else Modifier.weight(1f)).testTag(primaryTag),
         )
     }
 }

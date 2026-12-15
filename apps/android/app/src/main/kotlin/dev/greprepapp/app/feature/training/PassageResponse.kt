@@ -71,9 +71,10 @@ internal fun ReadingQuestionLayout(
     val questionContent = remember { movableContentOf { currentContent() } }
     LaunchedEffect(revealed) { if (revealed) tab = 1 }
     if (Gp.isWide) {
-        TrainingSplit(
+        QuestionSplit(
             padding,
             tag,
+            material = true,
             left = { PassageText(passage) },
             right = questionContent,
             leftScroll = textScroll,

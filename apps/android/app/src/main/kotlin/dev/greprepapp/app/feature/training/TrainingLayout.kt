@@ -37,6 +37,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import dev.greprepapp.design.Gp
 import greprep.design.GpLayout
 import greprep.design.GpRadius
@@ -82,23 +83,25 @@ internal fun TrainingSplit(
     leftScrollable: Boolean = true,
     leftScroll: ScrollState = rememberScrollState(),
     rightScroll: ScrollState = rememberScrollState(),
+    maxWidth: Dp = GpLayout.contentMax * 2 + GpLayout.gutter * 2,
+    gap: Dp = GpSpace.s32,
+    leftWeight: Float = 1f,
 ) {
     Box(Modifier.fillMaxSize().padding(padding).testTag(tag), contentAlignment = Alignment.TopCenter) {
         Row(
             modifier =
                 Modifier
-                    .widthIn(max = GpLayout.contentMax * 2 + GpLayout.gutter * 2)
+                    .widthIn(max = maxWidth)
                     .fillMaxSize()
                     .padding(horizontal = GpLayout.gutter, vertical = GpSpace.s8)
                     .testTag("$tag.split"),
-            horizontalArrangement = Arrangement.spacedBy(GpSpace.s32),
+            horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
             Column(
                 modifier =
                     Modifier
-                        .weight(
-                            1f,
-                        ).fillMaxHeight()
+                        .weight(leftWeight)
+                        .fillMaxHeight()
                         .then(
                             if (leftScrollable) Modifier.verticalScroll(leftScroll) else Modifier,
                         ).testTag("$tag.left"),
@@ -116,6 +119,35 @@ internal fun TrainingSplit(
         }
     }
 }
+
+/**
+ * Две колонки вопроса на планшете (#115, решения Даши 15.12.2026) — раскладка сайта от 900 px: шириной с шапку сессии
+ * (sessionMax), промежуток --space-48. Материал (рисунок, текст Reading) слева — 1,1 к 1, вопрос и разбор — справа;
+ * обычный вопрос слева с самого начала, разбор справа (до ответа колонка пуста — после «Проверить» ничего не прыгает).
+ */
+@Composable
+internal fun QuestionSplit(
+    padding: PaddingValues,
+    tag: String,
+    material: Boolean,
+    left: @Composable () -> Unit,
+    right: @Composable () -> Unit,
+    leftScroll: ScrollState = rememberScrollState(),
+    rightScroll: ScrollState = rememberScrollState(),
+) = TrainingSplit(
+    padding,
+    tag,
+    left,
+    right,
+    leftScroll = leftScroll,
+    rightScroll = rightScroll,
+    maxWidth = GpLayout.sessionMax,
+    gap = GpSpace.s48,
+    leftWeight = if (material) MATERIAL_WEIGHT else 1f,
+)
+
+// Колонка материала на сайте — minmax(0, 1.1fr) против 1fr у вопроса (Training.module.css, .rcColumns).
+private const val MATERIAL_WEIGHT = 1.1f
 
 internal val AnswerKeys =
     listOf(
