@@ -905,8 +905,13 @@ goose отказывает пропущенной миграции), приме�
   тем же гейтом: `gh workflow run deploy.yml --ref <ветка>` — выкладка идёт только с `main`. Задание `verified`
   (первое на `main`) ищет зелёный прогон Deploy не на `main` с тем же коммитом (`ci-verified state`): нашёлся — `gate`
   и `e2e` пропускаются, сразу выкладка (~3 мин вместо ~11); нет (пуш с `GATE_CI=local`, из облака) — проверка как
-  раньше. Включается переменной `DEPLOY_ENABLED=true`; нужны `DEPLOY_HOST`,
-  `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `STAGE_DEV_AUTH`. Включена с 07.12.2026 (проверочные
+  раньше. Включается переменной `DEPLOY_ENABLED=true`; нужны переменная `DEPLOY_HOST`, секреты окружений `stage` и
+  `production` `DEPLOY_SSH_KEY` и `DEPLOY_KNOWN_HOSTS` (окружения принимают выкладку только из `main` — ключ к серверу
+  ветке не достаётся, ревью s5, п. 2; с 15.12.2026) и секрет репозитория `STAGE_DEV_AUTH`. **Смена ключа выкладки:**
+  `ssh-keygen -t ed25519`, публичный — строкой `restrict <ключ>` в `/home/deploy/.ssh/authorized_keys` (от root),
+  закрытый — `gh secret set DEPLOY_SSH_KEY --env stage` и `--env production`, прежний ключ снять с сервера и проверить
+  выкладкой `gh workflow run deploy.yml --ref main` (пройдёт только с новым), закрытый ключ на Маке удалить. Публичный
+  нынешнего — `agent-tasks/deploy-ci-key.pub` (SHA256:7yIT…pQ0, 15.12.2026). Включена с 07.12.2026 (проверочные
   прогоны 47680638513 и 47697883251 зелёные целиком). Красный гейт в CI ничего не выкладывает;
   выключить — `gh variable set DEPLOY_ENABLED --body false`, тогда выкладывают вручную
   (`release.sh`). Ручную выкладку новее коммита идущего прогона Deploy тот после гейта уже не перезапишет:
