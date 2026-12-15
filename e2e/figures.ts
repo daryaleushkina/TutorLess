@@ -145,26 +145,8 @@ export async function allTypesSession(page: Page, mode: 'practice' | 'check') {
   await expect(page.getByRole('figure', { name: session.items[9]!.question.figure!.description, exact: true })).toBeVisible();
 }
 
-/** #116: близкие и совпадающие значения двух линий — подпись нижней точки под её маркером, ничто не ложится на числа.
- * Тот же рисунок у Android — NewQuestionFixtures.closeLines, снимок b-figure-line-close. */
-export async function figureCloseLines(page: Page) {
-  await page.clock.setFixedTime(new Date('2026-10-12T09:00:00Z'));
-  await page.route('**/api/trainings', async (route) => {
-    const request = schemas.TrainingRequest.parse(route.request().postDataJSON());
-    const response = await route.fetch({ postData: { ...request, topicIds: [], count: 50, questionTypes: QUANT_TYPES } });
-    const session = schemas.TrainingSession.parse(await response.json());
-    const line = session.items.find((i) => i.question.figure?.kind === 'line' && i.question.questionType === 'multiple_choice')!.question;
-    const figure: DataFigure = { ...line.figure!, id: 'synthetic-close-lines', title: 'Synthetic orders at two stores', categories: ['1', '2', '3', '4'],
-      series: [{ id: 'a', label: 'Store A', values: [6, 14, 9, 18] }, { id: 'b', label: 'Store B', values: [7.25, 12, 9, 15.5] }],
-      description: 'Synthetic orders at two stores over four days; Store A 6, 14, 9, 18; Store B 7.25, 12, 9, 15.5.' };
-    await route.fulfill({ response, json: { ...session, items: [{ position: 0, question: { ...line, figure, id: '00000000-0000-4000-8000-000000000094' } }] } });
-  });
-  await startSession(page, 'practice', 50, 'Quant', 'multiple_choice_multi');
-  await expect(page.getByRole('figure', { name: 'Synthetic orders at two stores over four days; Store A 6, 14, 9, 18; Store B 7.25, 12, 9, 15.5.', exact: true })).toBeVisible();
-  await checkScreen(page, 'training-figure-line-close');
-}
-
-export async function figureScreens(page: Page) {
+/** Сессия рисунков из настоящего ответа стенда (вопросы Quant с рисунками сида), где задания заменяет [pick]. */
+async function figureSession(page: Page, pick: (bar: Question, line: Question) => Question[]) {
   await page.clock.setFixedTime(new Date('2026-10-12T09:00:00Z'));
   await page.route('**/api/trainings', async (route) => {
     const request = schemas.TrainingRequest.parse(route.request().postDataJSON());
@@ -172,12 +154,28 @@ export async function figureScreens(page: Page) {
     const session = schemas.TrainingSession.parse(await response.json());
     const bar = session.items.find((i) => i.question.figure?.kind === 'bar')!.question;
     const line = session.items.find((i) => i.question.figure?.kind === 'line' && i.question.questionType === 'multiple_choice')!.question;
-    const table: DataFigure = { ...bar.figure!, id: 'synthetic-table', kind: 'table', title: 'Synthetic depot data table' };
-    const wide: DataFigure = { ...table, id: 'synthetic-wide-table', title: 'Synthetic data from six depots', series: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, label: `Depot ${i + 1} — weekly parcels`, values: [i * 5, 0, -i * 10] })), description: 'Synthetic table with six depots; Monday values 0, 5, 10, 15, 20, 25; Tuesday all zero; Wednesday 0, −10, −20, −30, −40, −50.' };
-    await route.fulfill({ response, json: { ...session, items: [bar, line, { ...bar, figure: table }, { ...bar, figure: wide }].map((question, position) => ({ position, question: { ...question, id: `00000000-0000-4000-8000-00000000009${position}` } })) } });
+    await route.fulfill({ response, json: { ...session, items: pick(bar, line).map((question, position) => ({ position, question: { ...question, id: `00000000-0000-4000-8000-00000000009${position}` } })) } });
   });
   await page.route('**/api/trainings/*/answers', (route) => route.fulfill({ status: 204 }));
-  const session = await startSession(page, 'practice', 50, 'Quant', 'multiple_choice_multi');
+  return startSession(page, 'practice', 50, 'Quant', 'multiple_choice_multi');
+}
+
+/** #116: близкие и совпадающие значения двух линий — подпись нижней точки под её маркером, ничто не ложится на числа.
+ * Тот же рисунок у Android — NewQuestionFixtures.closeLines, снимок b-figure-line-close. */
+export async function figureCloseLines(page: Page) {
+  await figureSession(page, (_, line) => [{ ...line, figure: { ...line.figure!, id: 'synthetic-close-lines', title: 'Synthetic orders at two stores', categories: ['1', '2', '3', '4'],
+    series: [{ id: 'a', label: 'Store A', values: [6, 14, 9, 18] }, { id: 'b', label: 'Store B', values: [7.25, 12, 9, 15.5] }],
+    description: 'Synthetic orders at two stores over four days; Store A 6, 14, 9, 18; Store B 7.25, 12, 9, 15.5.' } }]);
+  await expect(page.getByRole('figure', { name: 'Synthetic orders at two stores over four days; Store A 6, 14, 9, 18; Store B 7.25, 12, 9, 15.5.', exact: true })).toBeVisible();
+  await checkScreen(page, 'training-figure-line-close');
+}
+
+export async function figureScreens(page: Page) {
+  const session = await figureSession(page, (bar, line) => {
+    const table: DataFigure = { ...bar.figure!, id: 'synthetic-table', kind: 'table', title: 'Synthetic depot data table' };
+    const wide: DataFigure = { ...table, id: 'synthetic-wide-table', title: 'Synthetic data from six depots', series: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, label: `Depot ${i + 1} — weekly parcels`, values: [i * 5, 0, -i * 10] })), description: 'Synthetic table with six depots; Monday values 0, 5, 10, 15, 20, 25; Tuesday all zero; Wednesday 0, −10, −20, −30, −40, −50.' };
+    return [bar, line, { ...bar, figure: table }, { ...bar, figure: wide }];
+  });
   const names = ['bar', 'line', 'table', 'table-wide'];
   for (const item of session.items) {
     await expect(page.getByRole('figure', { name: item.question.figure!.description, exact: true })).toBeVisible();
