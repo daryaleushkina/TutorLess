@@ -4766,6 +4766,350 @@
           }
         }
       }
+    },
+    "Введите ответ дробью. Сокращать не нужно.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a fraction. You do not need to simplify it."
+          }
+        }
+      }
+    },
+    "Введите ответ числом.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a numeric answer."
+          }
+        }
+      }
+    },
+    "Введите целое число: минус — только впереди.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a whole number, with a minus sign only at the beginning."
+          }
+        }
+      }
+    },
+    "Ввод дробью": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fraction Entry"
+          }
+        }
+      }
+    },
+    "Ввод числа": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numeric Entry"
+          }
+        }
+      }
+    },
+    "Вопрос": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Question"
+          }
+        }
+      }
+    },
+    "Выберите %lld ответов.": {
+      "localizations": {
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выберите %lld ответа."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выберите %lld ответов."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выберите %lld ответ."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выберите %lld ответа."
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Choose %lld answer."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Choose %lld answers."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Выберите все подходящие варианты.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select all that apply."
+          }
+        }
+      }
+    },
+    "Выберите ещё %lld ответов": {
+      "localizations": {
+        "ru": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выберите ещё %lld ответа"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выберите ещё %lld ответов"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выберите ещё %lld ответ"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Выберите ещё %lld ответа"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Pick %lld more answer"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Pick %lld more answers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Выбрано": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected"
+          }
+        }
+      }
+    },
+    "Знаменатель": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denominator"
+          }
+        }
+      }
+    },
+    "Знаменатель не может быть нулём": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The denominator cannot be zero"
+          }
+        }
+      }
+    },
+    "Нажмите на предложение в тексте.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a sentence in the passage."
+          }
+        }
+      }
+    },
+    "Не больше 128 символов в поле. Сократите запись числа.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use no more than 128 characters per field. Shorten the number."
+          }
+        }
+      }
+    },
+    "Не выбрано": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not selected"
+          }
+        }
+      }
+    },
+    "Несколько ответов": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multiple Answer"
+          }
+        }
+      }
+    },
+    "Ответ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answer"
+          }
+        }
+      }
+    },
+    "Ответ сохранён — проверить не удалось": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answer saved — we couldn’t check it"
+          }
+        }
+      }
+    },
+    "Сверху — числитель, снизу — знаменатель": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numerator above, denominator below"
+          }
+        }
+      }
+    },
+    "Так число не записать: одна запятая или точка, минус — только впереди.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use one comma or decimal point, and a minus sign only at the beginning."
+          }
+        }
+      }
+    },
+    "Текст": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passage"
+          }
+        }
+      }
+    },
+    "Текст или вопрос": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passage or question"
+          }
+        }
+      }
+    },
+    "Числитель": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numerator"
+          }
+        }
+      }
+    },
+    "ваше": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yours"
+          }
+        }
+      }
+    },
+    "верное": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "correct"
+          }
+        }
+      }
+    },
+    "верное, ваш ответ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "correct, your answer"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

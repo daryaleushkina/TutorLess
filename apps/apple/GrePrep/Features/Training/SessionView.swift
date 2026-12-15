@@ -75,10 +75,11 @@ private struct TrainingSessionContent: View {
     @State private var pastExplanation = false
 
     /// Клавиши — только у незаконченной сессии: на итоге и «Время вышло» Return не запускает «Повторить» сам (веб
-    /// тоже их там не слушает).
+    /// тоже их там не слушает). Пока на экране поле числа, клавиши — его: буквы и стрелки идут в поле, Return — его
+    /// «Готово».
     private var keyboardEnabled: Bool {
         hasKeyboard && !review && reportPosition == nil && theory == nil && !confirmation && !model.overview
-            && model.screen.map { !$0.training.isFinished } == true
+            && model.screen.map { !$0.training.isFinished && !($0.format == .numeric && !$0.revealed) } == true
     }
     @AccessibilityFocusState private var headerFocused: Bool
     @AccessibilityFocusState private var verdictFocused: Bool
@@ -154,7 +155,14 @@ private struct TrainingSessionContent: View {
                 assertionFailure("Session clock failed: \(error)")
             }
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { model.tick() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                model.tick()
+            } else {
+                // Уход в фон не ждёт паузы в наборе: набранное число записывается сразу.
+                model.flush()
+            }
+        }
         .onChange(of: keyboardEnabled) { _, enabled in keyboardFocus = enabled }
         .onChange(of: model.screen?.position) { _, _ in
             pastExplanation = false
@@ -169,12 +177,15 @@ private struct TrainingSessionContent: View {
             // «Проверить» сменилась на «Дальше» под пальцем: диктор переходит к вердикту.
             if revealed == true, model.screen?.browsingPast == false { verdictFocused = true }
         }
-        .onChange(of: model.selectionLimit) { _, limit in
-            // Лишний выбор не принят: подсказка повторяется диктору, как role="status" у подсказки веба.
-            guard limit, let q = model.screen?.question else { return }
+        .onChange(of: model.limitHits) { _, _ in
+            // Лишний выбор не принят: подсказка повторяется диктору при каждом отказе, как role="status" у веба.
+            guard let q = model.screen?.question else { return }
             AccessibilityNotification.Announcement(String(interface: TrainingText.instruction(q))).post()
         }
-        .onDisappear { keyboardFocus = false }
+        .onDisappear {
+            keyboardFocus = false
+            model.flush()
+        }
         .onAppear {
             model.tick()
             keyboardFocus = keyboardEnabled
@@ -222,13 +233,36 @@ private struct TrainingSessionContent: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("session.offline")
             }
-            content(s, wide: wide, frame: frame)
+            if let passage = s.question.passage, s.format != .passage {
+                // Задание к тексту (R7): вкладки или две колонки; текст того же отрывка держит место при смене вопроса.
+                PassageQuestionLayout(
+                    question: s.question, first: firstOfPassage(s), wide: wide, revealed: s.revealed,
+                    questionID: s.position
+                ) {
+                    VStack(alignment: .leading, spacing: GPSpace.s28) {
+                        questionSection(s)
+                        explanation(s)
+                        reportLink(s)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .id(passage.id)
+                .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s12)
+                .frame(maxWidth: frame).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else {
+                content(s, wide: wide, frame: frame)
+            }
             footer(s, wide: wide, frame: frame)
         }
     }
 
+    /// Первый вопрос этого текста в тренировке открывается на вкладке «Текст» (`first` веба).
+    private func firstOfPassage(_ s: SessionModel.Screen) -> Bool {
+        s.training.session.items.first { $0.question.passage?.id == s.question.passage?.id }?.position == s.position
+    }
+
     private func header(_ s: SessionModel.Screen) -> SessionHeader {
-        let label = s.training.isCheck ? String(interface: "Проверка") : s.question.questionType.label
+        let label = s.training.isCheck ? String(interface: "Проверка") : TrainingText.title(s.question)
         let previous: (() -> Void)? = !s.training.isCheck && s.position > 0 ? { model.previous() } : nil
         return SessionHeader(
             section: s.training.session.section, label: label, position: s.position, total: s.training.total,
@@ -284,10 +318,12 @@ private struct TrainingSessionContent: View {
             if s.revealed {
                 SessionVerdict(screen: s, english: english, focus: $verdictFocused)
             } else {
-                Text(verbatim: String(interface: TrainingText.instruction(s.question))).gpText(\.meta)
-                    .foregroundStyle(Color(.text3)).accessibilityIdentifier("session.instruction")
+                LimitFlashText(
+                    text: String(interface: TrainingText.instruction(s.question)), hits: model.limitHits
+                ).accessibilityIdentifier("session.instruction")
             }
-            SessionQuestion(screen: s, onSelect: model.select, compact: s.browsingPast)
+            SessionQuestion(
+                screen: s, onSelect: model.select, onChange: model.change, onSubmit: primary, compact: s.browsingPast)
         }
     }
 
@@ -400,7 +436,8 @@ private struct TrainingSessionContent: View {
         if s.browsingPast { return String(interface: "К вопросу \(s.returnPosition + 1)") }
         if s.training.isCheck {
             if s.isLast { return String(interface: "К списку вопросов") }
-            return s.selection.isEmpty ? String(interface: "Пропустить") : String(interface: "Дальше")
+            // Неполные «Несколько ответов» и незаконченное число не засчитываются — это пропуск (`canAdvance` веба).
+            return s.canAdvance ? String(interface: "Дальше") : String(interface: "Пропустить")
         }
         if s.revealed { return s.isLast ? String(interface: "К итогу") : String(interface: "Дальше") }
         return String(interface: "Проверить")
@@ -432,6 +469,31 @@ private struct TrainingSessionContent: View {
         Task { if let id = await model.repeatMistakes() { onRepeat(id) } }
     }
 
+}
+
+/// Строка задания над вариантами. Лишний выбор не принят — она коротко подсвечивается маркером и набирает цвет
+/// текста (R6: «коротко подсвечивается строка задания»), чтобы человек увидел, почему выбор не сменился. Без
+/// анимации при «Уменьшить движение» — подсветка просто появляется и уходит.
+struct LimitFlashText: View {
+    let text: String
+    let hits: Int
+    @State private var flashing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Text(verbatim: text).gpText(\.meta).foregroundStyle(flashing ? Color(.text) : Color(.text3))
+            .fixedSize(horizontal: false, vertical: true)
+            .background {
+                RoundedRectangle(cornerRadius: GPRadius.s).fill(Color(.highlight)).padding(-GPSpace.s4)
+                    .opacity(flashing ? 1 : 0).accessibilityHidden(true)
+            }
+            .task(id: hits) {
+                guard hits > 0 else { return }
+                withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) { flashing = true }
+                do { try await Task.sleep(for: .seconds(GPMotion.pulse / 2)) } catch { return }
+                withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) { flashing = false }
+            }
+    }
 }
 
 /// Небольшая капсула действия над заданием («Вопросы», «Вернуться»): высота касания, шрифт action; нажатая — фон `text`.

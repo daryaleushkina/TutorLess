@@ -530,12 +530,13 @@ private struct TheoryCheckView: View {
                 if model.checked {
                     verdict(screen)
                 } else {
-                    Text(verbatim: TheoryCheckModel.instruction(screen.question, english: english)).gpText(\.meta)
-                        .foregroundStyle(Color(.text3)).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("theory.check.instruction")
+                    LimitFlashText(
+                        text: TheoryCheckModel.instruction(screen.question, english: english), hits: model.limitHits
+                    ).accessibilityIdentifier("theory.check.instruction")
                 }
                 SessionQuestion(
-                    screen: screen, onSelect: model.select, language: Locale(identifier: english ? "en" : "ru"))
+                    screen: screen, onSelect: model.select, onChange: model.change, onSubmit: model.check,
+                    language: Locale(identifier: english ? "en" : "ru"))
             }
             if model.checked {
                 // Язык разбора — язык страницы: второй переключатель RU/EN здесь не нужен.
@@ -556,6 +557,11 @@ private struct TheoryCheckView: View {
         .onChange(of: model.checked) { _, checked in
             if checked { verdictFocused = true }
         }
+        .onChange(of: model.limitHits) { _, _ in
+            // Лишний выбор не принят: подсказка повторяется диктору на языке статьи при каждом отказе.
+            AccessibilityNotification.Announcement(TheoryCheckModel.instruction(model.question, english: english))
+                .post()
+        }
     }
 
     private var heading: some View {
@@ -570,10 +576,13 @@ private struct TheoryCheckView: View {
 
     /// Вердикт на месте подсказки: значок и фраза, как в разборе тренировки, на языке статьи.
     private func verdict(_ screen: SessionModel.Screen) -> some View {
-        let correct = TrainingRules.isCorrect(screen.question, screen.selection)
+        let correct = AnswerFormat.isCorrect(screen.question, screen.draft)
+        // Без годного ключа (#47) — нейтральный значок: ответ не неверен, его просто нечем проверить.
+        let unchecked = AnswerFormat.keyMissing(screen.question)
         return HStack(alignment: .firstTextBaseline, spacing: GPSpace.s12) {
-            Image(systemName: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .foregroundStyle(correct ? Color(.right) : Color(.wrong)).accessibilityHidden(true)
+            Image(systemName: unchecked ? "info.circle.fill" : correct ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(unchecked ? Color(.text2) : correct ? Color(.right) : Color(.wrong))
+                .accessibilityHidden(true)
             Text(verbatim: TrainingText.verdict(screen.question, chosen: screen.selection, english: english))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader).accessibilityFocused($verdictFocused)

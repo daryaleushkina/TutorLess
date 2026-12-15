@@ -49,9 +49,9 @@ final class ReviewModel {
     }
     enum Outcome { case correct, wrong, unanswered }
     static func outcome(_ t: StoredTraining, position: Int) -> Outcome {
-        let chosen = t.answers[position]?.optionIds ?? []
-        if chosen.isEmpty { return .unanswered }
-        return TrainingRules.isCorrect(t.session.items[position].question, chosen) ? .correct : .wrong
+        let answer = t.answers[position]
+        if !AnswerFormat.hasValue(answer) { return .unanswered }
+        return AnswerFormat.isCorrect(t.session.items[position].question, answer) ? .correct : .wrong
     }
     var mistakes: [Int] { training == nil ? [] : snapshot?.mistakes ?? [] }
     var flagged: [Int] { training == nil ? [] : snapshot?.flagged ?? [] }
@@ -94,7 +94,8 @@ final class ReviewModel {
     func screen(_ position: Int) -> SessionModel.Screen? {
         guard let t = training, (0..<t.total).contains(position) else { return nil }
         return .init(
-            training: t, position: position, selection: t.answers[position]?.optionIds ?? [], remaining: nil,
+            training: t, position: position, selection: t.answers[position].map(AnswerFormat.decode) ?? [],
+            remaining: nil,
             reviewing: true)
     }
 }

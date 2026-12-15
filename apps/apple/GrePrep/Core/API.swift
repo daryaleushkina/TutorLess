@@ -376,10 +376,14 @@ struct API: Sendable {
         }
     }
 
-    // Полный список клиента, а не allCases договора: новые формы появятся в части 3 (решение Даши 12.10.2026).
+    // Полный список клиента, а не allCases договора: тип появляется здесь, когда приложение его рисует (решение Даши
+    // 12.10.2026). Графики и калькулятор — часть 3б-2: форма `figure` в заголовок ещё не входит.
     static let trainingTypes: [Components.Schemas.QuestionType] = [
-        .textCompletion, .sentenceEquivalence, .multipleChoice, .quantitativeComparison,
+        .textCompletion, .sentenceEquivalence, .multipleChoice, .quantitativeComparison, .multipleChoiceMulti,
+        .numericEntry, .selectInPassage,
     ]
+    /// Формы заданий сверх типов: `passage` — задания к тексту (Reading Comprehension).
+    static let trainingForms = ["passage"]
 
     /// Ошибка на устройстве — в таблицу client_errors. Не бросает: отчёт об ошибке не должен сам стать ошибкой
     /// на экране; не дошёл — значит, нет сети, и сообщить всё равно некуда.
@@ -410,7 +414,7 @@ struct API: Sendable {
     }
 
     private static let capabilitiesHeader = "X-Training-Capabilities"
-    private static var capabilities: String { trainingTypes.map(\.rawValue).joined(separator: ",") }
+    static var capabilities: String { (trainingTypes.map(\.rawValue) + trainingForms).joined(separator: ",") }
 
     /// В приложении общая сессия уже имеет заголовок; переданный тестовый/специальный транспорт сохраняет
     /// свою конфигурацию. Bearer ставится единственным GPAPIClient.make, возможности — URLSession.

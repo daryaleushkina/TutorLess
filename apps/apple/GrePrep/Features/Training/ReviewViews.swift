@@ -83,6 +83,7 @@ private struct TrainingReviewContent: View {
                                             screen: screen, explanation: explanation.value, slow: model.isSlow(p),
                                             onReport: { reportPosition = p }
                                         )
+                                        .withPassage()
                                         .id(p).frame(maxWidth: GPLayout.contentMax)
                                     } else if model.filterIsEmpty {
                                         // Справа, где был бы вопрос, — причина и выход, а не пустые две трети окна.
@@ -227,7 +228,7 @@ private struct TrainingReviewContent: View {
                             .frame(width: GPSpace.s32, height: GPSpace.s32)
                             .background(Color(.surface2), in: RoundedRectangle(cornerRadius: GPRadius.s / 2))
                         VStack(alignment: .leading, spacing: GPSpace.s2) {
-                            Text(verbatim: q.questionType.label).gpText(\.body)
+                            Text(verbatim: TrainingText.title(q)).gpText(\.body)
                             (Text(outcome.label)
                                 + (flagged ? Text(verbatim: " · ") + Text("отмечен") : Text(verbatim: "")))
                                 .gpText(\.meta).foregroundStyle(Color(.text3))
@@ -255,7 +256,7 @@ private struct TrainingReviewContent: View {
                     Text(
                         verbatim: [
                             String(interface: "Вопрос \(p + 1)"), String(interface: outcome.label),
-                            flagged ? String(interface: "отмечен") : "", q.questionType.label, q.topicTitle.localized,
+                            flagged ? String(interface: "отмечен") : "", TrainingText.title(q), q.topicTitle.localized,
                             String(interface: "Время на вопрос: \(ReviewTime.format(t.answers[p]?.elapsedMs ?? 0))"),
                         ].filter { !$0.isEmpty }.joined(separator: ", "))
                 )
@@ -461,25 +462,16 @@ struct TrainingReviewItemView: View {
                     )
                     .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s8)
                     .frame(maxWidth: frame).frame(maxWidth: .infinity)
-                    ScrollView {
-                        ReviewQuestionView(
-                            screen: screen, explanation: explanation.value, slow: model.isSlow(position), wide: wide,
-                            onReport: { reportPosition = position }
-                        )
-                        .id(position)
-                        .padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s20)
-                        .frame(maxWidth: frame).frame(maxWidth: .infinity, alignment: .top)
-                    }
-                    .scrollBounceBehavior(.basedOnSize).id("review-\(position)")
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: Self.swipeDistance).onEnded { value in
-                            let size = value.translation
-                            guard abs(size.height) <= Self.swipeDistance else { return }
-                            if size.width < -Self.swipeDistance, let next = neighbors.next { position = next }
-                            if size.width > Self.swipeDistance, let previous = neighbors.previous {
-                                position = previous
-                            }
-                        })
+                    page(screen, wide: wide, frame: frame)
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: Self.swipeDistance).onEnded { value in
+                                let size = value.translation
+                                guard abs(size.height) <= Self.swipeDistance else { return }
+                                if size.width < -Self.swipeDistance, let next = neighbors.next { position = next }
+                                if size.width > Self.swipeDistance, let previous = neighbors.previous {
+                                    position = previous
+                                }
+                            })
                     // Крупный текст: кнопки встают друг под другом, а не рвут подписи по слогам.
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: GPSpace.s12) {
@@ -545,6 +537,34 @@ struct TrainingReviewItemView: View {
 }
 
 extension TrainingReviewItemView {
+    /// Вопрос страницы. Задание к тексту — вкладки или две колонки, как в сессии, и сразу на вкладке «Вопрос» (`first`
+    /// веба — false в разборе): вердикт и ответ важнее текста.
+    @ViewBuilder fileprivate func page(_ screen: SessionModel.Screen, wide: Bool, frame: CGFloat) -> some View {
+        if let passage = screen.question.passage, screen.format != .passage {
+            PassageQuestionLayout(
+                question: screen.question, first: false, wide: wide, revealed: true, questionID: position
+            ) {
+                ReviewQuestionView(
+                    screen: screen, explanation: explanation.value, slow: model.isSlow(position),
+                    onReport: { reportPosition = position })
+            }
+            .id(passage.id)
+            .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s12)
+            .frame(maxWidth: frame).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else {
+            ScrollView {
+                ReviewQuestionView(
+                    screen: screen, explanation: explanation.value, slow: model.isSlow(position), wide: wide,
+                    onReport: { reportPosition = position }
+                )
+                .id(position)
+                .padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s20)
+                .frame(maxWidth: frame).frame(maxWidth: .infinity, alignment: .top)
+            }
+            .scrollBounceBehavior(.basedOnSize).id("review-\(position)")
+        }
+    }
+
     /// Низ страницы вопроса: «К итогу» и «Следующий», на последнем — только «К итогу».
     @ViewBuilder fileprivate func footer(next: Int?, expands: Bool) -> some View {
         if let next {
@@ -571,7 +591,15 @@ struct ReviewQuestionView: View {
     var slow = false
     var wide = false
     var onReport: () -> Void
+    /// Текст задания над вопросом — справа от списка разбора, где вкладок нет.
+    private var showsPassage = false
     @Environment(\.locale) private var locale
+
+    func withPassage() -> Self {
+        var copy = self
+        copy.showsPassage = true
+        return copy
+    }
     init(
         screen: SessionModel.Screen, trainings: TrainingModel, slow: Bool = false, wide: Bool = false,
         onReport: @escaping () -> Void = {}
@@ -624,6 +652,10 @@ struct ReviewQuestionView: View {
 
     private var question: some View {
         VStack(alignment: .leading, spacing: GPSpace.s20) {
+            if showsPassage, screen.question.passage != nil, screen.format != .passage {
+                PassageText(question: screen.question)
+                Rectangle().fill(Color(.line)).frame(height: GPSize.hairline).accessibilityHidden(true)
+            }
             SessionVerdict(screen: screen, english: english)
             if screen.training.isCheck, let answer = screen.answer {
                 let time = ReviewTime.format(answer.elapsedMs)

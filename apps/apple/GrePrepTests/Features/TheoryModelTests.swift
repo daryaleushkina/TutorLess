@@ -40,7 +40,7 @@ struct TheoryModelTests {
         #expect(trainings.theoryArticles["contrast-signals"] == contrast)
         let request = try #require(server.requests("GET /api/theory/contrast-signals").first)
         let capabilities = request.headers.first { $0.key.lowercased() == "x-training-capabilities" }?.value
-        #expect(capabilities == API.trainingTypes.map(\.rawValue).joined(separator: ","))
+        #expect(capabilities == API.capabilities)
         #expect(model.practice == BuilderPrefill(section: .verbal, topicID: "contrast-signals"))
         // Новое открытие — снова с сервера: копия в памяти не подменяет ответ (статью могли снять).
         let again = TheoryModel(topicID: "contrast-signals", trainings: trainings)
@@ -505,7 +505,7 @@ struct TheoryModelTests {
         check.check()
         #expect(check.checked && check.screen.revealed && !check.whyNotOpen)
         #expect(check.screen.question == question && check.screen.training.session.mode == .practice)
-        #expect(!TrainingRules.isCorrect(question, check.screen.selection))
+        #expect(!AnswerFormat.isCorrect(question, check.screen.draft))
         // После проверки ответ не меняется: разбор описывает именно его.
         check.select("B")
         #expect(check.selection == ["A"])
@@ -532,7 +532,7 @@ struct TheoryModelTests {
         #expect(!check.canCheck)
         check.select(pair.answer[1])
         check.check()
-        #expect(TrainingRules.isCorrect(pair, check.selection))
+        #expect(AnswerFormat.isCorrect(pair, check.screen.draft))
     }
 
     @Test("схема разбирается один раз на страницу; битая — nil")
@@ -558,11 +558,16 @@ struct TheoryModelTests {
         #expect(kinds.contains("video") && !kinds.contains("traps"))
     }
 
-    @Test("проверки видов вне возможностей клиента сервер не прислал — раздел без них")
-    func unsupportedChecksAreAbsent() {
+    /// Сервер отдаёт мини-проверки только видов из X-Training-Capabilities; с вводом числа (3б-1) проверка с числом
+    /// в статье по геометрии приходит и Apple — с полями ввода и ключом.
+    @Test("проверки видов из возможностей клиента приходят, в том числе ввод числа")
+    func checksFollowCapabilities() throws {
         let geometry = TheoryFixture.article("geometry")
         let checks = geometry.sections.flatMap(\.blocks).compactMap(\.question)
-        #expect(checks.map(\.questionType) == [.quantitativeComparison])
+        #expect(checks.map(\.questionType) == [.quantitativeComparison, .numericEntry])
+        let number = try #require(checks.last)
+        #expect(number.numericEntry?.format == .number && number.numericAnswer?.number == "45")
+        #expect(checks.allSatisfy { API.trainingTypes.contains($0.questionType) })
     }
 }
 

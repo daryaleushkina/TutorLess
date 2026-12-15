@@ -230,17 +230,21 @@ actor TrainingRepository {
         }
     }
 
+    /// draft — значение, которое держится рядом с ответом «Проверки» (незаконченное «-» ответом не записывается); nil
+    /// снимает черновик позиции: ответ «Практики» засчитан, неотправленный выбор больше не нужен.
     func answer(
-        _ id: String, position: Int, optionIDs: [String], dontKnow: Bool = false,
-        flagged: Bool = false, elapsedMs: Int = 0, epoch: Int
+        _ id: String, position: Int, optionIDs: [String], numericAnswer: NumericAnswer? = nil,
+        sentenceID: String? = nil, draft: [String]? = nil, dontKnow: Bool = false, flagged: Bool = false,
+        elapsedMs: Int = 0, epoch: Int
     ) async {
         guard var t = current(id, epoch), !t.isFinished, (0..<t.total).contains(position) else { return }
         t.answers[position] = GivenAnswer(
-            position: position, optionIds: optionIDs, dontKnow: dontKnow,
-            flagged: flagged, answeredAt: now(), elapsedMs: min(86_400_000, max(0, elapsedMs)))
+            position: position, optionIds: optionIDs, numericAnswer: numericAnswer, sentenceId: sentenceID,
+            dontKnow: dontKnow, flagged: flagged, answeredAt: now(), elapsedMs: min(86_400_000, max(0, elapsedMs)))
         t.unsent.insert(position)
-        // Ответ записан — неотправленный выбор этой позиции больше не нужен.
-        t.drafts?[position] = nil
+        var drafts = t.drafts ?? [:]
+        drafts[position] = draft.flatMap { $0.contains { !$0.isEmpty } ? $0 : nil }
+        t.drafts = drafts.isEmpty ? nil : drafts
         await persist(t, epoch: epoch)
         Task { await sync() }
     }
@@ -253,12 +257,12 @@ actor TrainingRepository {
         await persist(t, epoch: epoch)
     }
 
-    /// Выбор до «Проверить»: только на устройстве, на сервер не уходит.
-    func draft(_ id: String, position: Int, optionIDs: [String], epoch: Int) async {
+    /// Значение до «Проверить»: только на устройстве, на сервер не уходит.
+    func draft(_ id: String, position: Int, value: [String], epoch: Int) async {
         guard var t = current(id, epoch), !t.isFinished, (0..<t.total).contains(position), t.answers[position] == nil
         else { return }
         var drafts = t.drafts ?? [:]
-        drafts[position] = optionIDs.isEmpty ? nil : optionIDs
+        drafts[position] = value.contains { !$0.isEmpty } ? value : nil
         t.drafts = drafts.isEmpty ? nil : drafts
         await persist(t, epoch: epoch)
     }

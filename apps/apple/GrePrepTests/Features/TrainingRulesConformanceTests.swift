@@ -13,9 +13,13 @@ struct TrainingRulesConformanceTests {
         return try decoder.decode(Cases.self, from: Data(contentsOf: url))
     }
     @Test func answers() throws {
-        let all = try cases().answers.filter { !$0.badAnswer }
+        let all = try cases().answers
         #expect(!all.isEmpty)
-        for c in all { #expect(TrainingRules.isCorrect(c.question, c.answer.optionIds) == c.correct, "\(c.name)") }
+        for c in all {
+            #expect(
+                AnswerFormat.grade(c.question, c.answer) == .init(correct: c.correct, badAnswer: c.badAnswer),
+                "\(c.name)")
+        }
     }
     @Test func summaries() throws {
         let all = try cases().summaries

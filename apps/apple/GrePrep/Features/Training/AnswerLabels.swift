@@ -18,6 +18,25 @@ enum AnswerLabels {
         return english ? "“\(bare)”" : "«\(bare)»"
     }
 
+    /// Единицы у числа (#45): символ валюты слева — вплотную («$22,5»), слово — через неразрывный пробел; справа градус
+    /// вплотную, процент — через пробел по-русски и вплотную по-английски, остальное — через пробел. У дроби единиц
+    /// нет: сервер их там не принимает.
+    static func withUnits(_ value: String, entry: NumericEntry?, english: Bool) -> String {
+        guard let entry, entry.format == .number else { return value }
+        let left = entry.unitBefore.map { $0 + (isSymbol($0) ? "" : "\u{00A0}") } ?? ""
+        let right =
+            entry.unitAfter.map { unit in
+                (unit == "°" || (unit == "%" && english) ? "" : "\u{00A0}") + unit
+            } ?? ""
+        return left + value + right
+    }
+
+    /// Один знак, не буква и не цифра: «$», «€», «£».
+    private static func isSymbol(_ unit: String) -> Bool {
+        guard unit.unicodeScalars.count == 1, let scalar = unit.unicodeScalars.first else { return false }
+        return !scalar.properties.isAlphabetic && scalar.properties.numericType == nil
+    }
+
     /// «equivocal», «equivocal и obdurate», «a, b и c».
     static func list(_ items: [String], english: Bool) -> String {
         let labels = items.map { label($0, english: english) }

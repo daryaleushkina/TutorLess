@@ -295,15 +295,19 @@ struct ScreenSnapshotTests {
         #endif
     }
 
+    /// items — свои задания по позициям (задания к одному тексту); без них — три копии question.
     private func sessionModel(
-        _ question: Question, check: Bool = false, clock: TrainingTestClock = TrainingTestClock(),
-        store: TrainingStore = temporaryTrainingStore()
+        _ question: Question, items: [Question]? = nil, check: Bool = false,
+        clock: TrainingTestClock = TrainingTestClock(), store: TrainingStore = temporaryTrainingStore()
     )
         async throws -> SessionModel
     {
         var t = TrainingFixture.stored()
-        t.session.items = (0..<3).map { .init(position: $0, question: question) }
-        t.session.questionTypes = [question.questionType]
+        let questions = items ?? Array(repeating: question, count: 3)
+        t.session.items = questions.enumerated().map { .init(position: $0.offset, question: $0.element) }
+        t.session.questionTypes = questions.map(\.questionType).reduce(into: []) {
+            if !$0.contains($1) { $0.append($1) }
+        }
         t.session.section = question.section
         if check {
             t.session.mode = .check
@@ -350,7 +354,8 @@ struct ScreenSnapshotTests {
                 [
                     "training-question-tc", "training-explanation", "training-past", "training-summary",
                     "training-summary-perfect",
-                    "training-summary-timed-out",
+                    "training-summary-timed-out", "training-rc-text", "training-rc-checked",
+                    "training-sentence-checked",
                 ].contains(name)
             {
                 for larger in [false, true] {
@@ -413,6 +418,64 @@ struct ScreenSnapshotTests {
         let unknown = try await sessionModel(q)
         unknown.dontKnow()
         await assertSession(unknown, name: "training-dont-know")
+    }
+
+    @Test("R7: Reading Comprehension — текст у первого вопроса, разбор, «Несколько ответов» к тексту")
+    func trainingReading() async throws {
+        let single = try TrainingFixture.newType("reading_single_choice")
+        let multi = try TrainingFixture.newType("reading_multi_correct")
+        let model = try await sessionModel(single, items: [single, multi, single])
+        await assertSession(model, name: "training-rc-text")
+        model.select("A")
+        model.check()
+        await assertSession(model, name: "training-rc-checked")
+        model.next()
+        model.select("A")
+        await assertSession(model, name: "training-rc-multi")
+    }
+
+    @Test("R8: выбор предложения в тексте — выбрано и после проверки")
+    func trainingSentence() async throws {
+        let q = try TrainingFixture.newType("sentence_correct")
+        let model = try await sessionModel(q)
+        model.select("s1")
+        await assertSession(model, name: "training-sentence")
+        model.check()
+        await assertSession(model, name: "training-sentence-checked")
+    }
+
+    @Test("R10: несколько ответов с заданным числом — «выберите ещё» и после проверки")
+    func trainingMultiCount() async throws {
+        let q = try TrainingFixture.newType("multi_count_exact_set_in_any_order")
+        let model = try await sessionModel(q)
+        model.select("A")
+        await assertSession(model, name: "training-multi-count")
+        model.select("B")
+        model.check()
+        await assertSession(model, name: "training-multi-checked")
+    }
+
+    @Test("R11: число с единицами, дробь, ошибка ввода, разбор и ответ без ключа (#47)")
+    func trainingNumeric() async throws {
+        var number = try TrainingFixture.newType("number_exact")
+        number.numericEntry?.unitAfter = "meters"
+        let model = try await sessionModel(number)
+        model.change(["3,5"])
+        await assertSession(model, name: "training-number")
+        model.change(["3,5,"])
+        await assertSession(model, name: "training-number-bad")
+        model.change(["4"])
+        model.check()
+        await assertSession(model, name: "training-number-wrong")
+        let fraction = try await sessionModel(try TrainingFixture.newType("fraction_reduced"))
+        fraction.change(["3", "6"])
+        await assertSession(fraction, name: "training-fraction")
+        var broken = number
+        broken.numericAnswer = nil
+        let unchecked = try await sessionModel(broken)
+        unchecked.change(["3.5"])
+        unchecked.check()
+        await assertSession(unchecked, name: "training-number-unchecked")
     }
 
     @Test("Проверка: таймер и список вопросов")

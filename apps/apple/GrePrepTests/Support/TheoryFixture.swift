@@ -42,11 +42,13 @@ enum TheoryFixture {
             let quantityB: String?
             let groups: [Components.Schemas.OptionGroup]
             let selectCount: Int
+            let numericEntry: NumericEntry?
         }
         let id: String
         let type: String
         let body: Body
         let answer: [String]
+        let numericAnswer: NumericAnswer?
         let explanation: Components.Schemas.Explanation
     }
     private struct Seed: Decodable {
@@ -86,7 +88,8 @@ enum TheoryFixture {
                 id: check.id, questionType: type, section: topic.section, topicId: topic.id, topicTitle: topic.title,
                 difficulty: .easy, prompt: check.body.prompt, condition: check.body.condition,
                 quantityA: check.body.quantityA, quantityB: check.body.quantityB, groups: check.body.groups,
-                selectCount: check.body.selectCount, answer: check.answer, explanation: check.explanation,
+                selectCount: check.body.selectCount, answer: check.answer, numericEntry: check.body.numericEntry,
+                numericAnswer: check.numericAnswer, explanation: check.explanation,
                 hasTheory: true, theoryMinutes: minutes)
         }
         return TheoryBlock(

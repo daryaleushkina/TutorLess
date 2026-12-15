@@ -2032,6 +2032,9 @@ extension Components {
             case sentenceEquivalence = "sentence_equivalence"
             case quantitativeComparison = "quantitative_comparison"
             case multipleChoice = "multiple_choice"
+            case multipleChoiceMulti = "multiple_choice_multi"
+            case numericEntry = "numeric_entry"
+            case selectInPassage = "select_in_passage"
         }
         /// - Remark: Generated from `#/components/schemas/Difficulty`.
         @frozen public enum Difficulty: String, Codable, Hashable, Sendable, CaseIterable {

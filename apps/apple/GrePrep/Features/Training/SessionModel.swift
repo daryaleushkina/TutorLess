@@ -14,8 +14,12 @@ final class SessionModel {
     private(set) var overview = false
     private(set) var startingRepeat = false
     private(set) var repeatProblem: BuilderModel.Problem?
-    /// Лишний выбор не принят (третий ответ в SE): подсказка повторяется диктору, пока человек не сменит выбор.
+    /// Лишний выбор не принят (третий ответ в SE, N + 1-й в «Нескольких ответах»): подсказка повторяется диктору,
+    /// пока человек не сменит выбор.
     private(set) var selectionLimit = false
+    /// Сколько раз лишний выбор не приняли: каждый отказ заново подсвечивает строку задания и повторяет её диктору
+    /// (R6), даже если отказ — второй подряд и `selectionLimit` уже стоит.
+    private(set) var limitHits = 0
     private var position: Int?
     private var selection: [String]?
     private var answers: [Int: GivenAnswer] = [:]
@@ -28,6 +32,11 @@ final class SessionModel {
     private var shownAt: Date
     private var elapsedBeforeShowing: Int
     @ObservationIgnored private var cachedResult: Components.Schemas.TrainingSummary?
+    /// Запись набранного числа ждёт паузы в наборе (300 мс, как DRAFT_DELAY_MS веба): иначе каждая цифра писала бы
+    /// тренировку на диск, а в «Проверке» ещё и отправляла ответ. Любая другая запись сначала выполняет отложенную.
+    @ObservationIgnored private var pendingWrite: (@MainActor () -> Void)?
+    @ObservationIgnored private var pendingTask: Task<Void, Never>?
+    static let typingDelay = Duration.milliseconds(300)
 
     struct Screen {
         let training: StoredTraining
@@ -37,6 +46,9 @@ final class SessionModel {
         var question: Question { training.session.items[position].question }
         var answer: GivenAnswer? { training.answers[position] }
         var revealed: Bool { reviewing || (!training.isCheck && answer != nil) }
+        var format: AnswerFormat { AnswerFormat.of(question) }
+        /// Значение как ответ — для проверки до записи.
+        var draft: GivenAnswer { AnswerFormat.draftAnswer(question, selection) }
         let reviewing: Bool
         /// Вопрос, на котором человек остановился в «Практике»; на текущем — сама позиция.
         var returnPosition: Int { training.practiceReturnPosition ?? position }
@@ -48,10 +60,12 @@ final class SessionModel {
         var showsTimeout: Bool { training.finish?.timedOut == true && training.timeoutSeen != true }
         var flagged: Bool { answer?.flagged == true }
         var isLast: Bool { position == training.total - 1 }
-        var canCheck: Bool { TrainingRules.isComplete(question, selection) }
-        var missing: [Int] { TrainingRules.missingGroups(question, selection) }
+        var canCheck: Bool { AnswerFormat.isComplete(question, draft) }
+        /// «Дальше» или «Пропустить» в «Проверке».
+        var canAdvance: Bool { AnswerFormat.canAdvance(question, draft, complete: canCheck) }
+        var missing: [Int] { format == .choice ? TrainingRules.missingGroups(question, selection) : [] }
         func isAnswered(_ index: Int) -> Bool {
-            TrainingRules.isComplete(training.session.items[index].question, training.answers[index]?.optionIds ?? [])
+            AnswerFormat.isComplete(training.session.items[index].question, training.answers[index])
         }
         var answeredCount: Int { (0..<training.total).filter(isAnswered).count }
         let result: Components.Schemas.TrainingSummary?
@@ -86,11 +100,12 @@ final class SessionModel {
         guard trainings.revision == epoch, var t = trainings.trainings[id], t.total > 0 else { return nil }
         for (position, answer) in answers {
             t.answers[position] = answer
-            t.drafts?[position] = nil
+            // Засчитанный ответ «Практики» снимает черновик; в «Проверке» черновик живёт рядом с ответом.
+            if !t.isCheck { t.drafts?[position] = nil }
         }
-        for (position, ids) in drafts where t.answers[position] == nil {
+        for (position, value) in drafts {
             var all = t.drafts ?? [:]
-            all[position] = ids.isEmpty ? nil : ids
+            all[position] = value.contains { !$0.isEmpty } ? value : nil
             t.drafts = all.isEmpty ? nil : all
         }
         if let finish { t.finish = finish }
@@ -100,7 +115,7 @@ final class SessionModel {
         // Законченную тренировку больше нельзя менять; ViewThatFits использует один готовый итог.
         if t.isFinished, cachedResult == nil { cachedResult = TrainingRules.result(t) }
         return Screen(
-            training: t, position: p, selection: selection ?? t.answers[p]?.optionIds ?? t.drafts?[p] ?? [],
+            training: t, position: p, selection: selection ?? Self.value(t, at: p),
             remaining: t.isFinished
                 ? nil : TrainingRules.remainingSeconds(t, nowMillis: Int64(date.timeIntervalSince1970 * 1000)),
             result: cachedResult)
@@ -113,17 +128,38 @@ final class SessionModel {
         return s
     }
 
-    func select(_ optionID: String) {
+    /// Значение позиции при открытии: черновик главнее ответа (в «Практике» засчитанный ответ черновик снимает).
+    private static func value(_ training: StoredTraining, at position: Int) -> [String] {
+        training.drafts?[position] ?? training.answers[position].map(AnswerFormat.decode) ?? []
+    }
+
+    /// Нажатие на вариант или предложение.
+    func select(_ input: String) {
         guard let s = activeScreen(), !s.revealed else { return }
-        let next = TrainingRules.select(s.question, s.selection, optionID)
+        let next = AnswerFormat.select(s.question, s.selection, input)
         selectionLimit = next.limit
-        guard !next.limit else { return }
-        selection = next.value
+        guard !next.limit else {
+            limitHits += 1
+            return
+        }
+        update(s, value: next.value, typing: false)
+    }
+
+    /// Набор числа: строки полей как есть (с запятой, незаконченные); ошибку формы показывает поле.
+    func change(_ value: [String]) {
+        guard let s = activeScreen(), !s.revealed, s.format == .numeric else { return }
+        update(s, value: value, typing: true)
+    }
+
+    private func update(_ s: Screen, value: [String], typing: Bool) {
+        selection = value
+        drafts[s.position] = value
         if s.training.isCheck {
-            save(s, optionIDs: next.value, flagged: s.flagged)
+            save(s, value: value, flagged: s.flagged, draft: value, deferred: typing)
         } else {
-            drafts[s.position] = next.value
-            trainings.recordDraft(id, position: s.position, optionIDs: next.value)
+            let id = id
+            let position = s.position
+            write(deferred: typing) { [trainings] in trainings.recordDraft(id, position: position, value: value) }
         }
     }
 
@@ -132,7 +168,7 @@ final class SessionModel {
         whyNotOpen = false
         selectionLimit = false
         drafts[s.position] = nil
-        save(s, optionIDs: s.selection)
+        save(s, value: s.selection)
     }
 
     func dontKnow() {
@@ -141,19 +177,50 @@ final class SessionModel {
         whyNotOpen = false
         selectionLimit = false
         drafts[s.position] = nil
-        save(s, optionIDs: [], dontKnow: true)
+        save(s, value: [], dontKnow: true)
     }
 
-    private func save(_ s: Screen, optionIDs: [String], dontKnow: Bool = false, flagged: Bool = false) {
+    private func save(
+        _ s: Screen, value: [String], dontKnow: Bool = false, flagged: Bool = false, draft: [String]? = nil,
+        deferred: Bool = false
+    ) {
         let now = visitDate(s.training)
         let elapsed = elapsedBeforeShowing + max(0, Int(now.timeIntervalSince(shownAt) * 1000))
         let boundedElapsed = min(86_400_000, elapsed)
+        let encoded = AnswerFormat.encode(s.question, value)
         answers[s.position] = .init(
-            position: s.position, optionIds: optionIDs, dontKnow: dontKnow,
-            flagged: flagged, answeredAt: now, elapsedMs: boundedElapsed)
-        trainings.recordAnswer(
-            id, position: s.position, optionIDs: optionIDs, dontKnow: dontKnow,
-            flagged: flagged, elapsedMs: boundedElapsed)
+            position: s.position, optionIds: encoded.optionIDs, numericAnswer: encoded.numericAnswer,
+            sentenceId: encoded.sentenceID, dontKnow: dontKnow, flagged: flagged, answeredAt: now,
+            elapsedMs: boundedElapsed)
+        let id = id
+        let position = s.position
+        write(deferred: deferred) { [trainings] in
+            trainings.recordAnswer(
+                id, position: position, optionIDs: encoded.optionIDs, numericAnswer: encoded.numericAnswer,
+                sentenceID: encoded.sentenceID, draft: draft, dontKnow: dontKnow, flagged: flagged,
+                elapsedMs: boundedElapsed)
+        }
+    }
+
+    /// Запись в очередь TrainingModel: сразу или после паузы в наборе. Очередь сохраняет порядок — отложенная запись
+    /// выполняется перед следующей.
+    private func write(deferred: Bool, _ action: @escaping @MainActor () -> Void) {
+        flush()
+        guard deferred else { return action() }
+        pendingWrite = action
+        pendingTask = Task { [weak self] in
+            do { try await Task.sleep(for: Self.typingDelay) } catch { return }
+            self?.flush()
+        }
+    }
+
+    /// Отложенная запись — сейчас: уход с экрана, фон, «Проверить», переход.
+    func flush() {
+        pendingTask?.cancel()
+        pendingTask = nil
+        let action = pendingWrite
+        pendingWrite = nil
+        action?()
     }
 
     func next() {
@@ -190,13 +257,14 @@ final class SessionModel {
             overview = false
             return
         }
+        flush()
         closeVisit()
         // Как move веба: шаг раньше якоря «Практики» держит якорь, шаг на него или дальше снимает.
         let anchor = training.practiceReturnPosition ?? current
         let back: Int? = !training.isCheck && position < anchor ? anchor : nil
         returnPosition = .some(back)
         self.position = position
-        selection = training.answers[position]?.optionIds ?? drafts[position] ?? training.drafts?[position] ?? []
+        selection = Self.value(training, at: position)
         selectionLimit = false
         overview = false
         whyNotOpen = false
@@ -214,7 +282,7 @@ final class SessionModel {
 
     func toggleFlag() {
         guard let s = activeScreen(), s.training.isCheck else { return }
-        save(s, optionIDs: s.selection, flagged: !s.flagged)
+        save(s, value: s.selection, flagged: !s.flagged, draft: s.selection)
     }
 
     func openOverview() {
@@ -237,6 +305,7 @@ final class SessionModel {
     }
 
     private func complete(timedOut: Bool) {
+        flush()
         closeVisit()
         finish = .init(finishedAt: trainings.currentDate, timedOut: timedOut)
         overview = false
@@ -249,7 +318,7 @@ final class SessionModel {
         // «Практики» засчитан на «Проверить» и при уходе с вопроса не переписывается и не отправляется заново — ни
         // «Дальше», ни ‹ (как на вебе).
         if s.training.isCheck {
-            save(s, optionIDs: s.selection, dontKnow: s.answer?.dontKnow ?? false, flagged: s.flagged)
+            save(s, value: s.selection, dontKnow: s.answer?.dontKnow ?? false, flagged: s.flagged, draft: s.selection)
         }
     }
 
@@ -262,9 +331,10 @@ final class SessionModel {
     var hasTimer: Bool { screen.map { $0.training.isCheck && !$0.training.isFinished } ?? false }
     nonisolated static let optionKeys = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
-    /// Буквы относятся к первому незаполненному пропуску; диапазон определяется числом вариантов в группе.
+    /// Буквы относятся к первому незаполненному пропуску; диапазон определяется числом вариантов в группе. У числа и
+    /// текста букв нет.
     func selectKey(_ letter: String) {
-        guard let s = activeScreen(), !s.revealed, let group = s.keyboardGroup,
+        guard let s = activeScreen(), !s.revealed, s.format == .choice, let group = s.keyboardGroup,
             letter.count == 1, let character = letter.uppercased().first,
             let index = Self.optionKeys.firstIndex(of: character), group.options.indices.contains(index)
         else {

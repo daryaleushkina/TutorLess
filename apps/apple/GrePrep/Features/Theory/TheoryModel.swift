@@ -144,8 +144,13 @@ final class TheoryModel {
 @Observable
 final class TheoryCheckModel: ExplanationControls {
     let question: Question
+    /// Значение ответа: варианты, предложение или набранные строки числа (`AnswerFormat`).
     private(set) var selection: [String] = []
     private(set) var checked = false
+    /// Лишний выбор не принят — подсказка повторяется диктору, как в тренировке.
+    private(set) var selectionLimit = false
+    /// Счёт отказов: каждый подсвечивает подсказку и повторяет её диктору.
+    private(set) var limitHits = 0
     var whyNotOpen = false
     @ObservationIgnored private weak var page: TheoryModel?
     @ObservationIgnored private let training: StoredTraining
@@ -169,36 +174,38 @@ final class TheoryCheckModel: ExplanationControls {
         set { page?.english = newValue }
     }
 
-    var canCheck: Bool { TrainingRules.isComplete(question, selection) }
+    var canCheck: Bool { AnswerFormat.isComplete(question, AnswerFormat.draftAnswer(question, selection)) }
 
-    /// Подсказка над условием, как у веба (`answerFormats.ts`, `instruction`): что и сколько выбрать — на языке
-    /// статьи. «Проверить» доступна только с полным ответом, поэтому отдельной строки «осталось выбрать» нет.
+    /// Подсказка над условием, как у веба (`answerFormats.ts`, `instruction`) и в тренировке: что и сколько выбрать —
+    /// на языке статьи. «Проверить» доступна только с полным ответом, поэтому отдельной строки «осталось выбрать» нет.
     static func instruction(_ question: Question, english: Bool) -> String {
-        if question.selectCount == 2 { return english ? "Choose two words." : "Выберите два слова." }
-        if question.groups.count > 1 {
-            return english ? "Choose one word for each blank." : "Выберите по одному слову для каждого пропуска."
-        }
-        return english ? "Choose one answer." : "Выберите один ответ."
+        String(TrainingText.instruction(question), locale: Locale(identifier: english ? "en" : "ru"))
     }
 
     var screen: SessionModel.Screen {
         var t = training
-        if checked {
-            t.answers[0] = GivenAnswer(
-                position: 0, optionIds: selection, dontKnow: false, flagged: false,
-                answeredAt: Date(timeIntervalSince1970: 0), elapsedMs: 0)
-        }
+        if checked { t.answers[0] = AnswerFormat.draftAnswer(question, selection) }
         return SessionModel.Screen(training: t, position: 0, selection: selection, remaining: nil)
     }
 
-    func select(_ optionID: String) {
+    /// Нажатие на вариант или предложение — по правилам тренировки: лишний выбор не принимается.
+    func select(_ input: String) {
         guard !checked else { return }
-        selection = TrainingRules.toggle(question, selection, optionID)
+        let next = AnswerFormat.select(question, selection, input)
+        selectionLimit = next.limit
+        if next.limit { limitHits += 1 } else { selection = next.value }
+    }
+
+    /// Набор числа.
+    func change(_ value: [String]) {
+        guard !checked, AnswerFormat.of(question) == .numeric else { return }
+        selection = value
     }
 
     func check() {
         guard !checked, canCheck else { return }
         whyNotOpen = false
+        selectionLimit = false
         checked = true
     }
 }

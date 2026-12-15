@@ -19,8 +19,15 @@ struct ShellCapabilityTests {
             .flatMap { $0.split(separator: ",").map(String.init) } ?? []
         #expect(
             Set(types)
-                == Set(["text_completion", "sentence_equivalence", "multiple_choice", "quantitative_comparison"]))
+                == Set([
+                    "text_completion", "sentence_equivalence", "multiple_choice", "quantitative_comparison",
+                    "multiple_choice_multi", "numeric_entry", "select_in_passage",
+                ]))
+        // Задания к тексту (passage) объявлены, графики (figure) — ещё нет: их рисует часть 3б-2.
         let capabilities = request.headers.first { $0.key.lowercased() == "x-training-capabilities" }?.value
-        #expect(capabilities == "text_completion,sentence_equivalence,multiple_choice,quantitative_comparison")
+        #expect(
+            capabilities
+                == "text_completion,sentence_equivalence,multiple_choice,quantitative_comparison,multiple_choice_multi,"
+                + "numeric_entry,select_in_passage,passage")
     }
 }

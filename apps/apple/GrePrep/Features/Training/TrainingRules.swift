@@ -26,7 +26,9 @@ struct StoredTraining: Codable, Sendable, Equatable {
     // Вопрос, на котором остановились в «Практике», пока человек смотрит прошлые (R20, как practiceReturnPosition веба):
     // шаг назад ставит его, шаг на него или дальше — снимает. nil — человек на текущем вопросе.
     var practiceReturnPosition: Int?
-    // Выбор, ещё не отправленный «Проверить», по позициям — переживает уход с вопроса и перезапуск, как drafts веба.
+    // Значение ответа, ещё не отправленное «Проверить» (варианты, предложение или набранные строки числа), по
+    // позициям — переживает уход с вопроса и перезапуск, как drafts веба. В «Проверке» лежит рядом с ответом и при
+    // открытии главнее его: незаконченное «-» или «3,5,» ответом не записывается, но набранное не теряется.
     var drafts: [Int: [String]]?
     // Экран «Время вышло» уже показан: итог открывается сразу (timeoutSeen веба).
     var timeoutSeen: Bool?
@@ -61,10 +63,6 @@ struct PendingQuestionReport: Codable, Sendable, Equatable, Identifiable {
 
 /// Клиентские правила из общего договора; темп и лимит приходят готовыми с сервера.
 enum TrainingRules {
-    static func isCorrect(_ question: Question, _ optionIDs: [String]) -> Bool {
-        optionIDs.count == question.answer.count && Set(optionIDs) == Set(question.answer)
-    }
-
     static func missingGroups(_ question: Question, _ selection: [String]) -> [Int] {
         question.groups.indices.filter { index in
             question.groups[index].options.filter { selection.contains($0.id) }.count < question.selectCount
@@ -73,21 +71,6 @@ enum TrainingRules {
 
     static func isComplete(_ question: Question, _ selection: [String]) -> Bool {
         missingGroups(question, selection).isEmpty
-    }
-
-    /// Нажатие на вариант на экране. Третий ответ в Sentence Equivalence не принимается — выбор остаётся прежним, а
-    /// подсказка «Выберите два слова.» повторяется диктору (`limit`), как `select` веба и Android: молча снятый первый
-    /// ответ человек бы не заметил. Простой `toggle` (общие примеры договора) по-прежнему вытесняет ранний.
-    static func select(_ question: Question, _ selection: [String], _ optionID: String) -> (
-        value: [String], limit: Bool
-    ) {
-        let known = question.groups.contains { $0.options.contains { $0.id == optionID } }
-        if known, question.questionType == .sentenceEquivalence, selection.count >= question.selectCount,
-            !selection.contains(optionID)
-        {
-            return (selection, true)
-        }
-        return (toggle(question, selection, optionID), false)
     }
 
     /// Порог, о котором таймер «Проверки» говорит диктору: меньше 10, 5 и 1 минуты (`timerThreshold` веба). Объявление —
@@ -135,12 +118,12 @@ enum TrainingRules {
         var topics: [Components.Schemas.TopicToReview] = []
         for item in training.session.items {
             let answer = training.answers[item.position]
-            let chosen = answer?.optionIds ?? []
-            if !chosen.isEmpty && isCorrect(item.question, chosen) {
+            // Ответ без годного ключа (#47) не засчитан верным — ошибка темы, как на вебе и Android.
+            if AnswerFormat.isCorrect(item.question, answer) {
                 correct += 1
                 continue
             }
-            if chosen.isEmpty {
+            if !AnswerFormat.hasValue(answer) {
                 unanswered += 1
                 if timedOut && answer?.dontKnow != true { continue }
             }

@@ -200,7 +200,7 @@ struct SessionModelTests {
         #expect(model.screen?.canCheck == true)
         model.check()
         #expect(model.screen?.revealed == true)
-        #expect(TrainingRules.isCorrect(q, model.screen?.selection ?? []))
+        #expect(AnswerFormat.isCorrect(q, model.screen?.answer))
         model.check()
         model.dontKnow()
         #expect(model.screen?.selection == q.answer)
@@ -373,6 +373,98 @@ struct SessionModelTests {
         #expect(model.screen?.selection == [ids[1]] && !model.selectionLimit)
         model.select(ids[2])
         #expect(model.screen?.selection == [ids[1], ids[2]])
+    }
+
+    /// Набор числа пишется после паузы (как DRAFT_DELAY_MS веба); в «Проверке» незаконченный «-» ответом не
+    /// становится, но держится черновиком и после перезапуска открывается как набрано («3,» — уже число 3, как «48.»
+    /// в общих примерах).
+    @Test func numberTypingIsWrittenAfterPauseAndKeptAsDraftInCheck() async throws {
+        let q = try TrainingFixture.newType("number_exact")
+        let (model, trainings) = try await model(check: true, question: q)
+        model.select("A")
+        #expect(model.screen?.selection == [])
+        model.change(["-"])
+        #expect(model.screen?.selection == ["-"] && model.screen?.canAdvance == false)
+        #expect(model.screen?.answer?.numericAnswer == nil)
+        model.flush()
+        await eventually { trainings.trainings[model.id]?.drafts?[0] == ["-"] }
+        #expect(trainings.trainings[model.id]?.answers[0]?.numericAnswer == nil)
+        model.change(["3,5"])
+        #expect(model.screen?.canAdvance == true && model.screen?.isAnswered(0) == true)
+        // Без flush: запись ждёт паузы в наборе и приходит сама.
+        await eventually { trainings.trainings[model.id]?.answers[0]?.numericAnswer?.number == "3.5" }
+        #expect(trainings.trainings[model.id]?.drafts?[0] == ["3,5"])
+        let restarted = TrainingModel(store: store, now: { clock.now }, report: { _, _ in }, unauthorized: {})
+        restarted.connect(
+            api: API(config: server.config(), session: server.session, tokens: MemoryTokenStore("t")), ownerID: "person"
+        )
+        await eventually { restarted.trainings[model.id] != nil }
+        let resumed = SessionModel(id: model.id, trainings: restarted)
+        #expect(resumed.screen?.selection == ["3,5"] && resumed.screen?.isAnswered(0) == true)
+    }
+
+    @Test func practiceFractionChecksAndClearsDraft() async throws {
+        let q = try TrainingFixture.newType("fraction_reduced")
+        let (model, trainings) = try await model(question: q)
+        model.change(["1", "0"])
+        #expect(model.screen?.canCheck == false)
+        model.check()
+        #expect(model.screen?.revealed == false)
+        model.change(["3", "6"])
+        #expect(model.screen?.canCheck == true)
+        model.check()
+        #expect(model.screen?.revealed == true && AnswerFormat.isCorrect(q, model.screen?.answer))
+        model.change(["1", "3"])
+        #expect(model.screen?.selection == ["3", "6"])
+        await eventually { trainings.trainings[model.id]?.answers[0]?.numericAnswer?.denominator == "6" }
+        #expect(trainings.trainings[model.id]?.drafts?[0] == nil)
+        model.selectKey("a")
+        #expect(model.screen?.selection == ["3", "6"])
+    }
+
+    /// «Несколько ответов» с N: лишний выбор не принят и объявлен, неполный в «Проверке» — «Пропустить».
+    @Test func multiAnswerWithCountRefusesExtraChoice() async throws {
+        let q = try TrainingFixture.newType("multi_count_exact_set_in_any_order")
+        let (practice, _) = try await model(question: q)
+        practice.select("A")
+        #expect(practice.screen?.canCheck == false && TrainingText.missing(practice.screen!) != nil)
+        practice.select("C")
+        practice.select("D")
+        #expect(practice.screen?.selection == ["A", "C"] && practice.selectionLimit)
+        // Второй отказ подряд — снова подсветка и объявление: счёт растёт, хотя признак отказа уже стоял.
+        practice.select("E")
+        #expect(practice.limitHits == 2 && practice.screen?.canCheck == true)
+        let (check, _) = try await model(check: true, question: q)
+        check.select("A")
+        #expect(check.screen?.canAdvance == false && check.screen?.isAnswered(0) == false)
+        check.select("C")
+        #expect(check.screen?.canAdvance == true && check.screen?.isAnswered(0) == true)
+    }
+
+    @Test func sentenceSelectionReplacesPreviousAndChecks() async throws {
+        let q = try TrainingFixture.newType("sentence_correct")
+        let (model, trainings) = try await model(question: q)
+        model.selectKey("a")
+        #expect(model.screen?.selection == [])
+        model.select("s1")
+        model.select("s2")
+        #expect(model.screen?.selection == ["s2"] && model.screen?.canCheck == true)
+        model.check()
+        await eventually { trainings.trainings[model.id]?.answers[0]?.sentenceId == "s2" }
+        #expect(AnswerFormat.isCorrect(q, model.screen?.answer))
+    }
+
+    /// #47: число без годного ключа записано, но в итоге — ошибка темы, а не «верно».
+    @Test func numberWithoutKeyCountsAsMistake() async throws {
+        var q = try TrainingFixture.newType("number_exact")
+        q.numericAnswer = nil
+        let (model, _) = try await model(question: q)
+        model.change(["3.5"])
+        model.check()
+        #expect(model.screen?.revealed == true)
+        model.end()
+        let result = try #require(model.screen?.result)
+        #expect(result.correct == 0 && result.review.contains { $0.positions.contains(0) })
     }
 
     @Test func timeoutScreenIsShownOnce() async throws {

@@ -70,17 +70,44 @@ enum TrainingText {
         blanks.indices.contains(index) ? blanks[index] : "(\(index + 1))"
     }
 
-    /// Подсказка над заданием до проверки (`instruction` веба).
+    /// Подсказка над заданием до проверки (`instruction` веба). «Выберите 2 ответа / 5 ответов» — слово «ответ» с
+    /// падежами (решение Даши 15.12.2026: веб пишет «5 ответа», Android — «варианта»; оба выровнять задачами).
     static func instruction(_ q: Question) -> LocalizedStringResource {
-        if q.selectCount == 2 { return "Выберите два слова." }
-        if q.groups.count > 1 { return "Выберите по одному слову для каждого пропуска." }
-        return "Выберите один ответ."
+        switch AnswerFormat.of(q) {
+        case .numeric:
+            return q.numericEntry?.format == .fraction
+                ? "Введите ответ дробью. Сокращать не нужно." : "Введите ответ числом."
+        case .passage:
+            return "Нажмите на предложение в тексте."
+        case .choice:
+            if q.questionType == .multipleChoiceMulti {
+                return q.selectCount == 0 ? "Выберите все подходящие варианты." : "Выберите \(q.selectCount) ответов."
+            }
+            if q.selectCount == 2 { return "Выберите два слова." }
+            if q.groups.count > 1 { return "Выберите по одному слову для каждого пропуска." }
+            return "Выберите один ответ."
+        }
+    }
+
+    /// Название вопроса в шапке «Практики» и в разборе (`questionTitle` веба): у задания к тексту — «Reading
+    /// Comprehension», у ввода и «Нескольких ответов» — своё название на языке интерфейса, у прочих — тип GRE.
+    static func title(_ q: Question) -> String {
+        if q.passage != nil { return "Reading Comprehension" }
+        switch q.questionType {
+        case .numericEntry:
+            return q.numericEntry?.format == .fraction
+                ? String(interface: "Ввод дробью") : String(interface: "Ввод числа")
+        case .multipleChoiceMulti: return String(interface: "Несколько ответов")
+        case .textCompletion, .sentenceEquivalence, .quantitativeComparison, .multipleChoice, .selectInPassage:
+            return q.questionType.label
+        }
     }
 
     static func typeLabel(_ q: Question) -> String {
+        guard AnswerFormat.of(q) == .choice, q.questionType != .multipleChoiceMulti else { return title(q) }
         if q.groups.count > 1 { return q.questionType.label + " · " + String(interface: "\(q.groups.count) пропуска") }
         if q.selectCount > 1 { return q.questionType.label + " · " + String(interface: "два ответа") }
-        return q.questionType.label
+        return title(q)
     }
 
     static func missing(_ s: SessionModel.Screen) -> String? {
@@ -90,6 +117,9 @@ enum TrainingText {
             return s.missing.count == 1
                 ? String(interface: "Осталось выбрать слово для пропуска \(numbers)")
                 : String(interface: "Осталось выбрать слова для пропусков \(numbers)")
+        }
+        if s.question.questionType == .multipleChoiceMulti {
+            return String(interface: "Выберите ещё \(s.question.selectCount - s.selection.count) ответов")
         }
         return s.question.selectCount > 1 ? String(interface: "Выберите ещё один ответ") : nil
     }
@@ -105,8 +135,18 @@ enum TrainingText {
         return words.dropLast().joined(separator: ", ") + (english ? " and " : " и ") + (words.last ?? "")
     }
 
+    /// Вердикт мини-проверки теории. У числа и текста ключ виден в самом задании (строка «Верный ответ», отметка
+    /// «верное»), поэтому фраза короткая; без годного ключа (#47) — «проверить не удалось», как в тренировке.
     static func verdict(_ q: Question, chosen: [String], english: Bool) -> String {
-        if !chosen.isEmpty && TrainingRules.isCorrect(q, chosen) { return english ? "Correct." : "Верно." }
+        let answer = AnswerFormat.draftAnswer(q, chosen)
+        if AnswerFormat.isCorrect(q, answer) { return english ? "Correct." : "Верно." }
+        if AnswerFormat.of(q) != .choice {
+            if AnswerFormat.keyMissing(q) {
+                return String(
+                    "Ответ сохранён\u{00A0}— проверить не удалось", locale: Locale(identifier: english ? "en" : "ru"))
+            }
+            return english ? "Incorrect." : "Неверно."
+        }
         let lead = chosen.isEmpty ? "" : (english ? "Incorrect. " : "Неверно. ")
         let key =
             english
@@ -119,9 +159,13 @@ enum TrainingText {
 /// Условие и ответы задания в стиле B (`QuestionPrompt` и `Options` веба). До проверки — варианты для выбора; после —
 /// условие с вписанным верным ответом, у Text Completion — строки «Ваш ответ / Верный ответ», у остальных — варианты с
 /// отметками. compact — прошлый вопрос «Практики» и разбор: видны выбранный и верный, остальные — за «Все варианты».
+/// Ввод числа и выбор предложения — свои компоненты (`NumericAnswerView`, `PassageText`).
 struct SessionQuestion: View {
     let screen: SessionModel.Screen
     let onSelect: (String) -> Void
+    /// Набор числа; onSubmit — Return в поле с годным ответом (главная кнопка сессии).
+    var onChange: ([String]) -> Void = { _ in }
+    var onSubmit: () -> Void = {}
     var compact = false
     /// Язык подписей вокруг задания для диктора («верный», «ваш ответ», «пропуск (i)»): nil — язык интерфейса; в
     /// мини-проверке теории — язык статьи (видимые подписи там берут его из `locale` окружения).
@@ -150,10 +194,20 @@ struct SessionQuestion: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(Text(verbatim: spokenPrompt)).accessibilityIdentifier("question.prompt")
             }
-            if revealed && question.questionType == .textCompletion && !allOptions {
-                answerTable
-            } else {
-                options
+            switch screen.format {
+            case .numeric:
+                NumericAnswerView(
+                    question: question, selection: screen.selection, revealed: revealed, onChange: onChange,
+                    onSubmit: onSubmit
+                ).id(question.id)
+            case .passage:
+                PassageText(question: question, selection: screen.selection, revealed: revealed, onSelect: onSelect)
+            case .choice:
+                if revealed && question.questionType == .textCompletion && !allOptions {
+                    answerTable
+                } else {
+                    options
+                }
             }
         }
         .foregroundStyle(Color(.text)).frame(maxWidth: .infinity, alignment: .leading)
@@ -429,12 +483,14 @@ struct SessionVerdict: View {
     /// Фокус диктора на вердикте сразу после «Проверить» (`role="status"` у веба): кнопка под пальцем сменилась.
     var focus: AccessibilityFocusState<Bool>.Binding?
 
-    private enum Kind { case correct, wrong, dontKnow, unanswered }
+    private enum Kind { case correct, wrong, dontKnow, unanswered, unchecked }
 
     private var kind: Kind {
         if screen.answer?.dontKnow == true { return .dontKnow }
-        if screen.selection.isEmpty { return .unanswered }
-        return TrainingRules.isCorrect(screen.question, screen.selection) ? .correct : .wrong
+        if !screen.selection.contains(where: { !$0.isEmpty }) { return .unanswered }
+        // Без годного ключа ответ не проверить: ни «Верно», ни «Неверно» (#47, решение Даши 04.12.2026).
+        if AnswerFormat.keyMissing(screen.question) { return .unchecked }
+        return AnswerFormat.isCorrect(screen.question, screen.draft) ? .correct : .wrong
     }
 
     var body: some View {
@@ -444,10 +500,7 @@ struct SessionVerdict: View {
             ZStack {
                 Circle().fill(
                     kind == .correct ? Color(.rightSoft) : kind == .wrong ? Color(.wrongSoft) : Color(.surface2))
-                Image(
-                    systemName: kind == .correct
-                        ? "checkmark" : kind == .wrong ? "xmark" : kind == .dontKnow ? "book" : "minus"
-                ).font(.system(size: GPSpace.s14, weight: .bold))
+                Image(systemName: icon(kind)).font(.system(size: GPSpace.s14, weight: .bold))
                     .foregroundStyle(
                         kind == .correct ? Color(.right) : kind == .wrong ? Color(.wrong) : Color(.text2))
             }
@@ -468,12 +521,23 @@ struct SessionVerdict: View {
         }
     }
 
+    private func icon(_ kind: Kind) -> String {
+        switch kind {
+        case .correct: "checkmark"
+        case .wrong: "xmark"
+        case .dontKnow: "book"
+        case .unanswered: "minus"
+        case .unchecked: "info"
+        }
+    }
+
     private func title(_ kind: Kind, locale: Locale) -> String {
         switch kind {
         case .correct: String("Верно.", locale: locale)
         case .wrong: String("Неверно.", locale: locale)
         case .dontKnow: String("Разберём", locale: locale)
         case .unanswered: String(interface: "без ответа")
+        case .unchecked: String("Ответ сохранён\u{00A0}— проверить не удалось", locale: locale)
         }
     }
 }

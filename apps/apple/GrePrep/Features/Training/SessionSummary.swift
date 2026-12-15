@@ -171,8 +171,7 @@ struct SessionSummary: View {
             .accessibilityFocused($scoreFocused)
             FlowLayout(spacing: GPSpace.s8) {
                 ForEach(screen.training.session.items, id: \.position) { item in
-                    let chosen = screen.training.answers[item.position]?.optionIds ?? []
-                    let correct = !chosen.isEmpty && TrainingRules.isCorrect(item.question, chosen)
+                    let correct = AnswerFormat.isCorrect(item.question, screen.training.answers[item.position])
                     ZStack {
                         Circle().fill(correct ? Color(.rightSoft) : Color(.wrongSoft))
                         Image(systemName: correct ? "checkmark" : "xmark").font(

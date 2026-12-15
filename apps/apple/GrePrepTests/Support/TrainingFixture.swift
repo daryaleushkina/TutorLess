@@ -1,5 +1,6 @@
 import Foundation
 import GPAPI
+import Testing
 
 @testable import GrePrep
 
@@ -77,6 +78,25 @@ enum TrainingFixture {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try! decoder.decode(Cases.self, from: Data(contentsOf: url)).answers.first { $0.name == name }!.question
+    }
+    /// Пример общего файла новых типов (`api/conformance/question-types.json`): задание целиком, с текстом и ключом.
+    struct NewTypeCase: Decodable {
+        let name: String
+        let question: Question
+        let answer: GivenAnswer
+        let correct: Bool
+        let badAnswer: Bool
+    }
+    private struct NewTypeCases: Decodable { let answers: [NewTypeCase] }
+    static func newTypeCases() throws -> [NewTypeCase] {
+        let url = try #require(
+            Bundle(for: ResourceBundle.self).url(forResource: "question-types", withExtension: "json"))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(NewTypeCases.self, from: Data(contentsOf: url)).answers
+    }
+    static func newType(_ name: String) throws -> Question {
+        try #require(try newTypeCases().first { $0.name == name }).question
     }
     static var session: TrainingSession {
         let url = Bundle(for: ResourceBundle.self).url(forResource: "training-rules", withExtension: "json")!

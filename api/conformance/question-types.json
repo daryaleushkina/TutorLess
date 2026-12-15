@@ -1081,6 +1081,362 @@
       "badAnswer": false
     },
     {
+      "name": "multi_count_exact_set_in_any_order",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000046",
+        "questionType": "multiple_choice_multi",
+        "section": "quant",
+        "topicId": "integer-properties",
+        "topicTitle": {
+          "ru": "Свойства целых чисел",
+          "en": "Integer properties"
+        },
+        "difficulty": "easy",
+        "prompt": "Select two prime numbers.",
+        "groups": [
+          {
+            "options": [
+              {
+                "id": "A",
+                "text": "2"
+              },
+              {
+                "id": "B",
+                "text": "4"
+              },
+              {
+                "id": "C",
+                "text": "5"
+              },
+              {
+                "id": "D",
+                "text": "9"
+              },
+              {
+                "id": "E",
+                "text": "15"
+              }
+            ]
+          }
+        ],
+        "selectCount": 2,
+        "answer": [
+          "A",
+          "C"
+        ],
+        "explanation": {
+          "solution": {
+            "ru": "Простое число делится только на 1 и на себя: из списка это 2 и 5.",
+            "en": "A prime number is divisible only by 1 and itself: in the list these are 2 and 5."
+          },
+          "options": [
+            {
+              "optionId": "B",
+              "text": {
+                "ru": "4 делится на 2, значит, не простое.",
+                "en": "4 is divisible by 2, so it is not prime."
+              }
+            },
+            {
+              "optionId": "D",
+              "text": {
+                "ru": "9 делится на 3, значит, не простое.",
+                "en": "9 is divisible by 3, so it is not prime."
+              }
+            },
+            {
+              "optionId": "E",
+              "text": {
+                "ru": "15 делится на 3 и на 5, значит, не простое.",
+                "en": "15 is divisible by 3 and 5, so it is not prime."
+              }
+            }
+          ]
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [
+          "C",
+          "A"
+        ],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000
+      },
+      "correct": true,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "multi_count_partial_has_no_credit",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000046",
+        "questionType": "multiple_choice_multi",
+        "section": "quant",
+        "topicId": "integer-properties",
+        "topicTitle": {
+          "ru": "Свойства целых чисел",
+          "en": "Integer properties"
+        },
+        "difficulty": "easy",
+        "prompt": "Select two prime numbers.",
+        "groups": [
+          {
+            "options": [
+              {
+                "id": "A",
+                "text": "2"
+              },
+              {
+                "id": "B",
+                "text": "4"
+              },
+              {
+                "id": "C",
+                "text": "5"
+              },
+              {
+                "id": "D",
+                "text": "9"
+              },
+              {
+                "id": "E",
+                "text": "15"
+              }
+            ]
+          }
+        ],
+        "selectCount": 2,
+        "answer": [
+          "A",
+          "C"
+        ],
+        "explanation": {
+          "solution": {
+            "ru": "Простое число делится только на 1 и на себя: из списка это 2 и 5.",
+            "en": "A prime number is divisible only by 1 and itself: in the list these are 2 and 5."
+          },
+          "options": [
+            {
+              "optionId": "B",
+              "text": {
+                "ru": "4 делится на 2, значит, не простое.",
+                "en": "4 is divisible by 2, so it is not prime."
+              }
+            },
+            {
+              "optionId": "D",
+              "text": {
+                "ru": "9 делится на 3, значит, не простое.",
+                "en": "9 is divisible by 3, so it is not prime."
+              }
+            },
+            {
+              "optionId": "E",
+              "text": {
+                "ru": "15 делится на 3 и на 5, значит, не простое.",
+                "en": "15 is divisible by 3 and 5, so it is not prime."
+              }
+            }
+          ]
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [
+          "A"
+        ],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000
+      },
+      "correct": false,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "multi_count_wrong_pair",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000046",
+        "questionType": "multiple_choice_multi",
+        "section": "quant",
+        "topicId": "integer-properties",
+        "topicTitle": {
+          "ru": "Свойства целых чисел",
+          "en": "Integer properties"
+        },
+        "difficulty": "easy",
+        "prompt": "Select two prime numbers.",
+        "groups": [
+          {
+            "options": [
+              {
+                "id": "A",
+                "text": "2"
+              },
+              {
+                "id": "B",
+                "text": "4"
+              },
+              {
+                "id": "C",
+                "text": "5"
+              },
+              {
+                "id": "D",
+                "text": "9"
+              },
+              {
+                "id": "E",
+                "text": "15"
+              }
+            ]
+          }
+        ],
+        "selectCount": 2,
+        "answer": [
+          "A",
+          "C"
+        ],
+        "explanation": {
+          "solution": {
+            "ru": "Простое число делится только на 1 и на себя: из списка это 2 и 5.",
+            "en": "A prime number is divisible only by 1 and itself: in the list these are 2 and 5."
+          },
+          "options": [
+            {
+              "optionId": "B",
+              "text": {
+                "ru": "4 делится на 2, значит, не простое.",
+                "en": "4 is divisible by 2, so it is not prime."
+              }
+            },
+            {
+              "optionId": "D",
+              "text": {
+                "ru": "9 делится на 3, значит, не простое.",
+                "en": "9 is divisible by 3, so it is not prime."
+              }
+            },
+            {
+              "optionId": "E",
+              "text": {
+                "ru": "15 делится на 3 и на 5, значит, не простое.",
+                "en": "15 is divisible by 3 and 5, so it is not prime."
+              }
+            }
+          ]
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [
+          "A",
+          "B"
+        ],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000
+      },
+      "correct": false,
+      "badAnswer": false,
+      "ruleOnly": true
+    },
+    {
+      "name": "multi_count_extra_choice_is_bad",
+      "question": {
+        "id": "d3f00000-0000-4000-8000-000000000046",
+        "questionType": "multiple_choice_multi",
+        "section": "quant",
+        "topicId": "integer-properties",
+        "topicTitle": {
+          "ru": "Свойства целых чисел",
+          "en": "Integer properties"
+        },
+        "difficulty": "easy",
+        "prompt": "Select two prime numbers.",
+        "groups": [
+          {
+            "options": [
+              {
+                "id": "A",
+                "text": "2"
+              },
+              {
+                "id": "B",
+                "text": "4"
+              },
+              {
+                "id": "C",
+                "text": "5"
+              },
+              {
+                "id": "D",
+                "text": "9"
+              },
+              {
+                "id": "E",
+                "text": "15"
+              }
+            ]
+          }
+        ],
+        "selectCount": 2,
+        "answer": [
+          "A",
+          "C"
+        ],
+        "explanation": {
+          "solution": {
+            "ru": "Простое число делится только на 1 и на себя: из списка это 2 и 5.",
+            "en": "A prime number is divisible only by 1 and itself: in the list these are 2 and 5."
+          },
+          "options": [
+            {
+              "optionId": "B",
+              "text": {
+                "ru": "4 делится на 2, значит, не простое.",
+                "en": "4 is divisible by 2, so it is not prime."
+              }
+            },
+            {
+              "optionId": "D",
+              "text": {
+                "ru": "9 делится на 3, значит, не простое.",
+                "en": "9 is divisible by 3, so it is not prime."
+              }
+            },
+            {
+              "optionId": "E",
+              "text": {
+                "ru": "15 делится на 3 и на 5, значит, не простое.",
+                "en": "15 is divisible by 3 and 5, so it is not prime."
+              }
+            }
+          ]
+        }
+      },
+      "answer": {
+        "position": 0,
+        "optionIds": [
+          "A",
+          "C",
+          "D"
+        ],
+        "dontKnow": false,
+        "flagged": false,
+        "answeredAt": "2026-10-12T00:00:00Z",
+        "elapsedMs": 1000
+      },
+      "correct": false,
+      "badAnswer": true,
+      "ruleOnly": true
+    },
+    {
       "name": "reading_multi_correct",
       "question": {
         "id": "d3f00000-0000-4000-8000-000000000030",

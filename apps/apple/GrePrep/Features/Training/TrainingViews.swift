@@ -13,6 +13,9 @@ extension Components.Schemas.QuestionType {
         case .sentenceEquivalence: "Sentence Equivalence"
         case .quantitativeComparison: "Quantitative Comparison"
         case .multipleChoice: "Multiple Choice"
+        case .multipleChoiceMulti: "Multiple Answer"
+        case .numericEntry: "Numeric Entry"
+        case .selectInPassage: "Select in Passage"
         }
     }
 }

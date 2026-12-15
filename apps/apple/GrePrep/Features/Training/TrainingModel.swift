@@ -185,15 +185,16 @@ final class TrainingModel {
     }
 
     func recordAnswer(
-        _ id: String, position: Int, optionIDs: [String], dontKnow: Bool = false,
-        flagged: Bool = false, elapsedMs: Int = 0
+        _ id: String, position: Int, optionIDs: [String], numericAnswer: NumericAnswer? = nil,
+        sentenceID: String? = nil, draft: [String]? = nil, dontKnow: Bool = false, flagged: Bool = false,
+        elapsedMs: Int = 0
     ) {
         let epoch = revision
         let repository = repository
         enqueue {
             await repository.answer(
-                id, position: position, optionIDs: optionIDs, dontKnow: dontKnow,
-                flagged: flagged, elapsedMs: elapsedMs, epoch: epoch)
+                id, position: position, optionIDs: optionIDs, numericAnswer: numericAnswer, sentenceID: sentenceID,
+                draft: draft, dontKnow: dontKnow, flagged: flagged, elapsedMs: elapsedMs, epoch: epoch)
         }
     }
 
@@ -203,10 +204,10 @@ final class TrainingModel {
         enqueue { await repository.move(id, position: position, returnPosition: returnPosition, epoch: epoch) }
     }
 
-    func recordDraft(_ id: String, position: Int, optionIDs: [String]) {
+    func recordDraft(_ id: String, position: Int, value: [String]) {
         let epoch = revision
         let repository = repository
-        enqueue { await repository.draft(id, position: position, optionIDs: optionIDs, epoch: epoch) }
+        enqueue { await repository.draft(id, position: position, value: value, epoch: epoch) }
     }
 
     func acknowledgeTimeout(_ id: String) {

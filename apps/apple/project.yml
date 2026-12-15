@@ -112,6 +112,8 @@ targets:
         buildPhase: resources
       - path: ../../api/conformance/answer-labels.json
         buildPhase: resources
+      - path: ../../api/conformance/question-types.json
+        buildPhase: resources
       - path: ../../api/conformance/math.json
         buildPhase: resources
       - path: ../../api/conformance/svg.json
