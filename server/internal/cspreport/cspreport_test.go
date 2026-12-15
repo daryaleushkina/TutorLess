@@ -88,6 +88,10 @@ func TestParseRejects(t *testing.T) {
 		{"не JSON", "application/csp-report", `csp`, errReport},
 		{"JSON без csp-report", "application/csp-report", `{"report":{}}`, errReport},
 		{"Reporting API — не массив", "application/reports+json", `{"type":"csp-violation"}`, errReport},
+		{"Reporting API — null", "application/reports+json", `null`, errReport},
+		{"report-uri без нарушения", "application/csp-report", `{"csp-report":{}}`, errReport},
+		{"report-uri — null", "application/csp-report", `{"csp-report":null}`, errReport},
+		{"csp-violation без директивы", "application/reports+json", `[{"type":"csp-violation"}]`, errReport},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,6 +99,18 @@ func TestParseRejects(t *testing.T) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+// Неполное нарушение в пакете пропускается, остальные — нет; пакет только чужих типов — пустой, но не ошибка.
+func TestParseSkipsIncompleteReports(t *testing.T) {
+	got, err := Parse("application/reports+json", []byte(`[{"type":"csp-violation","body":{}},
+{"type":"csp-violation","body":{"effectiveDirective":"img-src","blockedURL":"data"}}]`))
+	if err != nil || len(got) != 1 || got[0].Directive != "img-src" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if got, err := Parse("application/reports+json", []byte(`[{"type":"deprecation","body":{"id":"x"}}]`)); err != nil || len(got) != 0 {
+		t.Fatalf("other report types: %+v, %v", got, err)
 	}
 }
 
@@ -200,6 +216,24 @@ func TestHandlerCaps(t *testing.T) {
 		// Первый адрес — 3 из 10, второй — 3 из 5: у каждого своя квота.
 		if violations != 6 || dropped != 1 {
 			t.Fatalf("violations %d, dropped notes %d; log:\n%s", violations, dropped, buf.String())
+		}
+	})
+
+	// Как у остальных открытых путей (httpx.ClientKey): адреса одной сети IPv6 /64 — один клиент с одной квотой.
+	t.Run("одна сеть IPv6 /64 — одна квота", func(t *testing.T) {
+		var buf bytes.Buffer
+		h := Handler(slog.New(slog.NewJSONHandler(&buf, nil)), httpx.NewLimiter(time.Hour, 3), rate.NewLimiter(rate.Inf, 0))
+		post(h, "application/reports+json", batch, "2001:db8:1:2::1")
+		post(h, "application/reports+json", batch, "2001:db8:1:2::ffff")
+		post(h, "application/reports+json", batch, "2001:db8:1:3::1")
+		var violations int
+		for _, e := range logged(t, &buf) {
+			if e["msg"] == "csp violation" {
+				violations++
+			}
+		}
+		if violations != 6 {
+			t.Fatalf("violations %d, want 3 per /64; log:\n%s", violations, buf.String())
 		}
 	})
 

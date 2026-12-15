@@ -100,24 +100,40 @@ func Parse(contentType string, body []byte) ([]Violation, error) {
 			// Старые браузеры называют только violated-directive: «script-src 'self'» — директива и её значение.
 			directive, _, _ = strings.Cut(r.Report.ViolatedDirective, " ")
 		}
-		return []Violation{clean(Violation{
+		v := clean(Violation{
 			Directive: directive, Blocked: r.Report.BlockedURI, Page: r.Report.DocumentURI, Source: r.Report.SourceFile,
 			Line: r.Report.LineNumber, Column: r.Report.ColumnNumber, Disposition: r.Report.Disposition,
-		})}, nil
+		})
+		// Без директивы это не нарушение — строке журнала нечего сказать, а квоту она бы съела.
+		if v.Directive == "" {
+			return nil, errReport
+		}
+		return []Violation{v}, nil
 	case "application/reports+json":
 		var batch []reportingReport
-		if err := json.Unmarshal(body, &batch); err != nil {
+		// null json.Unmarshal принимает за пустой срез — но это не пакет отчётов.
+		if err := json.Unmarshal(body, &batch); err != nil || batch == nil {
 			return nil, errReport
 		}
 		var out []Violation
+		incomplete := 0
 		for _, r := range batch {
 			if r.Type != "csp-violation" || len(out) == maxReports {
 				continue
 			}
-			out = append(out, clean(Violation{
+			v := clean(Violation{
 				Directive: r.Body.EffectiveDirective, Blocked: r.Body.BlockedURL, Page: r.Body.DocumentURL,
 				Source: r.Body.SourceFile, Line: r.Body.LineNumber, Column: r.Body.ColumnNumber, Disposition: r.Body.Disposition,
-			}))
+			})
+			if v.Directive == "" {
+				incomplete++
+				continue
+			}
+			out = append(out, v)
+		}
+		// Только неполные нарушения — не отчёт; среди полных неполное просто пропускается.
+		if len(out) == 0 && incomplete > 0 {
+			return nil, errReport
 		}
 		return out, nil
 	default:
@@ -207,7 +223,7 @@ func Handler(log *slog.Logger, perAddress *httpx.Limiter, total *rate.Limiter) h
 			return
 		}
 		for _, v := range violations {
-			if ok, _ := perAddress.Allow(httpx.ClientIP(r)); !ok || !total.Allow() {
+			if ok, _ := perAddress.Allow(httpx.ClientKey(r)); !ok || !total.Allow() {
 				dropped.Do(func() { log.WarnContext(r.Context(), "csp reports over the cap: not logged") })
 				break
 			}

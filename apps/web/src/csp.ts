@@ -34,30 +34,36 @@ export function contentSecurityPolicy(scriptHashes: readonly string[]): string {
   ].join('; ');
 }
 
-const SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/giu;
+/** Комментарий или скрипт — одним проходом: «<!--» внутри скрипта — его текст, а не комментарий. */
+const COMMENT_OR_SCRIPT = /<!--[\s\S]*?-->|<script\b([^>]*)>([\s\S]*?)<\/script\s*>/giu;
 const START_TAG = /<[a-z][a-z0-9-]*((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*\/?>/giu;
 
 /**
- * Хэши встроенных скриптов страницы (sha256 в base64, как их считает браузер — по тексту между тегами). Всё, что
- * строгая политика не пропустит и хэшем не разрешить, — ошибка сборки, а не молча сломанная у людей страница:
- * атрибут style, элемент <style>, обработчик on…= и адрес javascript:.
+ * Хэши встроенных скриптов страницы (sha256 в base64 — как их считает браузер: по тексту между тегами, переводы строк
+ * уже приведены к LF разбором HTML). Всё, что строгая политика не пропустит и хэшем не разрешить, — ошибка сборки, а не
+ * молча сломанная у людей страница: атрибут style, элемент <style>, обработчик on…= (и у самого <script>) и адрес
+ * javascript:.
  */
 export function inlineScriptHashes(html: string, file: string): string[] {
-  const markup = html.replace(/<!--[\s\S]*?-->/gu, '');
+  const hashes: string[] = [];
+  // Разметка без комментариев и без текста скриптов — открывающие теги <script> остаются: их атрибуты тоже проверяются.
+  const markup = html.replace(COMMENT_OR_SCRIPT, (match, attributes: string | undefined, body: string | undefined) => {
+    if (attributes === undefined) return '';
+    if (!/\ssrc\s*=/iu.test(attributes)) {
+      const text = (body ?? '').replace(/\r\n?/gu, '\n');
+      hashes.push(`sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}`);
+    }
+    return `<script${attributes}></script>`;
+  });
   const problems: string[] = [];
   if (/<style\b/iu.test(markup)) problems.push('элемент <style>');
-  for (const [, attributes = ''] of markup.replace(SCRIPT, '<script>').matchAll(START_TAG)) {
+  for (const [, attributes = ''] of markup.matchAll(START_TAG)) {
     if (/\sstyle\s*=/iu.test(attributes)) problems.push('атрибут style');
     if (/\son[a-z]+\s*=/iu.test(attributes)) problems.push('обработчик on…=');
     if (/=\s*["']?\s*javascript:/iu.test(attributes)) problems.push('адрес javascript:');
   }
   if (problems.length > 0) {
     throw new Error(`${file}: строгая CSP (src/csp.ts) не пропустит: ${[...new Set(problems)].join(', ')}`);
-  }
-  const hashes: string[] = [];
-  for (const [, attributes = '', body = ''] of markup.matchAll(SCRIPT)) {
-    if (/\ssrc\s*=/iu.test(attributes)) continue;
-    hashes.push(`sha256-${createHash('sha256').update(body, 'utf8').digest('base64')}`);
   }
   return hashes;
 }

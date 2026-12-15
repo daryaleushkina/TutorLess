@@ -2,8 +2,9 @@
 // Видимость секций задаёт подменный IntersectionObserver, время отклейки и задачи — ненастоящие таймеры и кадры;
 // переворот карточек и улёт снятой наклейки — настоящие анимации браузера, их ждём опросом.
 import { page } from 'vitest/browser';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import body from './body.html?raw';
+import { extractInlineStyles } from './inlineStyles';
 import './landing.css';
 import { LAY_AT_MS, MOTION_STORAGE_KEY, PEEL, startMotion } from './motion';
 import { SCENE_CHANGE, type SceneChange } from './scene';
@@ -74,12 +75,21 @@ function reduceMotion(): void {
 
 let stop: () => void = () => undefined;
 
+// Разметка — как в сборке: атрибуты style стали классами, их правила — здесь отдельным <style> (в тестах CSP нет).
+const built = extractInlineStyles(body);
+const builtStyles = document.createElement('style');
+beforeAll(() => {
+  builtStyles.textContent = built.css;
+  document.head.append(builtStyles);
+});
+afterAll(() => builtStyles.remove());
+
 beforeEach(async () => {
   await page.viewport(390, 844);
   FakeIO.all = [];
   vi.stubGlobal('IntersectionObserver', FakeIO);
   document.documentElement.lang = 'ru';
-  document.body.innerHTML = fillTemplate(body, landingTexts.ru);
+  document.body.innerHTML = fillTemplate(built.html, landingTexts.ru);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame'] });
 });
 
@@ -97,6 +107,24 @@ function start(): void {
 }
 
 describe('герой', () => {
+  // Слой наклейки (--z) задаёт класс из сборки, а не атрибут style: раздача читает его из вычисленного стиля (обзор D3).
+  it('наклейки раздаются по слоям, а не по порядку разметки', () => {
+    start();
+    vi.advanceTimersByTime(20);
+    const dealt = [...document.querySelectorAll<HTMLElement>('.hero-stage .st')]
+      .filter((el) => el.offsetParent !== null)
+      .map((el) => ({
+        layer: Number(getComputedStyle(el).getPropertyValue('--z')),
+        delay: Number(el.getAnimations()[0]?.effect?.getTiming().delay),
+      }));
+    expect(dealt.length).toBeGreaterThan(1);
+    expect(new Set(dealt.map((d) => d.layer)).size).toBe(dealt.length);
+    const byDelay = [...dealt].sort((a, b) => a.delay - b.delay).map((d) => d.layer);
+    expect(byDelay).toEqual([...byDelay].sort((a, b) => a - b));
+    // В разметке героя слои идут не по порядку — иначе тест не отличил бы слой от порядка.
+    expect(dealt.map((d) => d.layer)).not.toEqual(byDelay);
+  });
+
   it('наклейки раздаются, задача решается на глазах и повторяется', () => {
     start();
     expect(document.body.classList.contains('motion-ready')).toBe(true);

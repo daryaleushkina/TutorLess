@@ -4,6 +4,7 @@ import { page } from 'vitest/browser';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import body from './body.html?raw';
 import { initCarousel } from './carousel';
+import { extractInlineStyles } from './inlineStyles';
 import { appEntryHref, bindLocaleSwitch, forwardExamLabel, LOCALE_STORAGE_KEY, localeCookie, pageStorage } from './prefs';
 import { initScene, SCENE_CHANGE, type SceneChange } from './scene';
 import { fillTemplate } from './template';
@@ -16,16 +17,23 @@ function stayOnPage(event: MouseEvent) {
   if (event.target instanceof Element && event.target.closest('a')) event.preventDefault();
 }
 
+// Разметка — как в сборке: атрибуты style стали классами, их правила — отдельным <style> (в тестах CSP нет).
+const built = extractInlineStyles(body);
+const builtStyles = document.createElement('style');
+
 beforeAll(async () => {
   html.lang = 'ru';
   html.dataset.theme = 'light';
-  document.body.innerHTML = fillTemplate(body, landingTexts.ru);
+  builtStyles.textContent = built.css;
+  document.head.append(builtStyles);
+  document.body.innerHTML = fillTemplate(built.html, landingTexts.ru);
   addEventListener('click', stayOnPage);
   await import('./main');
 });
 
 afterAll(() => {
   removeEventListener('click', stayOnPage);
+  builtStyles.remove();
   document.body.replaceChildren();
 });
 

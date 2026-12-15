@@ -108,7 +108,7 @@ func Log(logger *slog.Logger, next http.Handler) http.Handler {
 	logger = Logger(logger)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		info := &Info{ID: newRequestID(), Client: limitKey(ClientIP(r))}
+		info := &Info{ID: newRequestID(), Client: ClientKey(r)}
 		w.Header().Set(RequestIDHeader, info.ID)
 		rec := &recorder{ResponseWriter: w}
 		ctx := WithInfo(r.Context(), info)
@@ -258,7 +258,7 @@ func RetryAfter(w http.ResponseWriter, wait time.Duration) {
 func (l *Limiter) Limit(applies func(*http.Request) bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if applies(r) {
-			if ok, wait := l.Allow(limitKey(ClientIP(r))); !ok {
+			if ok, wait := l.Allow(ClientKey(r)); !ok {
 				RetryAfter(w, wait)
 				WriteError(w, r, apperr.TooManyRequests, "rate limit")
 				return
@@ -266,6 +266,11 @@ func (l *Limiter) Limit(applies func(*http.Request) bool, next http.Handler) htt
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ClientKey — ключ клиента для квот: адрес IPv4 как есть, IPv6 — его сеть /64 (общий для открытых путей и отчётов CSP).
+func ClientKey(r *http.Request) string {
+	return limitKey(ClientIP(r))
 }
 
 // limitKey — адрес IPv4 как есть, IPv6 — его сеть /64.

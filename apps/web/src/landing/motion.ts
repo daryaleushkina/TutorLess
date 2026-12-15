@@ -309,7 +309,8 @@ export function startMotion(root: HTMLElement): () => void {
 
   const shown = (el: HTMLElement) => el.offsetParent !== null;
   const rotation = (el: HTMLElement) => cssNumber(getComputedStyle(el).getPropertyValue('--r'), 0);
-  const layer = (el: HTMLElement) => cssNumber(el.style.getPropertyValue('--z'), 1);
+  // Слой — из вычисленного стиля: его задаёт класс сборки (inlineStyles.ts), а не атрибут style.
+  const layer = (el: HTMLElement) => cssNumber(getComputedStyle(el).getPropertyValue('--z'), 1);
   const stickers = (stage: HTMLElement) =>
     Array.from(stage.querySelectorAll<HTMLElement>('.st'))
       .filter(shown)

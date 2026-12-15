@@ -27,8 +27,14 @@ describe('inlineScriptHashes', () => {
     ['элемент <style>', '<style>p { color: red }</style>'],
     ['обработчик on…=', '<img src="/a.png" onerror="alert(1)">'],
     ['адрес javascript:', '<a href="javascript:alert(1)">x</a>'],
+    ['обработчик on…=', '<script src="/a.js" onerror="fallback()"></script>'],
   ])('ошибка сборки: %s', (problem, html) => {
     expect(() => inlineScriptHashes(`<body>${html}</body>`, 'landing.html')).toThrow(`landing.html: строгая CSP (src/csp.ts) не пропустит: ${problem}`);
+  });
+
+  it('хэш — по тексту, который увидит браузер: «<!--» внутри скрипта остаётся, CRLF и CR становятся LF', () => {
+    const script = "const marker = '<!-- marker -->';\r\nrun();\rdone();";
+    expect(inlineScriptHashes(`<head><script>${script}</script></head>`, 'a.html')).toEqual([sha("const marker = '<!-- marker -->';\nrun();\ndone();")]);
   });
 
   it('слова style и onclick в тексте и в коде скрипта — не атрибуты', () => {
