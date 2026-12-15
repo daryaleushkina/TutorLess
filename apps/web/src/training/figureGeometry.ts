@@ -95,17 +95,21 @@ export type LineLabelMetrics = {
 /**
  * Подписи значений одной категории линейного графика: ни подпись, ни маркер другого ряда не ложатся на подпись.
  * Сначала каждая подпись — у своей точки: сверху, а если там чужой маркер или подпись — снизу (решение Даши
- * 15.12.2026: нижняя из близких точек подписывается под маркером). Нет места и там — подписи встают стопкой над
- * маркерами и ведут к своим точкам выносными линиями; не помещается и стопка — подписи расходятся только между собой.
+ * 15.12.2026: нижняя из близких точек подписывается под маркером). Нет места и там — подписи встают стопкой в порядке
+ * точек вне маркеров и ведут к своим точкам выносными линиями; не помещается и стопка — подписи расходятся только между
+ * собой.
  */
 export function figureLineLabels(points: number[], m: LineLabelMetrics): number[] {
   return lineLabelsBeside(points, m) ?? lineLabelsStacked(points, m) ?? figureLabelPositions(points.map((y) => y - m.above), m.top, m.bottom, m.gap);
 }
 
+/** Порядок точек сверху вниз; сортировка устойчива, поэтому равные точки остаются в порядке рядов. */
+function topDown(points: number[]) { return points.map((_, i) => i).sort((a, b) => points[a]! - points[b]!); }
+
 function lineLabelsBeside(points: number[], m: LineLabelMetrics): number[] | null {
   const taken = points.map((y) => [y - m.marker, y + m.marker] as const);
   const result = Array<number>(points.length);
-  for (const index of points.map((_, i) => i).sort((a, b) => points[a]! - points[b]! || a - b)) {
+  for (const index of topDown(points)) {
     const y = points[index]!;
     const baseline = [y - m.above, y + m.below].find((b) => b >= m.top && b <= m.bottom && taken.every(([start, end]) => b - m.ascent >= end || b + m.descent <= start));
     if (baseline === undefined) return null;
@@ -115,14 +119,14 @@ function lineLabelsBeside(points: number[], m: LineLabelMetrics): number[] | nul
   return result;
 }
 
-/** Стопка над точками в порядке точек: базовые линии не ближе gap, в [top, bottom] и вне маркеров. */
+/** Стопка в порядке точек: базовые линии не ближе gap, в [top, bottom] и вне маркеров, каждая — как можно ближе к месту над своей точкой, выше её. */
 function lineLabelsStacked(points: number[], m: LineLabelMetrics): number[] | null {
   // База b запрещена, если подпись [b − ascent, b + descent] задевает маркер [y − marker, y + marker].
   const blocked = points.map((y) => [y - m.marker - m.descent, y + m.marker + m.ascent] as const);
   const inside = (b: number) => blocked.find(([start, end]) => start < b && b < end);
   const down = (b: number) => { for (let hit = inside(b); hit; hit = inside(b)) b = hit[1]; return b; };
   const up = (b: number) => { for (let hit = inside(b); hit; hit = inside(b)) b = hit[0]; return b; };
-  const order = points.map((_, i) => i).sort((a, b) => points[a]! - points[b]! || a - b);
+  const order = topDown(points);
   // Самое высокое место каждой подписи, чтобы над ней поместились все верхние.
   const highest: number[] = [];
   order.forEach((_, i) => { highest.push(down(i === 0 ? m.top : highest[i - 1]! + m.gap)); });
