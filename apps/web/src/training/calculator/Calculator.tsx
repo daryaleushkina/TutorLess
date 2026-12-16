@@ -129,10 +129,11 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     }
     return place;
   };
-  const moveTo = (desired?: Position, avoid = true) => {
+  const moveTo = (desired?: Position, avoid = true) => place(placeOf(desired, avoid));
+  /** Поставить окно на уже выбранное место и запомнить его в сессии. */
+  const place = ({ x, y }: Position) => {
     const element = dialog.current!;
     const bounds = untransformed(element);
-    const { x, y } = placeOf(desired, avoid);
     const position = { x, y };
     element.style.left = `${x}px`; element.style.top = `${y}px`;
     // Окно возникает и уходит от ближайшей к кнопке калькулятора точки своего края: и в углу над кнопками, а не только
@@ -164,12 +165,17 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
       return { x: edges.find((x) => !overContent({ x, y: bounds.top }, bounds)) ?? edges[0]!, y: bounds.top };
     };
     // Сторона, где окно закрыло бы поле ответа, пропускается: обход поля вернул бы его на прежнее место, и нажатие ничего
-    // бы не сделало (#144). Каждое нажатие двигает окно, пока есть куда.
-    const stays = (at: Position) => Math.abs(at.x - bounds.left) < 1 && Math.abs(at.y - bounds.top) < 1;
-    const options: Side[] = [next, next === 'right' ? 'left' : 'right'];
-    const to = options.find((option) => !stays(placeOf(target(option)))) ?? next;
-    side.current = to;
-    moveTo(target(to));
+    // бы не сделало (#144). Если обе стороны ведут в одно место — третьим идёт место, которое окно выбрало бы само.
+    // Сдвиг меньше отступа окна — не перестановка: его не видно. Место считается один раз и ставится без пересчёта.
+    const sides: Side[] = [next, next === 'right' ? 'left' : 'right'];
+    const tries: { side: Side | null; desired?: Position }[] = [...sides.map((option) => ({ side: option, desired: target(option) })), { side: null }];
+    for (const attempt of tries) {
+      const at = placeOf(attempt.desired);
+      if (Math.hypot(at.x - bounds.left, at.y - bounds.top) < gutter) continue;
+      side.current = attempt.side;
+      place(at);
+      return;
+    }
   };
   const layout = useRef(moveTo);
   useLayoutEffect(() => { layout.current = moveTo; });

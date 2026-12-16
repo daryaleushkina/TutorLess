@@ -111,9 +111,11 @@ async function calculatorWindow(viewport: [number, number], questions: Question[
   try {
     const { screen } = await boot(questions, check);
     await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
-    // Окно появляется увеличением: место замеряется после него, а не на кадре, где окно ещё уменьшено.
-    const dialog = screen.getByRole('dialog', { name: 'Калькулятор' }).element();
-    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+    // Окно появляется увеличением: место замеряется, когда оно выросло целиком, а не на кадре, где оно ещё уменьшено.
+    // Список анимаций сразу после нажатия может быть ещё пуст — ждём само состояние окна.
+    const dialog = screen.getByRole('dialog', { name: 'Калькулятор' });
+    await expect.element(dialog).toBeVisible();
+    await expect.poll(() => [getComputedStyle(dialog.element()).transform, getComputedStyle(dialog.element()).opacity]).toEqual(['none', '1']);
     await run({ screen, box: () => screen.getByRole('dialog', { name: 'Калькулятор' }).element().getBoundingClientRect(),
       field: () => screen.getByRole('textbox', { name: 'Ответ', exact: true }).element().getBoundingClientRect() });
   } finally { await page.viewport(390, 844); }
@@ -150,10 +152,11 @@ test('узкое окно сайта: угол закрыл бы поле отв
 test('«Переставить окно к другому краю» двигает окно с первого нажатия, даже когда одна сторона закрыла бы поле (#144)', () => calculatorWindow([1000, 800], [{ ...number(), section: 'quant', figure }], false, async ({ screen, box, field }) => {
   await expect.poll(() => box().width > 0 && !covers(box(), field())).toBe(true);
   const swap = screen.getByRole('button', { name: 'Переставить окно к другому краю', exact: true });
+  // Каждое нажатие — заметный сдвиг (не меньше отступа окна, 16 px), и поле ответа открыто.
   for (let press = 0; press < 3; press++) {
-    const before = box().left;
+    const before = box();
     await swap.click();
-    await expect.poll(() => Math.abs(box().left - before)).toBeGreaterThan(1);
+    await expect.poll(() => Math.hypot(box().left - before.left, box().top - before.top)).toBeGreaterThanOrEqual(16);
     expect(covers(box(), field())).toBe(false);
   }
 }));
