@@ -116,7 +116,8 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     }
     if (avoid && field && hides(place)) {
       // Окно не прячет поле ответа (у дроби — оба поля): справа от поля, слева, над ним или под ним — первое место, где
-      // окно, поставленное само, ещё и не ложится на вопрос; если такого нет — первое, где поле видно.
+      // окно, поставленное само, ещё и не ложится на вопрос; если такого нет — первое, где поле видно. На окне сайта
+      // 900–1230 px у задания с рисунком это слева от поля, на часть рисунка: поле важнее (решение Даши 16.12.2026).
       const beside = [
         ...field.right + gutter + bounds.width <= innerWidth - gutter ? [{ x: field.right + gutter, y: place.y }] : [],
         ...field.left - gutter - bounds.width >= gutter ? [{ x: field.left - gutter - bounds.width, y: place.y }] : [],
