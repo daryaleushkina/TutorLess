@@ -169,9 +169,12 @@ test('RC на узком: «Проверить» с вкладки «Текст�
   panel.scrollTop = panel.scrollHeight;
   await expect.poll(() => panel.scrollTop).toBeGreaterThan(0);
   await text.click();
-  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  // Enter с панели «Текст» — главное действие: проверить. Панель скрывается, фокус переходит в панель вопроса.
+  screen.getByRole('tabpanel', { name: 'Текст', exact: true }).element().focus();
+  await userEvent.keyboard('{Enter}');
   await expect.element(question).toHaveAttribute('aria-selected', 'true');
   await expect.element(screen.getByText('Верно.', { exact: true })).toBeVisible();
+  expect(document.activeElement).toBe(panel);
   // Панель — сверху, вердикт в её видимой части.
   await expect.poll(() => panel.scrollTop).toBe(0);
   const verdict = screen.getByText('Верно.', { exact: true }).element().getBoundingClientRect(), view = panel.getBoundingClientRect();

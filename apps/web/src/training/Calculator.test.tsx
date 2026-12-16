@@ -148,6 +148,27 @@ test('узкое окно сайта: угол закрыл бы поле отв
   } finally { await page.viewport(390, 844); }
 });
 
+test('«Проверка»: на новом вопросе окно выбирает место уже после возврата экрана наверх и не ложится на поле (#141)', async () => {
+  await page.viewport(1000, 800);
+  try {
+    const table = { ...figure, kind: 'table' as const, categories: Array.from({ length: 30 }, (_, i) => `Day ${i + 1}`),
+      series: [{ id: 'east', label: 'East', values: Array.from({ length: 30 }, (_, i) => i + 1) }] };
+    const { screen } = await boot([{ ...number(), section: 'quant', figure: table, id: '00000000-0000-4000-8000-000000000111' },
+      { ...number(), section: 'quant', figure: table, id: '00000000-0000-4000-8000-000000000112' }], true);
+    await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+    const box = () => screen.getByRole('dialog', { name: 'Калькулятор' }).element().getBoundingClientRect();
+    const field = () => screen.getByRole('textbox', { name: 'Ответ', exact: true }).element().getBoundingClientRect();
+    await expect.poll(() => box().width > 0 && !covers(box(), field())).toBe(true);
+    const main = document.querySelector('main')!;
+    main.scrollTo({ top: 400 });
+    await expect.poll(() => main.scrollTop).toBeGreaterThan(100);
+    await screen.getByRole('button', { name: 'Пропустить', exact: true }).click();
+    await expect.element(screen.getByLabelText('Вопрос 2 из 2', { exact: true })).toBeVisible();
+    await expect.poll(() => main.scrollTop).toBe(0);
+    await expect.poll(() => covers(box(), field())).toBe(false);
+  } finally { await page.viewport(390, 844); }
+});
+
 test('окно в углу поднимается, когда растёт панель кнопок: подсказка «Выберите ещё…» не уходит под него (#141)', async () => {
   await page.viewport(1280, 800);
   try {

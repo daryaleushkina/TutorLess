@@ -24,6 +24,11 @@ const hasMemory = (state: CalculatorState) => state.memory.n !== 0n;
 /** Сдвиг указателя, после которого нажатие на заголовок становится перетаскиванием, пиксели (как TAP_SLOP схемы). */
 const DRAG_SLOP = 4;
 const gutterOf = (element: Element) => parseFloat(getComputedStyle(element).getPropertyValue('--space-16'));
+type Size = { width: number; height: number };
+const overlaps = (at: Position, size: Size, rect: DOMRect) => at.x < rect.right && at.x + size.width > rect.left && at.y < rect.bottom && at.y + size.height > rect.top;
+/** Окно на этом месте легло бы на вопрос, рисунок или текст ([data-calculator-avoid], #141). */
+const overContent = (at: Position, size: Size) => [...document.querySelectorAll('main [data-calculator-avoid]')]
+  .some((part) => overlaps(at, size, part.getBoundingClientRect()));
 /** Размер без transform: во входной анимации окно ещё уменьшено, а место ему нужно полное (offset* округляет до целых). */
 function untransformed(element: HTMLElement) {
   const rect = element.getBoundingClientRect();
@@ -95,14 +100,12 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
       y: Math.max(top, Math.min(place.y, bottom - bounds.height - gutter)) });
     const under = (header?.bottom ?? top) + gutter;
     let place = within(desired ?? { x: right - bounds.width, y: under });
-    const over = (at: Position, rect: DOMRect) => at.x < rect.right && at.x + bounds.width > rect.left && at.y < rect.bottom && at.y + bounds.height > rect.top;
-    const content = [...document.querySelectorAll('main [data-calculator-avoid]')].map((part) => part.getBoundingClientRect());
     // Окно, поставленное само, не закрывает вопрос и рисунок (#141). Перетащенное человеком стоит, где его оставили.
-    const covers = (at: Position) => !moved.current && content.some((part) => over(at, part));
+    const covers = (at: Position) => !moved.current && overContent(at, bounds);
     const fields = [...document.querySelectorAll('main input')].map((input) => input.getBoundingClientRect());
     const field = fields.length ? fields.reduce((a, b) => new DOMRect(Math.min(a.left, b.left), Math.min(a.top, b.top),
       Math.max(a.right, b.right) - Math.min(a.left, b.left), Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top))) : undefined;
-    const hides = (at: Position) => field !== undefined && over(at, field);
+    const hides = (at: Position) => field !== undefined && overlaps(at, bounds, field);
     if (avoid && covers(place)) {
       // Сначала пустая половина рядом с вопросом, на широком экране — место справа от колонки, а если свободного места
       // нет — правый нижний угол над кнопками: условие и рисунок видны, закрыт только правый край нижних вариантов
@@ -125,6 +128,10 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     const { x, y } = place;
     const position = { x, y };
     element.style.left = `${x}px`; element.style.top = `${y}px`;
+    // Окно возникает и уходит от ближайшей к кнопке калькулятора точки своего края: и в углу над кнопками, а не только
+    // под самой кнопкой (обзор интерфейса #141).
+    const trigger = document.querySelector('[aria-haspopup="dialog"][aria-expanded="true"]')?.getBoundingClientRect();
+    if (trigger) element.style.transformOrigin = `${Math.max(0, Math.min(bounds.width, trigger.left + trigger.width / 2 - x))}px ${Math.max(0, Math.min(bounds.height, trigger.top + trigger.height / 2 - y))}px`;
     positionRef.current = position;
     const byPerson = moved.current;
     setStored((previous) => {
@@ -144,7 +151,10 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     const next = side.current ? side.current === 'right' ? 'left' : 'right' : bounds.left + bounds.width / 2 < innerWidth / 2 ? 'right' : 'left';
     side.current = next;
     moved.current = true;
-    moveTo({ x: next === 'right' ? Math.min(innerWidth - gutter, header?.right ?? innerWidth - gutter) - bounds.width : header?.left ?? gutter, y: bounds.top });
+    // К краю колонки, а если там окно легло бы на вопрос, а у края экрана свободно (широкий экран) — к краю экрана.
+    const edges = next === 'right' ? [Math.min(innerWidth - gutter, header?.right ?? innerWidth - gutter) - bounds.width, innerWidth - gutter - bounds.width]
+      : [header?.left ?? gutter, gutter];
+    moveTo({ x: edges.find((x) => !overContent({ x, y: bounds.top }, bounds)) ?? edges[0]!, y: bounds.top });
   };
   const layout = useRef(moveTo);
   useLayoutEffect(() => { layout.current = moveTo; });
@@ -192,8 +202,14 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     return () => { observer.disconnect(); window.removeEventListener('resize', fit); };
   }, [open, windowMode]);
   useEffect(() => { if (!open) { drag.current = null; setDragging(false); } }, [open]);
-  // В «Проверке» окно остаётся открытым при «Дальше»: на новом вопросе оно заново обходит поле ответа.
-  useLayoutEffect(() => { if (open && windowMode) layout.current(positionRef.current); }, [questionId, open, windowMode]);
+  // В «Проверке» окно остаётся открытым при «Дальше»: на новом вопросе оно заново обходит поле ответа и вопрос — кадром
+  // позже, когда экран уже вернулся наверх (сессия и пробник сбрасывают прокрутку своим эффектом, после этого); замер
+  // при старой прокрутке ставил окно на поле, ушедшее за верхний край (обзор #141).
+  useEffect(() => {
+    if (!open || !windowMode) return;
+    const frame = requestAnimationFrame(() => layout.current(positionRef.current));
+    return () => cancelAnimationFrame(frame);
+  }, [questionId, open, windowMode]);
   const keysCollapsed = collapsed && !windowMode;
   // Шторку сворачивают ради поля ответа: оно поднимается над ней вместе с движением шторки — сразу к её конечному верху.
   // Свёрнутой она становится не только по кнопке: окно сайта, суженное меньше 900 px, снова шторка, и тоже свёрнутая.

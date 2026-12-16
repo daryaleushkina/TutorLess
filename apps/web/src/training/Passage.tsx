@@ -52,7 +52,13 @@ export function PassageQuestion({ question, first, revealed = false, children }:
   // На узком экране панель вопроса, открытая «Проверить», — сверху, с вердиктом: прокрутка, оставшаяся от чтения вариантов,
   // увела бы его за верхний край. На широком колонки видны обе и прокрутку вопроса не трогаем. 900 — layout.breakpoint-wide.
   useLayoutEffect(() => {
-    if (rises && questionPanel.current && !matchMedia('(min-width: 900px)').matches) questionPanel.current.scrollTop = 0;
+    const panel = questionPanel.current;
+    if (!rises || !panel || matchMedia('(min-width: 900px)').matches) return;
+    panel.scrollTop = 0;
+    // Enter с панели «Текст» проверяет ответ, а панель скрывается: фокус ушёл бы на body (WCAG 2.4.3) — ведём его в
+    // панель вопроса, к вердикту (обзор интерфейса #124). Нажатую кнопку «Проверить» фокус не покидает.
+    const active = document.activeElement;
+    if (!active || active === document.body || textPanel.current?.contains(active)) panel.focus({ preventScroll: true });
   }, [rises]);
   const scrolledFor = useRef(question.id);
   useLayoutEffect(() => {

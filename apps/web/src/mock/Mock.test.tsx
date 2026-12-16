@@ -570,6 +570,15 @@ describe('X4–X5 — секция', () => {
       await expect.poll(() => box().right).toBeCloseTo(1280 - 16, 0);
       await expect.poll(() => box().bottom - footer().top).toBeCloseTo(-16, 0);
       expect(box().top).toBeGreaterThan(question().top);
+      // Экран снова широкий — окно, поставленное само, возвращается справа от колонки.
+      await page.viewport(1600, 900);
+      await expect.poll(() => box().left).toBeGreaterThanOrEqual(question().right);
+      // «К другому краю» на широком экране ставит окно туда, где у края экрана свободно, а не на вопрос у края колонки.
+      const swap = screen.getByRole('button', { name: 'Move the window to the other side', exact: true });
+      await swap.click();
+      await expect.poll(() => box().right).toBeLessThanOrEqual(question().left);
+      await swap.click();
+      await expect.poll(() => box().left).toBeGreaterThanOrEqual(question().right);
     } finally { await page.viewport(390, 844); }
   });
   test('время вышло на вопросе — секция закрывается, ответы до конца засчитаны', async () => {
