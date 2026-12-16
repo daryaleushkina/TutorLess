@@ -93,3 +93,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#142](https://github.com/daryaleushkina/TutorLess/issues/142) Условие задания: висячие последние слова — у .prompt нет text-wrap: pretty, как у текста Reading
 - [#143](https://github.com/daryaleushkina/TutorLess/issues/143) Нестабильный тест эссе: «сервер и после перечитывания старее (откатили)» — поле не пустеет за 15 с
 - [#144](https://github.com/daryaleushkina/TutorLess/issues/144) Калькулятор на сайте 900–1024 px: у задания с рисунком и полем ответа первое «Переставить окно к другому краю» ничего не двигает
+- [#145](https://github.com/daryaleushkina/TutorLess/issues/145) Калькулятор на сайте: диктор не узнаёт, куда ушло окно по «Переставить окно к другому краю», а подпись не всегда правда
