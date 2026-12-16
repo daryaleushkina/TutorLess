@@ -205,6 +205,9 @@
     <string name="verdict_answers_en" translatable="false">The answers are %1$s.</string>
     <string name="verdict_unchecked_ru" translatable="false">Ответ сохранён — проверить не удалось</string>
     <string name="verdict_unchecked_en" translatable="false">Answer saved — we couldn’t check it</string>
+    <!-- Мини-проверка теории ничего не сохраняет: без ключа — только «проверить не удалось» (#131, как у веба и Apple). -->
+    <string name="verdict_no_key_ru" translatable="false">Проверить не удалось: у\u00A0задания нет ключа</string>
+    <string name="verdict_no_key_en" translatable="false">Couldn’t check: the question has no answer key</string>
     <string name="why_not_ru" translatable="false">Почему не %1$s?</string>
     <string name="why_not_en" translatable="false">Why not %1$s?</string>
     <string name="language_ru" translatable="false">RU</string>

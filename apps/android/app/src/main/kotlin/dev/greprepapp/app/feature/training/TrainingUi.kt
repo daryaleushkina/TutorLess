@@ -473,12 +473,14 @@ fun ExplanationPanel(
     }
 }
 
+/** [saved] — ответ сохранён (тренировка, разбор); мини-проверка теории ничего не сохраняет (#131). */
 @Composable
 fun AnswerVerdict(
     question: Question,
     answer: RecordedAnswer?,
     english: Boolean,
     modifier: Modifier = Modifier,
+    saved: Boolean = true,
 ) {
     val unanswered = answer?.response?.isEmpty != false
     // #47: без годного ключа ответ не проверить — ни «Неверно», ни «Верно», нейтральная строка.
@@ -499,7 +501,14 @@ fun AnswerVerdict(
                 } else if (unchecked) {
                     buildAnnotatedString {
                         append(
-                            stringResource(if (english) R.string.verdict_unchecked_en else R.string.verdict_unchecked_ru),
+                            stringResource(
+                                when {
+                                    !saved && english -> R.string.verdict_no_key_en
+                                    !saved -> R.string.verdict_no_key_ru
+                                    english -> R.string.verdict_unchecked_en
+                                    else -> R.string.verdict_unchecked_ru
+                                },
+                            ),
                         )
                     }
                 } else {

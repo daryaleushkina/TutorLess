@@ -791,6 +791,7 @@ private fun MiniCheck(
                                 answer,
                                 english,
                                 Modifier.focusRequester(verdict).focusable().testTag("theory.check.verdict"),
+                                saved = false,
                             )
                             Spacer(Modifier.height(GpSpace.s16))
                             LaunchedEffect(Unit) {

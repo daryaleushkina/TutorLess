@@ -103,7 +103,8 @@ function ChoiceAnswer({ question: q, selection, revealed, onSelect, compact = fa
   })}{revealed && compact && <button className={styles.textButton} onClick={() => setAll(!all)}>{all ? t.training.hide_options : t.training.all_options}</button>}</div>;
 }
 
-export function Verdict({ question, answer, language }: { question: Question; answer?: GivenAnswer; language?: Locale }) {
+/** saved — ответ сохранён (тренировка, пробник); мини-проверка теории ничего не сохраняет (#131). */
+export function Verdict({ question, answer, language, saved = true }: { question: Question; answer?: GivenAnswer; language?: Locale; saved?: boolean }) {
   const { t } = useI18n();
   const text = language ? dictionaries[language].training : t.training;
   const dontKnow = answer?.dontKnow ?? false;
@@ -113,7 +114,7 @@ export function Verdict({ question, answer, language }: { question: Question; an
   const correct = !unchecked && (answerFormat(question)?.isCorrect(question, answer) ?? false);
   return <div className={styles.verdict} data-correct={correct} data-dont-know={dontKnow} data-unchecked={unchecked} role="status">
     <span className={styles.verdictDot} data-correct={correct} data-dont-know={dontKnow} data-unchecked={unchecked} aria-hidden="true">{dontKnow ? <SessionIcon><path d="M4 4h6l2 2 2-2h6v15h-6l-2 2-2-2H4zM12 6v15" /></SessionIcon> : unchecked ? <SessionIcon><path d="M12 8h.01M11 12h1v5h1" /></SessionIcon> : correct ? <CheckIcon /> : <Cross />}</span>
-    <div><strong>{dontKnow ? text.verdict_dont_know : hasValue ? unchecked ? text.verdict_unchecked : correct ? text.verdict_correct : text.verdict_wrong : t.training.review_unanswered}</strong>{dontKnow && <p className={styles.note}>{t.training.dont_know_note}</p>}</div>
+    <div><strong>{dontKnow ? text.verdict_dont_know : hasValue ? unchecked ? saved ? text.verdict_unchecked : text.verdict_no_key : correct ? text.verdict_correct : text.verdict_wrong : t.training.review_unanswered}</strong>{dontKnow && <p className={styles.note}>{t.training.dont_know_note}</p>}</div>
   </div>;
 }
 

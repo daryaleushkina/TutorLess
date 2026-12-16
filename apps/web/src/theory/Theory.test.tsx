@@ -161,6 +161,25 @@ test('мини-проверка — на языке статьи: подсказ
   await expect.element(screen.getByRole('button', { name: 'Потренировать' })).toBeVisible();
 });
 
+test('мини-проверка без ключа: «Проверить не удалось», а не «Ответ сохранён» — в теории ничего не сохраняется (#131)', async () => {
+  const noKey = { ...fraction, id: '7e000000-0000-4000-8000-000000000014', numericAnswer: undefined };
+  const parts = (language?: string) => open(`/theory/geometry${language ? `?language=${language}` : ''}`,
+    () => json(article({ sections: [{ id: 'parts', title: text('Доли', 'Parts'), blocks: [{ kind: 'check', question: noKey }] }] })));
+  const { screen } = await parts();
+  const check = screen.getByRole('group', { name: 'Проверьте себя' });
+  await check.getByRole('textbox', { name: 'Числитель' }).fill('9');
+  await check.getByRole('textbox', { name: 'Знаменатель' }).fill('15');
+  await check.getByRole('button', { name: 'Проверить' }).click();
+  await expect.element(check.getByText('Проверить не удалось: у задания нет ключа', { exact: true })).toBeVisible();
+  await expect.element(check.getByText(/Ответ сохранён/)).not.toBeInTheDocument();
+  await screen.unmount();
+  const english = (await parts('en')).screen.getByRole('group', { name: 'Check yourself' });
+  await english.getByRole('textbox', { name: 'Numerator' }).fill('9');
+  await english.getByRole('textbox', { name: 'Denominator' }).fill('15');
+  await english.getByRole('button', { name: 'Check answer' }).click();
+  await expect.element(english.getByText('Couldn’t check: the question has no answer key', { exact: true })).toBeVisible();
+});
+
 test('мини-проверка Sentence Equivalence: третий ответ не выбирается, подсказка «два слова» объявляется', async () => {
   const se: Question = schemas.Question.parse({ ...questionFixture('sentence_equivalence'), id: '7e000000-0000-4000-8000-000000000013', topicId: 'geometry',
     explanation: { solution: text('Оба значат «ясный».', 'Both mean “clear”.'), options: [{ optionId: 'B', text: text('Не то.', 'Not that.') }] } });

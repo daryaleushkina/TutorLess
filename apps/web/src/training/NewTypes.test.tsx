@@ -158,6 +158,21 @@ test('RC: первый вопрос открывает текст, второй 
   finally { await page.viewport(390, 844); }
 });
 
+test('RC на узком: «Проверить» с вкладки «Текст» открывает «Вопрос» с вердиктом, проверенный первый вопрос — тоже с «Вопроса» (#124)', async () => {
+  const second = { ...rc(), id: '00000000-0000-4000-8000-000000000002' };
+  const { screen } = await boot([rc(), second]);
+  const text = screen.getByRole('tab', { name: 'Текст', exact: true }), question = screen.getByRole('tab', { name: 'Вопрос', exact: true });
+  await question.click(); await screen.getByRole('radio', { name: 'A word 0', exact: true }).click();
+  await text.click();
+  await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
+  await expect.element(question).toHaveAttribute('aria-selected', 'true');
+  await expect.element(screen.getByText('Верно.', { exact: true })).toBeVisible();
+  await screen.getByRole('button', { name: 'Дальше', exact: true }).click();
+  await screen.getByRole('button', { name: 'Предыдущий вопрос', exact: true }).click();
+  await expect.element(screen.getByText('Верно.', { exact: true })).toBeVisible();
+  await expect.element(question).toHaveAttribute('aria-selected', 'true');
+});
+
 test('числа в проверке: неполная дробь не отвечена, полная — отвечена; итог и разбор не читают optionIds', async () => {
   const { screen, training } = await boot([numeric(true)], {}, true);
   await screen.getByRole('textbox', { name: 'Числитель' }).fill('9');
@@ -231,6 +246,7 @@ test('у нескольких ответов с заданным количес�
   const { screen } = await boot([q]);
   await expect.element(screen.getByText('Выберите 2 ответа.', { exact: true })).toBeVisible();
   await userEvent.keyboard('a');
+  await expect.element(screen.getByText('Выберите ещё 1 ответ', { exact: true })).toBeVisible();
   await expect.element(screen.getByRole('button', { name: 'Проверить', exact: true })).toBeDisabled();
   await userEvent.keyboard('c');
   await expect.element(screen.getByRole('button', { name: 'Проверить', exact: true })).toBeEnabled();
@@ -248,7 +264,15 @@ test('черновики кодеков: неполные значения и н
   expect(sentenceFormat.decode(givenAnswer({ optionIds: [] }))).toEqual([]);
   expect(sentenceFormat.isComplete(s, draftAnswer(s, ['missing']))).toBe(false);
   expect(answerFormat(multi())!.isComplete(multi(), draftAnswer(multi(), []))).toBe(false);
-  expect(answerFormat(multi())!.instruction({ ...multi(), selectCount: 3 }, dictionaries.en.training)).toBe('Choose 3 answers.');
+});
+
+test('«Несколько ответов» с числом: слово «ответ» с падежами в подсказке и в «Выберите ещё…» (#125)', () => {
+  const instruction = (n: number, locale: 'ru' | 'en') => answerFormat(multi())!.instruction({ ...multi(), selectCount: n }, dictionaries[locale].training).replace(/\u00a0/g, ' ');
+  const more = (n: number, locale: 'ru' | 'en') => dictionaries[locale].training.question_pick_more(n).replace(/\u00a0/g, ' ');
+  expect([1, 2, 5, 21].map((n) => instruction(n, 'ru'))).toEqual(['Выберите 1 ответ.', 'Выберите 2 ответа.', 'Выберите 5 ответов.', 'Выберите 21 ответ.']);
+  expect([1, 3].map((n) => instruction(n, 'en'))).toEqual(['Choose 1 answer.', 'Choose 3 answers.']);
+  expect([1, 2, 5, 21].map((n) => more(n, 'ru'))).toEqual(['Выберите ещё 1 ответ', 'Выберите ещё 2 ответа', 'Выберите ещё 5 ответов', 'Выберите ещё 21 ответ']);
+  expect([1, 4].map((n) => more(n, 'en'))).toEqual(['Pick 1 more answer', 'Pick 4 more answers']);
 });
 
 

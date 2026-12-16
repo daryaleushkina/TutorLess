@@ -23,23 +23,34 @@ export function Passage({ question, selection = [], revealed = false, onSelect }
 }
 
 /** Панели остаются смонтированы: переключение и изменение ответа не сбрасывают место чтения. */
-export function PassageQuestion({ question, first, children }: { question: Question; first: boolean; children: ReactNode }) {
+export function PassageQuestion({ question, first, revealed = false, children }: { question: Question; first: boolean; revealed?: boolean; children: ReactNode }) {
   const { t } = useI18n();
   // Вернулись из теории, открытой строкой темы в разборе, — на вкладку «Вопрос», к разбору, и без сброса её прокрутки
-  // (место вернёт экран, theory/returnPoint.ts).
+  // (место вернёт экран, theory/returnPoint.ts). Возврат касается только первого показа: следующий вопрос отрывка
+  // открывается как обычно.
   const returned = useTheoryReturn()?.passage === true;
-  const backFor = useRef(returned ? question.id : undefined);
-  const [tab, setTab] = useState(returned || !first ? 'question' : 'text');
+  // С текста начинается только первый, ещё не проверенный вопрос отрывка: у проверенного главное — вердикт и разбор.
+  const opening = (isFirst: boolean, isRevealed: boolean) => (isFirst && !isRevealed ? 'text' : 'question');
+  const [tab, setTab] = useState(returned ? 'question' : opening(first, revealed));
+  // Вкладка меняется во время отрисовки, а не эффектом: вердикт появляется уже в открытой панели, и диктор его
+  // объявляет (в скрытой не объявил бы). «Проверить», нажатое на вкладке «Текст», открывает «Вопрос» с вердиктом (#124,
+  // решение Даши 15.12.2026; так же Android и Apple).
+  const [shown, setShown] = useState({ id: question.id, revealed });
+  if (shown.id !== question.id || shown.revealed !== revealed) {
+    setShown({ id: question.id, revealed });
+    if (shown.id !== question.id) setTab(opening(first, revealed));
+    else if (revealed) setTab('question');
+  }
   const id = useId();
   const textPanel = useRef<HTMLDivElement>(null);
   const questionPanel = useRef<HTMLDivElement>(null);
+  const scrolledFor = useRef(question.id);
   useLayoutEffect(() => {
-    // Возврат — только для того вопроса, из которого ушли: следующий вопрос отрывка открывается как обычно.
-    if (backFor.current === question.id) return;
-    backFor.current = undefined;
-    setTab(first ? 'text' : 'question');
+    // Новый вопрос отрывка — с начала своей панели; место в тексте остаётся.
+    if (scrolledFor.current === question.id) return;
+    scrolledFor.current = question.id;
     if (questionPanel.current) questionPanel.current.scrollTop = 0;
-  }, [question.id, first]);
+  }, [question.id]);
   const tabs = ['text', 'question'] as const;
   return <div className={styles.rc} data-tab={tab} data-passage-question>
     <div className={`${styles.segments} ${styles.rcTabs}`} role="tablist" aria-label={t.training.passage_tabs}>

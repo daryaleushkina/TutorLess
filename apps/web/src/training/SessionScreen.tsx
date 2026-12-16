@@ -182,7 +182,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
     return <Summary training={s.training} />;
   }
   const missing = TrainingRules.missingGroups(s.question, s.selection);
-  const note = s.overview ? undefined : s.checkMode ? text.question_check_note : s.selection.length && missing.length ? s.question.groups.length > 1 ? (missing.length === 1 ? text.question_missing_blank : text.question_missing_blanks)(missing.map((i) => BLANKS[i]).join(', ')) : s.question.selectCount > 1 ? text.question_pick_one_more : undefined : undefined;
+  const note = s.overview ? undefined : s.checkMode ? text.question_check_note : s.selection.length && missing.length ? s.question.groups.length > 1 ? (missing.length === 1 ? text.question_missing_blank : text.question_missing_blanks)(missing.map((i) => BLANKS[i]).join(', ')) : s.question.questionType === 'multiple_choice_multi' ? text.question_pick_more(s.question.selectCount - s.selection.length) : s.question.selectCount > 1 ? text.question_pick_one_more : undefined : undefined;
   const typeNote = s.question.groups.length === 3 ? text.type_three_blanks : s.question.groups.length === 2 ? text.type_two_blanks : s.question.selectCount === 2 ? text.type_two_answers : undefined;
   // Неполный ответ ещё требует возврата к вопросу: отметка «отвечен» — только когда заполнены все пропуски, итог считает частичный ответ неверным.
   const overviewItems = s.training.session.items.map(({ position, question }) => ({ position,
@@ -234,7 +234,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
         })}</div>
         <TrainingActions primary={{ text: text.overview_finish, disabled: s.busy, onClick: act }} />
       </section></TrainingSheet>}
-      {s.question.figure ? <FigureQuestion key={s.question.figure.id} figure={s.question.figure}>{questionContent}</FigureQuestion> : s.question.passage && s.question.questionType !== 'select_in_passage' ? <PassageQuestion key={s.question.passage.id} question={s.question} first={s.training.session.items.find((item) => item.question.passage?.id === s.question.passage?.id)?.position === s.position}>{questionContent}</PassageQuestion> : questionContent}
+      {s.question.figure ? <FigureQuestion key={s.question.figure.id} figure={s.question.figure}>{questionContent}</FigureQuestion> : s.question.passage && s.question.questionType !== 'select_in_passage' ? <PassageQuestion key={s.question.passage.id} question={s.question} revealed={s.revealed} first={s.training.session.items.find((item) => item.question.passage?.id === s.question.passage?.id)?.position === s.position}>{questionContent}</PassageQuestion> : questionContent}
       <Link to="/training/$trainingId/report/$position" params={{ trainingId: s.training.session.id, position: s.position }} search={{ returnTo: 'session', language }} className={styles.reportLink}><Flag />{text.question_report}</Link>
       {confirmation && <TrainingSheet title={confirmation === 'finish' ? text.finish_confirm(unanswered) : s.checkMode ? text.exit_check : text.exit_practice} onClose={() => setConfirmation(undefined)}>
         {confirmation === 'exit' && <p>{text.exit_save}</p>}

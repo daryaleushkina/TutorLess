@@ -113,7 +113,7 @@ function CheckBody({ question }: { question: Question }) {
   return <div role="group" className={styles.check} aria-labelledby={headingId}>
     <div className={styles.checkHead}><h3 id={headingId}>{t.theory.check}</h3><p className={training.note}>{t.theory.checkNote}</p></div>
     <div className={training.question} data-revealed={revealed}>
-      {revealed ? <div ref={verdict} tabIndex={-1} className={styles.verdict}><Verdict question={question} answer={answer} language={locale} /></div>
+      {revealed ? <div ref={verdict} tabIndex={-1} className={styles.verdict}><Verdict question={question} answer={answer} language={locale} saved={false} /></div>
         : <p className={training.note}>{format.instruction(question, t.training)}</p>}
       {/* Постоянная живая область: роль, добавленная к уже показанной подсказке, диктором не объявляется. */}
       {!revealed && <p role="status" className="visually-hidden">{limits ? format.instruction(question, t.training) + '\u00a0'.repeat(limits % 2) : ''}</p>}
