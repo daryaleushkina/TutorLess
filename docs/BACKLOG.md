@@ -95,3 +95,4 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#140](https://github.com/daryaleushkina/TutorLess/issues/140) Android планшет: «Выбор предложения» одной колонкой по центру, а на сайте и Apple — вопрос с текстом слева, разбор справа
 - [#141](https://github.com/daryaleushkina/TutorLess/issues/141) Калькулятор на сайте закрывает условие в пробнике и в заданиях с рисунком или текстом Reading
 - [#142](https://github.com/daryaleushkina/TutorLess/issues/142) Условие задания: висячие последние слова — у .prompt нет text-wrap: pretty, как у текста Reading
+- [#143](https://github.com/daryaleushkina/TutorLess/issues/143) Нестабильный тест эссе: «сервер и после перечитывания старее (откатили)» — поле не пустеет за 15 с
