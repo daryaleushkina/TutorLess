@@ -367,6 +367,43 @@ test('тень у правого края таблицы видна и над п
   expect(Math.abs(surface.reduce((sum, channel) => sum + channel, 0) - edge.reduce((sum, channel) => sum + channel, 0)), `край ${edge} против фона ${surface}`).toBeGreaterThan(15);
 });
 
+// #133 (решение Даши 16.12.2026, вариант C): у края рамки не бывает обрезанного столбца — «−10» читался как «−1».
+// Длинные заголовки чисел переносятся, столбцы данных одной ширины, окно — закреплённый столбец и целые столбцы.
+const parcels = (): Figure => ({ ...wideTable(), series: Array.from({ length: 6 }, (_, i) => ({ id: String(i), label: `Depot ${i + 1} — weekly parcels`, values: figure.categories.map((_, row) => (row - 1) * 10 + i) })) });
+const dataHeads = (root: Element) => [...root.querySelectorAll<HTMLElement>('thead th')].slice(1);
+
+test('столбцы данных одной ширины, длинный заголовок переносится, а не растягивает столбец', async () => {
+  const view = await render(<div style={{ width: 500 }}><DataFigure figure={parcels()} /></div>);
+  const heads = dataHeads(view.container);
+  await expect.poll(() => new Set(heads.map((cell) => Math.round(cell.getBoundingClientRect().width))).size).toBe(1);
+  const line = Number.parseFloat(getComputedStyle(heads[0]!).lineHeight);
+  expect(heads[0]!.getBoundingClientRect().height, 'заголовок в несколько строк').toBeGreaterThan(line * 1.5);
+});
+
+test('окно таблицы — закреплённый столбец и целые столбцы при любой прокрутке', async () => {
+  const view = await render(<div style={{ width: 500 }}><DataFigure figure={parcels()} /></div>);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  const right = () => scroll.getBoundingClientRect().right;
+  const wholeAtEdge = () => dataHeads(view.container).some((cell) => Math.abs(cell.getBoundingClientRect().right - right()) < 1);
+  await expect.poll(wholeAtEdge).toBe(true);
+  // Столбцы растянуты поровну на всё место рядом с закреплённым: пустой полосы у края окна нет.
+  expect(frameOf(scroll).getBoundingClientRect().right - right()).toBeLessThan(1);
+  for (const start of columnStarts(scroll)) {
+    scroll.scrollLeft = start;
+    await expect.poll(wholeAtEdge, { timeout: 2000 }).toBe(true);
+  }
+});
+
+test('под таблицей — сколько столбцов слева и справа за краем', async () => {
+  const view = await render(<div style={{ width: 500 }}><DataFigure figure={parcels()} /></div>);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  await expect.element(view.getByText(/^ещё \d+\sстолбц/)).toBeVisible();
+  expect(view.container.textContent).not.toMatch(/слева/);
+  scroll.scrollLeft = scroll.scrollWidth;
+  await expect.element(view.getByText(/слева$/)).toBeVisible();
+  await expect.poll(() => view.container.textContent).not.toMatch(/ещё \d+\sстолбц/);
+});
+
 test('числовой столбец не шире видимого рядом с закреплённым: длинное число видно целиком', async () => {
   const view = await render(<div style={{ width: 300 }}><DataFigure figure={{ ...wideTable(['Synthetic category with a very long name', 'B', 'C']), series: [{ id: 'n', label: 'N', values: [9007199254740991, 1, 2] }, { id: 'm', label: 'M', values: [1, 2, 3] }] }} /></div>);
   const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
@@ -397,7 +434,8 @@ test('график, которому не хватает только право
 test('закреплённый столбец с длинными подписями не шире половины рамки', async () => {
   const view = await render(<DataFigure figure={wideTable(['Synthetic category with a very long name that wraps', 'B', 'C'])} />);
   const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
-  await expect.poll(() => view.container.querySelector('tbody th')!.getBoundingClientRect().width).toBeLessThanOrEqual(scroll.clientWidth / 2 + 0.5);
+  // Половина рамки, а не окна прокрутки: окно таблицы — целые столбцы (#133) и бывает уже рамки.
+  await expect.poll(() => view.container.querySelector('tbody th')!.getBoundingClientRect().width).toBeLessThanOrEqual(frameOf(scroll).clientWidth / 2 + 0.5);
 });
 
 // #116, п. 3: ряды [6, 14] и [7.25, 12] — квадрат второго ряда закрывал «6». Решение Даши 15.12.2026: нижняя из близких

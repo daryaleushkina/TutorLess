@@ -786,6 +786,7 @@ internal fun PlainPrompt(question: Question) {
         color = Gp.colors.text,
         english = true,
         tag = "question.prompt",
+        pretty = true,
     )
 }
 
@@ -806,6 +807,7 @@ fun Quantities(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
                 tag = "question.condition",
+                pretty = true,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s12)) {
@@ -834,6 +836,7 @@ private fun Quantity(
                 color = Gp.colors.text,
                 english = true,
                 textAlign = TextAlign.Center,
+                pretty = true,
             )
         }
     }

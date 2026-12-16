@@ -29,13 +29,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +71,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
@@ -75,6 +79,7 @@ import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -86,8 +91,10 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.greprepapp.api.models.DataFigure
@@ -284,7 +291,7 @@ private fun FigureFrame(
     // Данные рисунка — английские и читаются слева направо при любом направлении интерфейса. В RTL horizontalScroll
     // считает прокрутку от правого края, и закреплённый столбец с затуханиями ушли бы не туда (внешнее ревью).
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth().testTag("figure.frame")) {
             val frame = constraints.maxWidth
             val cue = tween<Float>(GpMotion.PRESS, easing = GpMotion.EaseOut)
             val measured = scroll.viewportSize > 0
@@ -319,56 +326,107 @@ private fun FigureFrame(
             val interaction = remember { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
             val shape = RoundedCornerShape(GpRadius.s / 2)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (overflow) {
-                            Modifier
-                                .semantics { contentDescription = scrollLabel }
-                                .onKeyEvent { event ->
-                                    val direction =
-                                        when (event.key) {
-                                            Key.DirectionLeft -> -1
-                                            Key.DirectionRight -> 1
-                                            else -> return@onKeyEvent false
+            val density = LocalDensity.current
+            // Окно таблицы — закреплённый столбец и целые столбцы (#133): уже рамки, тень у края встаёт на край окна.
+            val window = with(density) { snaps.window.toDp() }
+            Column(verticalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
+                Box(
+                    Modifier
+                        .then(if (table && snaps.window > 0) Modifier.width(window) else Modifier.fillMaxWidth())
+                        .then(
+                            if (overflow) {
+                                Modifier
+                                    .semantics { contentDescription = scrollLabel }
+                                    .onKeyEvent { event ->
+                                        val direction =
+                                            when (event.key) {
+                                                Key.DirectionLeft -> -1
+                                                Key.DirectionRight -> 1
+                                                else -> return@onKeyEvent false
+                                            }
+                                        if (event.type == KeyEventType.KeyDown) {
+                                            scope.launch {
+                                                val next = if (table) snaps.next(scroll.value, direction) else null
+                                                if (next != null) scroll.animateScrollTo(next) else scroll.animateScrollBy(direction * step)
+                                            }
                                         }
-                                    if (event.type == KeyEventType.KeyDown) {
-                                        scope.launch {
-                                            val next = if (table) snaps.next(scroll.value, direction) else null
-                                            if (next != null) scroll.animateScrollTo(next) else scroll.animateScrollBy(direction * step)
-                                        }
+                                        true
+                                    }.focusable(interactionSource = interaction)
+                                    .border(GpSize.hairline * 2, if (focused) Gp.colors.focus else Color.Transparent, shape)
+                            } else {
+                                Modifier
+                            },
+                        ).clip(shape)
+                        // Своё листание службы доступности — снаружи horizontalScroll: в узле побеждает внешний модификатор.
+                        .then(
+                            if (table) {
+                                Modifier.semantics {
+                                    scrollBy {
+                                        x,
+                                        _,
+                                        ->
+                                        scope.pageColumns(scroll, snaps, frame, x)
                                     }
-                                    true
-                                }.focusable(interactionSource = interaction)
-                                .border(GpSize.hairline * 2, if (focused) Gp.colors.focus else Color.Transparent, shape)
-                        } else {
-                            Modifier
-                        },
-                    ).clip(shape)
-                    // Своё листание службы доступности — снаружи horizontalScroll: в узле побеждает внешний модификатор.
-                    .then(if (table) Modifier.semantics { scrollBy { x, _ -> scope.pageColumns(scroll, snaps, frame, x) } } else Modifier)
-                    .drawWithContent {
-                        drawContent()
-                        val width = (if (table) GpSpace.s12 else GpSpace.s24).toPx()
-                        // Значения читаются в фазе рисования: прокрутка и знак у края не перестраивают рамку.
-                        if (!table) drawEdgeCue(edge, startCue.value, 0f, width)
-                        drawEdgeCue(edge, endCue.value, size.width, size.width - width)
-                    }.horizontalScroll(scroll, flingBehavior = if (table) fling else ScrollableDefaults.flingBehavior())
-                    .testTag("figure.scroll"),
-            ) {
-                if (table) {
-                    FigureTable(
-                        figure,
-                        frame,
-                        scroll,
-                        snaps,
-                    ) { startCue.value }
-                } else {
-                    FigureChart(figure, frame, overflow, scrollLabel)
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ).drawWithContent {
+                            drawContent()
+                            val width = (if (table) GpSpace.s12 else GpSpace.s24).toPx()
+                            // Значения читаются в фазе рисования: прокрутка и знак у края не перестраивают рамку.
+                            if (!table) drawEdgeCue(edge, startCue.value, 0f, width)
+                            drawEdgeCue(edge, endCue.value, size.width, size.width - width)
+                        }.horizontalScroll(scroll, flingBehavior = if (table) fling else ScrollableDefaults.flingBehavior())
+                        .testTag("figure.scroll"),
+                ) {
+                    if (table) {
+                        FigureTable(
+                            figure,
+                            frame,
+                            scroll,
+                            snaps,
+                        ) { startCue.value }
+                    } else {
+                        FigureChart(figure, frame, overflow, scrollLabel)
+                    }
                 }
+                if (table && snaps.hidden > 0) TableEdges(snaps, scroll, window)
             }
         }
+    }
+}
+
+/**
+ * Сколько целых столбцов за краями окна таблицы (#133): числа у края не обрезаются, а скрытое названо словами. Диктор и
+ * так слышит таблицу целиком (строка и столбец каждой ячейки) — подпись для глаз, как aria-hidden у веба.
+ */
+@Composable
+private fun TableEdges(
+    snaps: ColumnSnaps,
+    scroll: ScrollState,
+    width: Dp,
+) {
+    // Прокрутка меняется на каждый пиксель, а подпись — только когда за левым краем стало другое число столбцов.
+    val left by remember(snaps, scroll) {
+        derivedStateOf { if (snaps.column > 0) ((scroll.value + snaps.column / 2) / snaps.column).coerceIn(0, snaps.hidden) else 0 }
+    }
+    val right = snaps.hidden - left
+    val style = Gp.type.caption
+    Row(
+        Modifier
+            .width(width)
+            .semantics(mergeDescendants = true) { hideFromAccessibility() }
+            .testTag("figure.more"),
+        horizontalArrangement = Arrangement.spacedBy(GpSpace.s8),
+    ) {
+        Text(
+            if (left > 0) pluralStringResource(R.plurals.figure_columns_left, left, left) else "",
+            style = style,
+            color = Gp.colors.text3,
+            modifier = Modifier.weight(1f),
+        )
+        if (right > 0) Text(pluralStringResource(R.plurals.figure_columns_more, right, right), style = style, color = Gp.colors.text3)
     }
 }
 
@@ -399,6 +457,16 @@ private class ColumnSnaps {
 
     /** Ширина закреплённого столбца (0 — не закреплён): лист прокрутки службы доступности — рамка без него. */
     var pinned = 0
+
+    /**
+     * Окно таблицы (#133): закреплённый столбец и целые столбцы одной ширины [column], 0 — окно во всю рамку (таблица
+     * помещается или не закреплена). Состояние Compose: по нему FigureFrame сужает окно прокрутки и пишет подпись.
+     */
+    var window by mutableIntStateOf(0)
+    var column by mutableIntStateOf(0)
+
+    /** Столбцов за краями окна (сколько не помещается). */
+    var hidden by mutableIntStateOf(0)
 
     /** Новая раскладка таблицы; одинаковые положения состояние не трогают — иначе каждый замер вызывал бы перерисовку. */
     fun update(next: IntArray) {
@@ -431,8 +499,10 @@ private fun CoroutineScope.pageColumns(
     x: Float,
 ): Boolean {
     val positions = snaps.positions
-    if (positions.isEmpty() || x == 0f || frame <= 0) return false
-    val reach = scroll.value + x * (frame - snaps.pinned) / frame
+    // Лист — окно прокрутки: у таблицы с целыми столбцами (#133) оно уже рамки.
+    val viewport = if (snaps.window > 0) snaps.window else frame
+    if (positions.isEmpty() || x == 0f || viewport <= 0) return false
+    val reach = scroll.value + x * (viewport - snaps.pinned) / viewport
     val target =
         if (x > 0) {
             positions.lastOrNull { it > scroll.value && it <= reach } ?: snaps.next(scroll.value, 1)
@@ -832,7 +902,7 @@ private fun FigureTable(
                     rows,
                     header = true,
                     end = true,
-                ) { Text(english(series.label), style = header.copy(textAlign = TextAlign.End)) }
+                ) { Text(english(series.label), style = header.copy(textAlign = TextAlign.End, lineBreak = LineBreak.Heading)) }
             }
             figure.categories.forEachIndexed { row, category ->
                 TableCell(row + 1, 0, rows, header = true, shadow = shadow.takeIf { pinning }) { Text(english(category), style = header) }
@@ -847,8 +917,18 @@ private fun FigureTable(
         val min = CELL_MIN.roundToPx()
         val max = CELL_MAX.roundToPx()
 
-        fun natural(column: Int) =
-            (0 until rows).maxOf { row -> measurables[row * columns + column].maxIntrinsicWidth(Constraints.Infinity) }
+        fun cell(
+            row: Int,
+            column: Int,
+        ) = measurables[row * columns + column]
+
+        fun natural(column: Int) = (0 until rows).maxOf { row -> cell(row, column).maxIntrinsicWidth(Constraints.Infinity) }
+
+        // Наименьшая допустимая ширина столбца данных (#133): заголовок — по самому длинному слову, число — одной строкой.
+        fun narrowest(column: Int) =
+            (1 until rows).fold(cell(0, column).minIntrinsicWidth(Constraints.Infinity)) { widest, row ->
+                maxOf(widest, cell(row, column).maxIntrinsicWidth(Constraints.Infinity))
+            }
         // Закреплённый столбец не шире половины рамки, остальные — не шире того, что видно рядом с ним: любое число можно
         // увидеть целиком (внешнее ревью). В рамке уже двух наименьших столбцов закрепления нет: рядом с закреплённым не
         // поместилось бы ни одно число.
@@ -857,15 +937,12 @@ private fun FigureTable(
         val beside = frameWidth - pinned
         val widths =
             IntArray(columns) { column ->
-                if (column ==
-                    0
-                ) {
-                    first
-                } else {
-                    natural(column).coerceIn(min, maxOf(min, minOf(max, beside)))
-                }
+                if (column == 0) first else natural(column).coerceIn(min, maxOf(min, minOf(max, beside)))
             }
         val natural = widths.sum()
+        var window = 0
+        var uniform = 0
+        var hidden = 0
         if (natural < frameWidth) {
             // Как авто-раскладка таблицы в браузере: лишнее — пропорционально ширине колонок, остаток пикселей — последней.
             val extra = frameWidth - natural
@@ -875,18 +952,32 @@ private fun FigureTable(
                 widths[column] += share
                 given += share
             }
+        } else if (pinning) {
+            // #133 (решение Даши 16.12.2026, вариант C): столбцы данных одной ширины, окно — закреплённый и целые столбцы.
+            // При прилипании к началам столбцов у края никогда нет обрезанного числа, и крайнее положение встаёт ровно.
+            // Ширина — наименьшая допустимая, растянутая поровну на всё место рядом с закреплённым: сколько таких столбцов
+            // входит, столько и видно, без пустой полосы у края; длинный заголовок переносится.
+            val least = (1 until columns).maxOf { narrowest(it) }.coerceIn(min, maxOf(min, beside))
+            val visible = (beside / least).coerceIn(1, columns - 1)
+            uniform = beside / visible
+            for (column in 1 until columns) widths[column] = uniform
+            hidden = columns - 1 - visible
+            window = if (hidden > 0) pinned + visible * uniform else 0
         } else {
-            // В крайнем положении прокрутки последние столбцы встают ровно за закреплённым: последний получает запас —
-            // разницу между видимой шириной и целыми последними столбцами (как alignTableEnd у веба).
+            // Без закрепления листается вся таблица: последний столбец получает запас — разницу между рамкой и целыми
+            // последними столбцами, и крайнее положение встаёт по началу столбца (как раньше alignTableEnd у веба).
             var fitted = 0
             var count = 0
-            for (column in widths.lastIndex downTo (if (pinning) 1 else 0)) {
+            for (column in widths.lastIndex downTo 0) {
                 if (fitted + widths[column] > beside) break
                 fitted += widths[column]
                 count++
             }
             if (count > 0) widths[widths.lastIndex] += beside - fitted
         }
+        snaps.window = window
+        snaps.column = uniform
+        snaps.hidden = hidden
         // Начала столбцов за закреплённым (без закрепления — всех) — положения, к которым прилипает прокрутка.
         snaps.pinned = pinned
         snaps.update(
@@ -965,7 +1056,13 @@ private fun TableCell(
                 if (header) heading()
             }.testTag("figure.cell")
             .padding(horizontal = GpSpace.s14, vertical = GpSpace.s10),
-        contentAlignment = if (end) Alignment.CenterEnd else Alignment.CenterStart,
+        // Заголовок числа — над числами и по низу ячейки (#133): переносы в 2–3 строки не отрывают его от столбца.
+        contentAlignment =
+            when {
+                header && end -> Alignment.BottomEnd
+                end -> Alignment.CenterEnd
+                else -> Alignment.CenterStart
+            },
     ) {
         content()
     }

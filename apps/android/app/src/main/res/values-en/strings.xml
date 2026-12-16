@@ -93,6 +93,14 @@
     <string name="question_report">Report a mistake</string>
     <string name="figure_scroll">Figure data “%1$s”: scroll horizontally</string>
     <string name="figure_category">Category</string>
+    <plurals name="figure_columns_more">
+        <item quantity="one">%1$d\u00a0more column\u00a0→</item>
+        <item quantity="other">%1$d\u00a0more columns\u00a0→</item>
+    </plurals>
+    <plurals name="figure_columns_left">
+        <item quantity="one">←\u00a0%1$d\u00a0column</item>
+        <item quantity="other">←\u00a0%1$d\u00a0columns</item>
+    </plurals>
     <string name="figure_unavailable">The figure could not be drawn. Its data is described below.</string>
     <string name="question_close">Close practice</string>
     <string name="question_check">Check</string>

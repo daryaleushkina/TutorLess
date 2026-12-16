@@ -34,25 +34,34 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
   // Маршрутизатор восстанавливает прокрутку по селектору; новая рамка не наследует её от старой.
   const scrollId = useId();
   const frame = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const font = useRef<HTMLSpanElement>(null);
-  const [size, setSize] = useState({ width: 0, fontSize: 0, overflow: false, pinned: 0 });
+  const [size, setSize] = useState({ width: 0, fontSize: 0, overflow: false, pinned: 0, window: 0 });
+  // Столбцы таблицы (#133): ширина одного, сколько их в окне и всего — для подписи «← N слева · ещё N →».
+  const columns = useRef({ width: 0, visible: 0, total: 0 });
   // Края, за которыми есть данные (#116): у графика там затухание к фону карточки (решение Даши 15.12.2026 — без подписи
   // «листается»), у таблицы — тень у края (её решение после обзора интерфейса: над пустым полем ячейки затухание не видно,
   // а числа под ним бледнеют и читаются неверно).
-  const [edges, setEdges] = useState({ start: false, end: false });
+  const [edges, setEdges] = useState({ start: false, end: false, left: 0, right: 0 });
   const measureEdges = useCallback(() => {
     const element = frame.current;
     if (!element) return;
     // Дробная прокрутка на экранах с масштабом не дотягивает до края на доли пикселя.
-    const next = { start: element.scrollLeft > EDGE_SLACK, end: element.scrollWidth - element.clientWidth - element.scrollLeft > EDGE_SLACK };
-    setEdges((previous) => previous.start === next.start && previous.end === next.end ? previous : next);
+    const { width, visible, total } = columns.current;
+    const hidden = width > 0 ? Math.max(0, total - visible) : 0;
+    const left = hidden > 0 ? Math.min(hidden, Math.round(element.scrollLeft / width)) : 0;
+    const next = { start: element.scrollLeft > EDGE_SLACK, end: element.scrollWidth - element.clientWidth - element.scrollLeft > EDGE_SLACK, left, right: hidden - left };
+    setEdges((previous) => previous.start === next.start && previous.end === next.end && previous.left === next.left && previous.right === next.right ? previous : next);
   }, []);
   const measure = useCallback(() => {
-    const element = frame.current, metric = font.current;
-    if (!element || !metric) return;
-    const pinned = alignTableEnd(element);
-    const next = { width: element.clientWidth, fontSize: Number.parseFloat(getComputedStyle(metric).fontSize), overflow: element.scrollWidth > element.clientWidth, pinned };
-    setSize((previous) => previous.width === next.width && previous.fontSize === next.fontSize && previous.overflow === next.overflow && previous.pinned === next.pinned ? previous : next);
+    const element = frame.current, metric = font.current, outer = box.current;
+    if (!element || !metric || !outer) return;
+    const table = fitTableColumns(element, outer.clientWidth);
+    columns.current = table ?? { width: 0, visible: 0, total: 0 };
+    const window = table && table.visible < table.total ? table.pinned + table.visible * table.width : 0;
+    // Ширина рамки — снаружи окна прокрутки: окно таблицы уже рамки, и замер по нему подстраивался бы сам под себя.
+    const next = { width: outer.clientWidth, fontSize: Number.parseFloat(getComputedStyle(metric).fontSize), overflow: element.scrollWidth > element.clientWidth, pinned: table?.pinned ?? 0, window };
+    setSize((previous) => previous.width === next.width && previous.fontSize === next.fontSize && previous.overflow === next.overflow && previous.pinned === next.pinned && previous.window === next.window ? previous : next);
     measureEdges();
   }, [measureEdges]);
   // Каждая отрисовка заново сверяет замеры: новые ширины (рамка, закреплённый столбец) меняют содержимое, а без
@@ -64,6 +73,7 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
+    if (box.current) observer.observe(box.current);
     // Проба в 1 em меняет размер и при увеличении текста без изменения ширины рамки.
     observer.observe(metric);
     // Содержимое (график, таблица) перестраивается уже после замера пробы: ширина прокрутки меняется без смены рамки.
@@ -79,7 +89,7 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
       {figure.kind !== 'table' && <ul className={styles.legend}>{figure.series.map((series, index) => <li key={index}>
         <svg viewBox={`0 0 ${LEGEND_WIDTH} ${LEGEND_HEIGHT}`} aria-hidden="true" style={seriesStyle(index)}><line x1={0} y1={LEGEND_HEIGHT / 2} x2={LEGEND_WIDTH} y2={LEGEND_HEIGHT / 2} /><Marker index={index} x={LEGEND_WIDTH / 2} y={LEGEND_HEIGHT / 2} /></svg><span>{series.label}</span>
       </li>)}</ul>}
-      <div className={styles.frame} data-figure-kind={figure.kind} data-fade-start={edges.start ? '' : undefined} data-fade-end={edges.end ? '' : undefined} data-figure-frame>
+      <div ref={box} className={styles.frame} data-figure-kind={figure.kind} data-fade-start={edges.start ? '' : undefined} data-fade-end={edges.end ? '' : undefined} style={size.window ? { '--figure-window': `${size.window}px` } as CSSProperties : undefined} data-figure-frame>
       <div ref={frame} data-scroll-restoration-id={`figure/${figure.id}/${scrollId}`} className={styles.scroll} tabIndex={size.overflow ? 0 : undefined} role={size.overflow ? 'region' : undefined} aria-label={size.overflow ? t.training.figure_scroll(figure.title) : undefined} lang={locale} onScroll={measureEdges} style={{ '--figure-frame': `${size.width}px`, '--figure-pinned': `${size.pinned}px` } as CSSProperties} data-figure-scroll>
         <span ref={font} className={styles.fontMetric} aria-hidden="true" />
         {figure.kind === 'table' ? <table lang="en" aria-label={figure.title}>
@@ -88,29 +98,41 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
         </table> : <Chart figure={figure} frameWidth={size.width} fontSize={size.fontSize} />}
       </div>
       </div>
+      {/* Сколько целых столбцов за краями окна (#133): числа у края не обрезаются, а скрытое названо словами. Таблица и так
+          целиком в дереве доступности — подпись для глаз, диктору она повторяла бы то, что он уже читает. */}
+      {(edges.left > 0 || edges.right > 0) && <p className={styles.tableMore} aria-hidden="true" lang={locale} style={{ maxWidth: size.window || undefined }}>
+        <span>{edges.left > 0 ? t.training.figureLeft(edges.left) : ''}</span><span>{edges.right > 0 ? t.training.figureMore(edges.right) : ''}</span>
+      </p>}
       {figure.kind !== 'table' && xLabel && <p className={styles.xAxis}>{xLabel}</p>}
     </>}
   </figure>;
 });
 
 /**
- * Конец широкой таблицы (#116, прилипание к столбцам — решение Даши 15.12.2026): в крайнем положении прокрутки последние
- * столбцы должны вставать ровно за закреплённым, иначе столбец перед ними наполовину уходит под него и теряет знак.
- * Последний столбец получает запас — разницу между видимой шириной и целыми последними столбцами: его ширина задаётся
- * прямо (поле ячейки поглотила бы её наименьшая ширина). Ширины меряются без прежнего запаса, поэтому замер устойчив.
- * Возвращает ширину закреплённого столбца (0 — не таблица).
+ * Столбцы таблицы (#133, решение Даши 16.12.2026, вариант C): у края окна не бывает обрезанного числа («−10» читался как
+ * «−1»). Помещается таблица — своя раскладка, растянутая на рамку. Не помещается — все столбцы данных одной ширины, а
+ * окно прокрутки — закреплённый столбец и целые столбцы: при прилипании к началам столбцов (#116) у края всегда граница
+ * столбца, и крайнее положение встаёт ровно. Ширина — наименьшая допустимая (самое длинное слово заголовка, самое
+ * широкое число, наименьший столбец), растянутая поровну на всё место рядом с закреплённым: сколько таких столбцов
+ * входит, столько и видно, без пустой полосы у края; длинный заголовок переносится. Не таблица — undefined.
  */
-function alignTableEnd(element: HTMLElement): number {
+function fitTableColumns(element: HTMLElement, frameWidth: number): { pinned: number; width: number; visible: number; total: number } | undefined {
   const heads = element.querySelector('thead tr')?.children;
-  if (!heads) return 0;
-  element.style.setProperty('--figure-last-width', '0px');
-  const [first, ...rest] = [...heads].map((cell) => cell.getBoundingClientRect().width);
-  const visible = element.clientWidth - first!;
-  let fitted = 0, count = 0;
-  for (const width of [...rest].reverse()) { if (fitted + width > visible) break; fitted += width; count++; }
-  const slack = element.scrollWidth > element.clientWidth && count > 0 ? visible - fitted : 0;
-  element.style.setProperty('--figure-last-width', slack > 0 ? `${rest[rest.length - 1]! + slack}px` : '0px');
-  return first!;
+  if (!heads) return undefined;
+  element.style.removeProperty('--figure-column');
+  const [pinned, ...natural] = [...heads].map((cell) => cell.getBoundingClientRect().width);
+  if (natural.length === 0) return undefined;
+  const room = frameWidth - pinned!;
+  // Полпикселя запаса: дробные ширины на экранах с масштабом не должны отнимать целый столбец.
+  if (natural.reduce((sum, width) => sum + width, 0) <= room + 0.5) return { pinned: pinned!, width: 0, visible: natural.length, total: natural.length };
+  // Замер наименьшей ширины: заголовок — по самому длинному слову, число — одной строкой (data-measuring в CSS).
+  element.setAttribute('data-measuring', '');
+  const narrowest = Math.max(...[...heads].slice(1).map((cell) => cell.getBoundingClientRect().width));
+  element.removeAttribute('data-measuring');
+  const visible = Math.min(natural.length, Math.max(1, Math.floor((room + 0.5) / Math.min(narrowest, room))));
+  const width = room / visible;
+  element.style.setProperty('--figure-column', `${width}px`);
+  return { pinned: pinned!, width, visible, total: natural.length };
 }
 
 // Множители координат SVG выражены в измеренном размере шрифта подписи.

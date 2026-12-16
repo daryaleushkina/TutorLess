@@ -173,7 +173,8 @@ export async function figureCloseLines(page: Page) {
 export async function figureScreens(page: Page) {
   const session = await figureSession(page, (bar, line) => {
     const table: DataFigure = { ...bar.figure!, id: 'synthetic-table', kind: 'table', title: 'Synthetic depot data table' };
-    const wide: DataFigure = { ...table, id: 'synthetic-wide-table', title: 'Synthetic data from six depots', series: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, label: `Depot ${i + 1} — weekly parcels`, values: [i * 5, 0, -i * 10] })), description: 'Synthetic table with six depots; Monday values 0, 5, 10, 15, 20, 25; Tuesday all zero; Wednesday 0, −10, −20, −30, −40, −50.' };
+    // Десять столбцов: с переносом заголовков (#133) шесть уже помещаются на 760 px, а сценарий проверяет листание.
+    const wide: DataFigure = { ...table, id: 'synthetic-wide-table', title: 'Synthetic data from ten depots', series: Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, label: `Depot ${i + 1} — weekly parcels`, values: [i * 5, 0, -i * 10] })), description: 'Synthetic table with ten depots; Monday values 0, 5, 10, 15, 20, 25, 30, 35, 40, 45; Tuesday all zero; Wednesday 0, −10, −20, −30, −40, −50, −60, −70, −80, −90.' };
     return [bar, line, { ...bar, figure: table }, { ...bar, figure: wide }];
   });
   const names = ['bar', 'line', 'table', 'table-wide'];

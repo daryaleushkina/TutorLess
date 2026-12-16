@@ -46,6 +46,9 @@
 .questionLayout { display: grid; gap: var(--space-28); align-items: start; }
 .question { display: grid; gap: var(--space-20); min-width: 0; }
 .questionType { position: absolute; width: var(--size-hairline); height: var(--size-hairline); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* «Красивый» перенос: последняя строка условия, вариантов, вердикта и разбора — не одно слово (#142, решение Даши
+   16.12.2026); Firefox свойство пропускает без вреда. */
+.question, .verdict, .explanation { text-wrap: pretty; }
 .prompt { font: var(--font-q-text); letter-spacing: var(--tracking-q-text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .question[data-revealed='true'] .prompt { font: var(--font-body); letter-spacing: var(--tracking-body); color: var(--color-text-2); }
 .blankWithPunctuation { white-space: nowrap; }
@@ -80,7 +83,10 @@
 .quantityRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); }
 .quantity { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-16); background: var(--color-surface); border: var(--size-hairline) solid var(--color-line); border-radius: var(--radius-m); }
 .quantity strong { font: var(--font-h2); font-family: var(--font-family-math); font-weight: var(--font-weight-regular); white-space: pre-wrap; overflow-wrap: anywhere; }
-.verdict { display: flex; align-items: center; gap: var(--space-12); }
+/* Значок — у первой строки, а не по центру вердикта с пояснением (#134, решение Даши 16.12.2026; так у GOV.UK, Primer,
+   Atlassian): текст опущен на половину разницы между высотой значка и своей строки, центры совпадают при любом размере. */
+.verdict { display: flex; align-items: flex-start; gap: var(--space-12); }
+.verdict > div { padding-top: max(0px, calc((var(--space-32) - 1lh) / 2)); }
 .verdict strong { font: var(--font-h3); }
 .verdict[data-correct='true'] strong { color: var(--color-right); }
 .verdict[data-correct='false'] strong { color: var(--color-wrong); }

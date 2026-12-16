@@ -49,6 +49,8 @@ describe('все строки-функции отвечают текстом н�
   // Аргументы проверяет TypeScript: у текстов тренировки теперь разные подписи, вызова всех с одним числом недостаточно.
   const samples = (t: Dict): Record<string, string> => ({
     'training.figure_scroll': t.training.figure_scroll('Synthetic data'),
+    'training.figureMore': t.training.figureMore(3),
+    'training.figureLeft': t.training.figureLeft(1),
     'training.passage_paragraph': t.training.passage_paragraph(1),
     'training.instruction_count': t.training.instruction_count(2),
     'training.question_pick_more': t.training.question_pick_more(3),

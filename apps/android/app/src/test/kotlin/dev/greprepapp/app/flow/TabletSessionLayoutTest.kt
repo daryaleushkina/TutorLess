@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.IntSize
+import dev.greprepapp.api.models.DataSeries
 import dev.greprepapp.api.models.GivenAnswer
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.app.feature.training.SessionActions
@@ -204,9 +205,21 @@ class TabletSessionLayoutTest {
             { assertTrue("вопрос там же, где читали: ${scroll("question")}", scroll("question") > 0f) },
         )
 
+    // Десять столбцов: шесть с переносом заголовков (#133) в одноколоночной раскладке помещаются целиком — листать нечего.
+    private val widest =
+        Q.figureWide.copy(
+            figure =
+                Q.wideTable.copy(
+                    series =
+                        (0 until 10).map { i ->
+                            DataSeries("s$i", "Depot ${i + 1} — weekly parcels", listOf(i * 5.0, 0.0, -i * 10.0))
+                        },
+                ),
+        )
+
     @Test fun aFigureKeepsItsSideScrollAcrossTheBreakpoint() =
         acrossTheBreakpoint(
-            Q.figureWide,
+            widest,
             {
                 compose.onNodeWithTag("figure.scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(Float.MAX_VALUE, 0f) }
                 compose.waitForIdle()

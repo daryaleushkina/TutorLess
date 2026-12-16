@@ -22,6 +22,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
 import dev.greprepapp.design.Gp
@@ -332,26 +333,36 @@ fun MathAwareText(
     marks: Boolean = false,
     /** Тег — на самом Text: размеры и вес строки остаются на modifier, а текст виден тестам и TalkBack. */
     tag: String? = null,
+    pretty: Boolean = false,
 ) {
     val tagged = if (tag != null) Modifier.testTag(tag) else Modifier
     if (!hasMath(text)) {
         val string = remember(text, marks) { plainOrMarked(text, marks) }
-        val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
-        // Маркер — последним в цепочке: рисует в той же системе координат, что и раскладка текста, после полей строки.
-        val marker =
-            if (string.hasStringAnnotations(MARK, 0, string.length)) {
-                Modifier.marker(string, layout, rememberMarkMetrics(style), Gp.colors.highlight)
-            } else {
-                Modifier
-            }
-        androidx.compose.material3.Text(
-            string,
-            style = style,
-            color = color,
-            modifier = modifier.then(tagged).then(marker),
-            textAlign = textAlign,
-            onTextLayout = { layout.value = it },
-        )
+        if (!pretty) {
+            PlainText(string, style, color, textAlign, modifier.then(tagged))
+            return
+        }
+        // Висячее слово видно только по ширине строки — её даёт коробка, как у текста с формулами.
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+            val measurer = rememberTextMeasurer()
+            val width = constraints.maxWidth
+            val bounded = constraints.hasBoundedWidth
+            val shown =
+                remember(string, style, width, measurer) {
+                    if (bounded) {
+                        string.withoutOrphan {
+                            measurer.measure(
+                                it,
+                                style,
+                                constraints = Constraints(maxWidth = width),
+                            )
+                        }
+                    } else {
+                        string
+                    }
+                }
+            PlainText(shown, style, color, textAlign, (if (textAlign != null) Modifier.fillMaxWidth() else Modifier).then(tagged))
+        }
         return
     }
     // Ширина колонки нужна раскладке: формула шире неё делится или уменьшается, а не обрезается краем.
@@ -366,9 +377,92 @@ fun MathAwareText(
             marks,
             if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else Float.MAX_VALUE,
             tagged,
+            pretty,
         )
     }
 }
+
+/**
+ * Текст с разметкой (TC с пропусками, вердикт) с «красивым» переносом (#142): последняя строка — не одно слово. Коробка
+ * даёт ширину строки; [textModifier] — на самом Text (тег, описание для диктора), [modifier] — на коробке (размер).
+ */
+@Composable
+internal fun PrettyText(
+    text: AnnotatedString,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    textModifier: Modifier = Modifier,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val measurer = rememberTextMeasurer()
+        val width = constraints.maxWidth
+        val bounded = constraints.hasBoundedWidth
+        val shown =
+            remember(text, style, width, measurer) {
+                if (bounded) text.withoutOrphan { measurer.measure(it, style, constraints = Constraints(maxWidth = width)) } else text
+            }
+        androidx.compose.material3.Text(shown, style = style, color = color, modifier = textModifier)
+    }
+}
+
+@Composable
+private fun PlainText(
+    string: AnnotatedString,
+    style: TextStyle,
+    color: Color,
+    textAlign: TextAlign?,
+    modifier: Modifier = Modifier,
+) {
+    val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
+    // Маркер — последним в цепочке: рисует в той же системе координат, что и раскладка текста, после полей строки.
+    val marker =
+        if (string.hasStringAnnotations(MARK, 0, string.length)) {
+            Modifier.marker(string, layout, rememberMarkMetrics(style), Gp.colors.highlight)
+        } else {
+            Modifier
+        }
+    androidx.compose.material3.Text(
+        string,
+        style = style,
+        color = color,
+        modifier = modifier.then(marker),
+        textAlign = textAlign,
+        onTextLayout = { layout.value = it },
+    )
+}
+
+/**
+ * «Красивый» перенос (#142, решение Даши 16.12.2026): последняя строка абзаца в тренировке — не одно слово, как
+ * text-wrap: pretty у веба. LineBreak.Paragraph у Compose висячее слово не убирает (PrettyWrapTest), поэтому пробел перед
+ * ним становится неразрывным, и слово уходит вниз вместе с соседним. Длина строки та же — выделения и места формул не
+ * сдвигаются. Связка остаётся, только если строк не стало больше и ничего не вышло за край; иначе — исходный текст.
+ */
+internal fun AnnotatedString.withoutOrphan(measure: (AnnotatedString) -> TextLayoutResult): AnnotatedString {
+    val layout = measure(this)
+    if (layout.lineCount < 2) return this
+    val last = layout.lineCount - 1
+    val start = layout.getLineStart(last)
+    val tail = text.substring(start, layout.getLineEnd(last)).trim()
+    if (tail.isEmpty() || tail.any { it == ' ' || it == NO_BREAK }) return this
+    val space = text.lastIndexOf(' ', start - 1)
+    if (space < layout.getLineStart(last - 1)) return this
+    val whole = this
+    val bound =
+        buildAnnotatedString {
+            append(whole.subSequence(0, space))
+            append(NO_BREAK)
+            append(whole.subSequence(space + 1, whole.length))
+        }
+    val check = measure(bound)
+    return if (check.lineCount == layout.lineCount && !check.didOverflowWidth) bound else this
+}
+
+private const val NO_BREAK = '\u00a0'
+
+// Метка мест встроенного содержимого у BasicText (InlineTextContent.kt, internal): по ней места формул передаются в
+// TextMeasurer, и проверка переноса видит ту же раскладку, что и Text с inlineContent (PrettyWrapTest, формулы).
+private const val INLINE_CONTENT_TAG = "androidx.compose.foundation.text.inlineContent"
 
 /**
  * Строки длинной группы в растянутых скобках (#62) — по выравниванию текста, как text-align у ячейки на вебе и align на
@@ -393,10 +487,11 @@ private fun MathAwareTextIn(
     style: TextStyle,
     color: Color,
     english: Boolean,
-    textAlign: androidx.compose.ui.text.style.TextAlign?,
+    textAlign: TextAlign?,
     marks: Boolean,
     maxWidthPx: Float,
     modifier: Modifier = Modifier,
+    pretty: Boolean = false,
 ) {
     val math = rememberMathString(text, style, color, english, marks, maxWidthPx, lineAlign(textAlign ?: style.textAlign))
     // Дробь или корень выше межстрочного интервала: при заданном интервале они налезли бы на соседние строки, поэтому
@@ -409,16 +504,31 @@ private fun MathAwareTextIn(
         } else {
             style
         }
+    val measurer = rememberTextMeasurer()
+    val string =
+        remember(math, shown, maxWidthPx, measurer, pretty) {
+            if (!pretty || maxWidthPx == Float.MAX_VALUE) {
+                math.text
+            } else {
+                val places =
+                    math.text.getStringAnnotations(INLINE_CONTENT_TAG, 0, math.text.length).mapNotNull { place ->
+                        math.inlineContent[place.item]?.let { AnnotatedString.Range(it.placeholder, place.start, place.end) }
+                    }
+                math.text.withoutOrphan {
+                    measurer.measure(it, shown, constraints = Constraints(maxWidth = maxWidthPx.toInt()), placeholders = places)
+                }
+            }
+        }
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
     val metrics = math.marks
     val marker =
-        if (metrics != null && math.text.hasStringAnnotations(MARK, 0, math.text.length)) {
-            Modifier.marker(math.text, layout, metrics, Gp.colors.highlight)
+        if (metrics != null && string.hasStringAnnotations(MARK, 0, string.length)) {
+            Modifier.marker(string, layout, metrics, Gp.colors.highlight)
         } else {
             Modifier
         }
     androidx.compose.material3.Text(
-        math.text,
+        string,
         style = shown,
         color = color,
         modifier = (if (textAlign != null) modifier.fillMaxWidth() else modifier).then(marker),

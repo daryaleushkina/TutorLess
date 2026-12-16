@@ -50,7 +50,7 @@ import dev.greprepapp.app.testing.NewQuestionFixtures as Q
 class DataFigureTest {
     @get:Rule val compose = createAppComposeRule()
 
-    // Короткие заголовки: столбцы уже предела 216 dp и растут вместе со шрифтом — «Крупнее» меняет начала столбцов.
+    // Короткие заголовки: столбцы уже предела 216 dp, и «Крупнее» меняет начала столбцов.
     private val growing =
         Q.wideTable.copy(series = (0 until 6).map { DataSeries("s$it", "Depot ${it + 1} parcels", listOf(it * 5.0, 0.0, -it * 10.0)) })
 
@@ -148,6 +148,53 @@ class DataFigureTest {
         assertEquals(number - range.value(), left("Depot 1 — weekly parcels"), 0.5f)
     }
 
+    // #133 (решение Даши 16.12.2026, вариант C): у края рамки не бывает обрезанного столбца — «−10» читался как «−1».
+    // Длинные заголовки чисел переносятся, столбцы данных одной ширины, окно — закреплённый столбец и целые столбцы.
+    private fun tableCell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+
+    @Test fun tableDataColumnsShareOneWidthAndLongHeadersWrap() {
+        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
+        val widths = Q.wideTable.series.map { tableCell(it.label).size.width }
+        assertEquals("ширины столбцов $widths", 1, widths.distinct().size)
+        val header = tableCell(Q.wideTable.series[0].label).size.height
+        assertTrue("заголовок $header в несколько строк", header > tableCell("Monday").size.height * 1.5f)
+    }
+
+    @Test fun theTableWindowShowsOnlyWholeColumnsAtEveryStop() {
+        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
+        val frame = compose.onNodeWithTag("figure.scroll")
+
+        fun right() = frame.fetchSemanticsNode().let { it.positionInRoot.x + it.size.width }
+
+        fun edges() = Q.wideTable.series.map { tableCell(it.label).let { cell -> cell.positionInRoot.x + cell.size.width } }
+        // Столбцы растянуты поровну на всё место рядом с закреплённым: пустой полосы у края окна нет.
+        val card = compose.onNodeWithTag("figure.frame").fetchSemanticsNode().let { it.positionInRoot.x + it.size.width }
+        assertTrue("пустая полоса: окно ${right()}, рамка $card", card - right() < 2f)
+        frame.performSemanticsAction(SemanticsActions.RequestFocus)
+        repeat(Q.wideTable.series.size) { step ->
+            compose.waitForIdle()
+            assertTrue("шаг $step: край окна ${right()}, края столбцов ${edges()}", edges().any { abs(it - right()) < 1f })
+            frame.performKeyInput { pressKey(Key.DirectionRight) }
+        }
+    }
+
+    @Test fun aCaptionNamesTheColumnsBeyondTheEdgesForTheEyesOnly() {
+        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
+
+        fun caption() =
+            compose
+                .onNodeWithTag("figure.more")
+                .fetchSemanticsNode()
+                .config
+
+        fun text() = caption()[SemanticsProperties.Text].joinToString(" ")
+        assertTrue("подпись «${text()}»", Regex("""ещё \d+[\s\u00a0]+столбц""").containsMatchIn(text()) && "слева" !in text())
+        assertTrue("диктор читает таблицу, подпись ему не нужна", SemanticsProperties.HideFromAccessibility in caption())
+        compose.onNodeWithTag("figure.scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(Float.MAX_VALUE, 0f) }
+        compose.waitForIdle()
+        assertTrue("подпись в конце «${text()}»", "слева" in text() && "ещё" !in text())
+    }
+
     // Решение Даши 15.12.2026: прокрутка таблицы прилипает к началам столбцов — после броска, после стрелки и в крайнем
     // положении столбец встаёт ровно за закреплённым, а не наполовину под ним.
     @Test fun tableScrollingStopsAtColumnStarts() {
@@ -200,7 +247,9 @@ class DataFigureTest {
         val before = cell("Depot 1 parcels").size.width
         large = true
         compose.waitForIdle()
-        assertTrue("столбец не вырос: $before", cell("Depot 1 parcels").size.width > before)
+        // Раскладка сменилась — начала столбцов другие. Ширина столбца — доля места рядом с закреплённым (#133), и с
+        // «Крупнее» она может и уменьшиться: растёт закреплённый столбец.
+        assertTrue("ширина столбца не изменилась: $before", cell("Depot 1 parcels").size.width != before)
         assertEquals(pinnedRight(), cell("Depot 2 parcels").positionInRoot.x, 1f)
     }
 
@@ -303,9 +352,10 @@ class DataFigureTest {
     @Test fun thePinnedColumnTakesAtMostHalfTheFrame() {
         val long = Q.wideTable.copy(categories = listOf("Synthetic category with a very long name that wraps", "B", "C"))
         compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(long) } }
+        // Половина рамки, а не окна прокрутки: окно таблицы — целые столбцы (#133) и бывает уже рамки.
         val frame =
             compose
-                .onNodeWithTag("figure.scroll")
+                .onNodeWithTag("figure.frame")
                 .fetchSemanticsNode()
                 .boundsInRoot.width
         val cell =

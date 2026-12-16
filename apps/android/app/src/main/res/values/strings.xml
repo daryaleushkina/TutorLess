@@ -117,6 +117,19 @@
     <string name="question_report">Сообщить об ошибке</string>
     <string name="figure_scroll">Данные рисунка «%1$s»: можно листать по горизонтали</string>
     <string name="figure_category">Категория</string>
+    <!-- Столбцы таблицы за краем окна (#133): окно показывает только целые столбцы, подпись — сколько их ещё. -->
+    <plurals name="figure_columns_more">
+        <item quantity="one">ещё %1$d\u00a0столбец\u00a0→</item>
+        <item quantity="few">ещё %1$d\u00a0столбца\u00a0→</item>
+        <item quantity="many">ещё %1$d\u00a0столбцов\u00a0→</item>
+        <item quantity="other">ещё %1$d\u00a0столбца\u00a0→</item>
+    </plurals>
+    <plurals name="figure_columns_left">
+        <item quantity="one">←\u00a0%1$d\u00a0слева</item>
+        <item quantity="few">←\u00a0%1$d\u00a0слева</item>
+        <item quantity="many">←\u00a0%1$d\u00a0слева</item>
+        <item quantity="other">←\u00a0%1$d\u00a0слева</item>
+    </plurals>
     <string name="figure_unavailable">Не удалось построить рисунок. Данные приведены в\u00A0описании ниже.</string>
     <string name="question_close">Закрыть тренировку</string>
     <string name="question_check">Проверить</string>

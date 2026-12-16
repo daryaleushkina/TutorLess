@@ -75,6 +75,7 @@ import dev.greprepapp.api.models.QuestionType
 import dev.greprepapp.api.models.Section
 import dev.greprepapp.app.R
 import dev.greprepapp.app.feature.math.MathAwareText
+import dev.greprepapp.app.feature.math.PrettyText
 import dev.greprepapp.app.feature.math.plainText
 import dev.greprepapp.app.feature.theory.TheoryLinks
 import dev.greprepapp.app.feature.theory.TheoryTopicLink
@@ -256,6 +257,7 @@ fun OptionRow(
                 color = colors.text,
                 english = true,
                 modifier = Modifier.weight(1f),
+                pretty = true,
             )
             if (markText != null) {
                 val markColor = if (mark == OptionMark.Correct) colors.right else colors.wrong
@@ -376,11 +378,12 @@ fun PromptText(
                     }
             acc + plainText(part) + if (i < parts.lastIndex) " ${chosen ?: blank} " else ""
         }
-    Text(
+    PrettyText(
         text = text,
         style = (if (Gp.isWide) Gp.type.qTextWide else Gp.type.qText).copy(localeList = English),
         color = colors.text,
-        modifier = modifier.fillMaxWidth().semantics { contentDescription = spoken }.testTag("question.prompt"),
+        modifier = modifier.fillMaxWidth(),
+        textModifier = Modifier.fillMaxWidth().semantics { contentDescription = spoken }.testTag("question.prompt"),
     )
 }
 
@@ -420,6 +423,7 @@ fun ExplanationPanel(
             english = english,
             marks = true,
             tag = "explanation.solution",
+            pretty = true,
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(GpSpace.s8),
@@ -448,6 +452,7 @@ fun ExplanationPanel(
                         english = english,
                         marks = true,
                         modifier = Modifier.padding(GpSpace.s16),
+                        pretty = true,
                     )
                 }
             }
@@ -486,15 +491,24 @@ fun AnswerVerdict(
     // #47: без годного ключа ответ не проверить — ни «Неверно», ни «Верно», нейтральная строка.
     val unchecked = answer?.dontKnow != true && !unanswered && keyMissing(question)
     val correct = !unchecked && answer?.response?.let { it.isCorrect(question) } == true
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(GpSpace.s12), verticalAlignment = Alignment.CenterVertically) {
-        if (answer?.dontKnow == true) {
-            Icon(painterResource(R.drawable.ic_tab_words), null, tint = Gp.colors.text2)
-        } else if (unchecked) {
-            Icon(painterResource(R.drawable.ic_info), null, tint = Gp.colors.text2)
-        } else {
-            MarkDot(correct, if (correct) Gp.colors.right else Gp.colors.wrong)
+    // Значок — у первой строки, а не по центру вердикта в несколько строк (#134, решение Даши 16.12.2026; так у GOV.UK,
+    // GitHub Primer, Atlassian): рамка значка высотой в строку текста, ряд — по верху; с «Крупнее» строка растёт вместе.
+    val line =
+        with(LocalDensity.current) {
+            Gp.type.body.lineHeight
+                .toDp()
         }
-        Text(
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(GpSpace.s12), verticalAlignment = Alignment.Top) {
+        Box(Modifier.heightIn(min = line).testTag("explanation.verdictIcon"), contentAlignment = Alignment.Center) {
+            if (answer?.dontKnow == true) {
+                Icon(painterResource(R.drawable.ic_tab_words), null, tint = Gp.colors.text2)
+            } else if (unchecked) {
+                Icon(painterResource(R.drawable.ic_info), null, tint = Gp.colors.text2)
+            } else {
+                MarkDot(correct, if (correct) Gp.colors.right else Gp.colors.wrong)
+            }
+        }
+        PrettyText(
             text =
                 if (answer?.dontKnow == true) {
                     buildAnnotatedString { append(stringResource(R.string.verdict_dont_know)) }
@@ -516,7 +530,7 @@ fun AnswerVerdict(
                 },
             style = Gp.type.body,
             color = Gp.colors.text,
-            modifier = Modifier.testTag("explanation.verdict"),
+            textModifier = Modifier.testTag("explanation.verdict"),
         )
     }
 }

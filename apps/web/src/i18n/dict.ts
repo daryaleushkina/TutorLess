@@ -283,7 +283,7 @@ const trainingEn = {
   difficulty_hard: "Hard",
   topics_difficulty: "Difficulty",
 };
-type TrainingDict = typeof trainingRu & { questionsCount: Plural };
+type TrainingDict = typeof trainingRu & { questionsCount: Plural; figureMore: Plural; figureLeft: Plural };
 
 export interface Dict {
   training: TrainingDict;
@@ -351,7 +351,10 @@ export interface Dict {
 const dictRu: Dict = {
   learn: learnRu,
   theory: theoryRu,
-  training: { ...trainingRu, questionsCount: ru({ one: "#\u00a0вопрос", few: "#\u00a0вопроса", many: "#\u00a0вопросов", other: "#\u00a0вопроса" }) },
+  training: { ...trainingRu, questionsCount: ru({ one: "#\u00a0вопрос", few: "#\u00a0вопроса", many: "#\u00a0вопросов", other: "#\u00a0вопроса" }),
+    // Столбцы таблицы за краем рамки (#133): окно показывает только целые столбцы, подпись — сколько их ещё.
+    figureMore: ru({ one: "ещё #\u00a0столбец\u00a0→", few: "ещё #\u00a0столбца\u00a0→", many: "ещё #\u00a0столбцов\u00a0→", other: "ещё #\u00a0столбца\u00a0→" }),
+    figureLeft: ru({ one: "←\u00a0#\u00a0слева", few: "←\u00a0#\u00a0слева", many: "←\u00a0#\u00a0слева", other: "←\u00a0#\u00a0слева" }) },
   back: 'Назад',
   tabs: { train: 'Тренировка', words: 'Слова', exam: 'Экзамен', progress: 'Прогресс', settings: 'Профиль', sections: 'Разделы' },
   sections: { reading: 'Reading', listening: 'Listening', writing: 'Writing', speaking: 'Speaking', verbal: 'Verbal', quant: 'Quant', words: 'Слова', essay: 'Эссе' },
@@ -457,7 +460,8 @@ const dictRu: Dict = {
 const dictEn: Dict = {
   learn: learnEn,
   theory: theoryEn,
-  training: { ...trainingEn, questionsCount: en("#\u00a0question", "#\u00a0questions") },
+  training: { ...trainingEn, questionsCount: en("#\u00a0question", "#\u00a0questions"),
+    figureMore: en("#\u00a0more column\u00a0→", "#\u00a0more columns\u00a0→"), figureLeft: en("←\u00a0#\u00a0column", "←\u00a0#\u00a0columns") },
   back: 'Back',
   tabs: { train: 'Practice', words: 'Words', exam: 'Exam', progress: 'Progress', settings: 'Profile', sections: 'Sections' },
   sections: { reading: 'Reading', listening: 'Listening', writing: 'Writing', speaking: 'Speaking', verbal: 'Verbal', quant: 'Quant', words: 'Words', essay: 'Essay' },

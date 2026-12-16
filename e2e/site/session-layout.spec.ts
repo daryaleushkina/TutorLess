@@ -154,3 +154,18 @@ test('в «Проверке» вопрос в левой колонке, как 
   expect(question.left).toBeCloseTo(header.left, 0);
   if (wide(page)) expect(question.right).toBeLessThan(header.left + header.width / 2);
 });
+
+// #134 (решение Даши 16.12.2026): значок вердикта — у первой строки («Разберём», «Неверно.»), а не по центру всего блока
+// с пояснением под ней; так ставят значок у многострочных сообщений GOV.UK, GitHub Primer, Atlassian, Khan Academy.
+test('значок вердикта стоит у первой строки, а не по центру блока', { tag: LAYOUT }, async ({ site: page }) => {
+  await layoutSession(page);
+  await page.getByRole('button', { name: 'Не знаю', exact: true }).click();
+  const verdict = page.getByRole('status').filter({ hasText: 'Разберём' });
+  await expect(verdict).toBeVisible();
+  const centre = (selector: string) => verdict.locator(selector).first().evaluate((node) => {
+    const rect = node.getClientRects()[0]!;
+    return rect.top + rect.height / 2;
+  });
+  expect(await verdict.locator('p').count()).toBeGreaterThan(0);
+  expect(Math.abs((await centre('[aria-hidden="true"]')) - (await centre('strong')))).toBeLessThanOrEqual(1);
+});
