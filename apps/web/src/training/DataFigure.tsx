@@ -72,7 +72,7 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
   }, [figure, measure]);
   const xLabel = figure.xLabel.trim();
   const axisLabel = [figure.yLabel.trim(), figure.unit.trim()].filter((label, index, labels) => label && labels.findIndex((other) => other.toLowerCase() === label.toLowerCase()) === index).join(' · ');
-  return <figure className={styles.figure} aria-label={figure.description} lang="en" data-data-figure={figure.kind}>
+  return <figure className={styles.figure} aria-label={figure.description} lang="en" data-data-figure={figure.kind} data-calculator-avoid>
     <figcaption className={styles.title}>{figure.title}</figcaption>
     {!valid ? <><p lang={locale}>{t.training.figure_unavailable}</p><p>{figure.description}</p></> : <>
       {axisLabel && <p className={styles.axis}>{axisLabel}</p>}

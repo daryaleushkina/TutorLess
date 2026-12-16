@@ -1,7 +1,8 @@
 import { initialCalculator, type CalculatorState } from './engine';
 
 export interface Position { x: number; y: number }
-export interface SessionCalculator { calculator: CalculatorState; position?: Position }
+/** moved — окно переставил человек: оно остаётся там, а не выбирает место заново (#141). */
+export interface SessionCalculator { calculator: CalculatorState; position?: Position; moved?: boolean }
 // Состояние живёт до конца сессии только в этой странице; перезагрузка очищает Map.
 const sessions = new Map<string, SessionCalculator>();
 export function sessionCalculator(id: string): SessionCalculator {

@@ -54,6 +54,8 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
   const updateCover = useRef<(() => void) | null>(null);
   const drag = useRef<{ pointer: number; offset: Position } | null>(null);
   const positionRef = useRef(stored.position);
+  // Окно переставил человек (перетаскиванием или кнопкой «к другому краю») — дальше оно само место не выбирает.
+  const moved = useRef(stored.moved ?? false);
   const side = useRef<'left' | 'right' | null>(null);
   const reasonId = useId();
   const state = stored.calculator;
@@ -87,8 +89,24 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     // «Проверить» и «Не знаю» не закрываются окном, пока над панелью хватает места.
     const bottom = document.querySelector('footer[data-shell]')?.getBoundingClientRect().top ?? innerHeight;
     const right = Math.min(innerWidth - gutter, header?.right ?? innerWidth - gutter);
-    let x = Math.max(gutter, Math.min(desired?.x ?? right - bounds.width, innerWidth - bounds.width - gutter));
-    let y = Math.max(top, Math.min(desired?.y ?? (header?.bottom ?? top) + gutter, bottom - bounds.height - gutter));
+    const within = (place: Position): Position => ({ x: Math.max(gutter, Math.min(place.x, innerWidth - bounds.width - gutter)),
+      y: Math.max(top, Math.min(place.y, bottom - bounds.height - gutter)) });
+    const under = (header?.bottom ?? top) + gutter;
+    let { x, y } = within(desired ?? { x: right - bounds.width, y: under });
+    // Окно, поставленное само, не закрывает вопрос и рисунок (#141): сначала пустая половина рядом с вопросом, на широком
+    // экране — место справа от колонки, а если свободного места нет — правый нижний угол над кнопками: условие и рисунок
+    // видны, закрыт только правый край нижних вариантов (решение Даши 16.12.2026). Перетащенное человеком окно стоит, где
+    // его оставили.
+    if (avoid && !moved.current) {
+      const content = [...document.querySelectorAll('main [data-calculator-avoid]')].map((part) => part.getBoundingClientRect());
+      const covers = (place: Position) => content.some((part) => place.x < part.right && place.x + bounds.width > part.left
+        && place.y < part.bottom && place.y + bounds.height > part.top);
+      if (covers({ x, y })) {
+        const edge = innerWidth - gutter - bounds.width;
+        ({ x, y } = [{ x: right - bounds.width, y: under }, { x: edge, y: under }].map(within).find((place) => !covers(place))
+          ?? within({ x: edge, y: bottom - gutter - bounds.height }));
+      }
+    }
     const fields = [...document.querySelectorAll('main input')].map((input) => input.getBoundingClientRect());
     const field = fields.length ? fields.reduce((a, b) => new DOMRect(Math.min(a.left, b.left), Math.min(a.top, b.top),
       Math.max(a.right, b.right) - Math.min(a.left, b.left), Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top))) : undefined;
@@ -102,9 +120,10 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     const position = { x, y };
     element.style.left = `${x}px`; element.style.top = `${y}px`;
     positionRef.current = position;
+    const byPerson = moved.current;
     setStored((previous) => {
-      if (previous.position?.x === x && previous.position.y === y) return previous;
-      const next = { ...previous, position }; saveSessionCalculator(sessionId, next); return next;
+      if (previous.position?.x === x && previous.position.y === y && (previous.moved ?? false) === byPerson) return previous;
+      const next = { ...previous, position, moved: byPerson }; saveSessionCalculator(sessionId, next); return next;
     });
   };
   /** Замена перетаскиванию одним нажатием (WCAG 2.5.7): окно встаёт к другому краю колонки. */
@@ -118,6 +137,7 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     // После перетаскивания стороны нет — тогда к противоположной половине экрана.
     const next = side.current ? side.current === 'right' ? 'left' : 'right' : bounds.left + bounds.width / 2 < innerWidth / 2 ? 'right' : 'left';
     side.current = next;
+    moved.current = true;
     moveTo({ x: next === 'right' ? Math.min(innerWidth - gutter, header?.right ?? innerWidth - gutter) - bounds.width : header?.left ?? gutter, y: bounds.top });
   };
   const layout = useRef(moveTo);
@@ -217,7 +237,9 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
       event.currentTarget.setPointerCapture(event.pointerId); setDragging(true);
     }} onPointerMove={(event) => {
       const active = drag.current;
-      if (active?.pointer === event.pointerId) moveTo({ x: event.clientX - active.offset.x, y: event.clientY - active.offset.y }, false);
+      if (active?.pointer !== event.pointerId) return;
+      moved.current = true;
+      moveTo({ x: event.clientX - active.offset.x, y: event.clientY - active.offset.y }, false);
     }} onPointerUp={(event) => {
       if (drag.current?.pointer !== event.pointerId) return;
       drag.current = null; side.current = null; setDragging(false); event.currentTarget.releasePointerCapture(event.pointerId);

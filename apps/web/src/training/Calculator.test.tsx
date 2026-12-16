@@ -99,6 +99,39 @@ test('ошибка, пустой дисплей, live только для рез
 });
 
 // Калькулятор немодальный: открытое окно справа не должно отключать клавиши вопроса слева.
+test('окно калькулятора само не ложится на вопрос и рисунок: без места — в правый нижний угол над кнопками, перетащенное стоит на месте (#141)', async () => {
+  const figure = { id: 'synthetic', kind: 'bar' as const, title: 'Synthetic data', xLabel: 'Day', yLabel: 'Orders', unit: 'orders',
+    categories: ['Monday', 'Tuesday', 'Wednesday'], series: [{ id: 'east', label: 'East', values: [12, 18, 30] }], description: 'East: Monday 12, Tuesday 18, Wednesday 30 orders.' };
+  const chart: Question = { ...questionFixture('multiple_choice'), section: 'quant', figure };
+  await page.viewport(1280, 800);
+  try {
+    const { screen } = await boot([chart, number(), chart], true);
+    await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+    const dialog = screen.getByRole('dialog', { name: 'Калькулятор' });
+    const box = () => dialog.element().getBoundingClientRect();
+    const covers = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const parts = () => [...document.querySelectorAll('main [data-calculator-avoid]')].map((part) => part.getBoundingClientRect());
+    const footer = () => document.querySelector('footer[data-shell]')!.getBoundingClientRect();
+    // Рисунок слева, вопрос справа — свободного места нет: окно в правом нижнем углу, рисунок и условие открыты.
+    await expect.poll(() => box().right).toBeCloseTo(1280 - 16, 0);
+    await expect.poll(() => box().bottom - footer().top).toBeCloseTo(-16, 0);
+    expect(covers(box(), document.querySelector('main figure')!.getBoundingClientRect())).toBe(false);
+    expect(covers(box(), screen.getByText(/Fixture/).first().element().getBoundingClientRect())).toBe(false);
+    // Вопрос без рисунка: окно, поставленное само, на нём ничего не закрывает.
+    await screen.getByRole('button', { name: 'Пропустить', exact: true }).click();
+    await expect.element(screen.getByLabelText('Вопрос 2 из 3', { exact: true })).toBeVisible();
+    await expect.poll(() => parts().some((part) => covers(box(), part))).toBe(false);
+    // Перетащенное человеком окно остаётся там, где его оставили, и на следующем вопросе.
+    const heading = dialog.element().querySelector('h2')!.getBoundingClientRect();
+    await userEvent.pointer([{ keys: '[MouseLeft>]', coords: { x: heading.left + 10, y: heading.top + 5 } },
+      { coords: { x: heading.left - 690, y: heading.top + 5 } }, { keys: '[/MouseLeft]' }]);
+    const placed = box();
+    await screen.getByRole('button', { name: 'Пропустить', exact: true }).click();
+    await expect.element(screen.getByLabelText('Вопрос 3 из 3', { exact: true })).toBeVisible();
+    expect(box().left).toBe(placed.left); expect(box().top).toBe(placed.top);
+  } finally { await page.viewport(390, 844); }
+});
+
 test('открытый калькулятор глушит клавиши сессии только внутри себя', async () => {
   const { screen } = await boot([questionFixture('multiple_choice')]);
   const trigger = screen.getByRole('button', { name: 'Калькулятор', exact: true });

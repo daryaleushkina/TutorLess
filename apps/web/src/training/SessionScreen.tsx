@@ -191,7 +191,7 @@ function ActiveSession({ incoming }: { incoming: StoredTraining }) {
   const answered = overviewItems.filter((item) => item.answered).length;
   const flags = Object.values(s.training.answers).filter((answer) => answer.flagged).length;
   const questionContent = <div className={styles.questionLayout}>
-        <section className={styles.question} data-revealed={s.revealed}>
+        <section className={styles.question} data-revealed={s.revealed} data-calculator-avoid>
           {s.browsingPast && <p className={styles.pastNotice}>{text.previous_notice(s.position + 1, s.returnPosition + 1)}</p>}
           {s.checkMode && <div className={styles.questionTools}><button ref={overviewButton} className={styles.secondaryAction} aria-haspopup="dialog" onClick={() => { overviewFrom.current = s.position; s.setOverview(true); }}><Grid />{text.question_overview}</button><button className={styles.secondaryAction} disabled={s.busy} aria-label={s.flagged ? text.question_unflag : text.question_flag} aria-pressed={s.flagged} onClick={s.flag}><Flag filled={s.flagged} />{text.question_return}</button></div>}
           {s.revealed && <Verdict question={s.question} answer={s.answer} language={language} />}

@@ -195,7 +195,7 @@ export function SectionPart({ stored, part, now }: { stored: StoredMock; part: M
         primary={{ text: text.next, disabled: expired, onClick: () => position < total - 1 ? go(position + 1) : (flushDraft(), setReview(true)) }} />}
   </div></SessionFooter>;
   const content = <div className={`${training.questionLayout} ${training.examLayout}`}>
-    <section className={training.question}>
+    <section className={training.question} data-calculator-avoid>
       <p className={training.note}>{format?.instruction(question, dictionaries.en.training)}</p>
       <QuestionPrompt question={question} selection={selection} />
       <Options key={question.id} question={question} selection={selection} revealed={false} onSelect={select} onChange={(value) => { change(value); setExternalValue(undefined); }} externalValue={externalValue} />

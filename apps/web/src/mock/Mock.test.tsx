@@ -1,6 +1,6 @@
 import { onlineManager } from '@tanstack/react-query';
 import { describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { apiError, clickRecovering, fakeServer, holdNavigation, json, OPTIONS, QUOTA, renderApp, user, type Handler } from '../test/app';
 import { ESSAY_ID, evaluation, less } from '../test/essay';
 import { activePart, answer, ATTEMPT_ID, examQuestion, finishedPart, FORM_ID, items, mockAttempt, mockCatalog, mockResult, mockServer, pendingPart, review } from '../test/mock';
@@ -551,6 +551,26 @@ describe('X4–X5 — секция', () => {
     await expect.poll(() => server.sent.answers.at(-1)).toMatchObject({ position: 0, numericAnswer: { number: '42' } });
     await screen.getByRole('textbox', { name: 'Answer' }).fill('4.5');
     await expect.poll(() => server.sent.answers.at(-1)).toMatchObject({ numericAnswer: { number: '4.5' } });
+  });
+  test('Quant: окно калькулятора не закрывает вопрос — на широком экране справа от колонки, на ноутбуке в правом нижнем углу над кнопками (#141)', async () => {
+    const attempt = mockAttempt({ scope: 'quant', parts: [activePart('quant1'), pendingPart('quant2')] });
+    const server = mockServer(attempt);
+    await page.viewport(1600, 900);
+    try {
+      const { screen } = await boot({ path: `/exam/mock/${ATTEMPT_ID}`, stored: local(attempt), handlers: server.handlers });
+      await screen.getByRole('button', { name: 'Calculator', exact: true }).click();
+      const box = () => screen.getByRole('dialog', { name: 'Calculator' }).element().getBoundingClientRect();
+      const question = () => document.querySelector('main [data-calculator-avoid]')!.getBoundingClientRect();
+      const covers = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      await expect.poll(() => covers(box(), question())).toBe(false);
+      expect(box().left).toBeGreaterThanOrEqual(question().right);
+      // Ноутбук: места рядом с колонкой нет — окно у правого края экрана над панелью кнопок, начало условия открыто.
+      await page.viewport(1280, 800);
+      const footer = () => document.querySelector('footer[data-shell]')!.getBoundingClientRect();
+      await expect.poll(() => box().right).toBeCloseTo(1280 - 16, 0);
+      await expect.poll(() => box().bottom - footer().top).toBeCloseTo(-16, 0);
+      expect(box().top).toBeGreaterThan(question().top);
+    } finally { await page.viewport(390, 844); }
   });
   test('время вышло на вопросе — секция закрывается, ответы до конца засчитаны', async () => {
     const attempt = mockAttempt({ scope: 'quant', parts: [activePart('quant1', { remainingSeconds: 1 }), pendingPart('quant2')] });
