@@ -1,7 +1,8 @@
 import { ApiError } from '@greprep/api-client';
+import { QueryClient } from '@tanstack/react-query';
 import { expect, it } from 'vitest';
 import { dictionaries } from '../i18n/dict';
-import { essayErrorText, uncertainFailure } from './hooks';
+import { ESSAY_KEY, essayErrorText, essayResponses, uncertainFailure } from './hooks';
 
 const t = dictionaries.ru;
 const server = (code: string) => new ApiError('server', { status: 400, code, message: code });
@@ -30,4 +31,13 @@ it('после каких отказов оценка, может быть, ид
   expect(uncertainFailure(status('essay_scoring_unavailable', 503))).toBe(false);
   expect(uncertainFailure(status('essay_limit_reached', 403))).toBe(false);
   expect(uncertainFailure(status('essay_too_short', 422))).toBe(false);
+});
+
+it('ответы эссе в кэше считаются по одному, даже пришедшие в одну миллисекунду; эссе нет в кэше — ноль (#143)', () => {
+  const client = new QueryClient();
+  expect(essayResponses(client, 'owner', 'essay')).toBe(0);
+  client.setQueryData([ESSAY_KEY, 'owner', 'essay'], { revision: 4 }, { updatedAt: 1000 });
+  client.setQueryData([ESSAY_KEY, 'owner', 'essay'], { revision: 4 }, { updatedAt: 1000 });
+  expect(essayResponses(client, 'owner', 'essay')).toBe(2);
+  expect(essayResponses(client, 'owner', 'other')).toBe(0);
 });
