@@ -21,6 +21,8 @@ const OPERATORS = new Set<string>(['÷', '×', '−', '+', '√', '±', '(', ')'
 const localNumber = (value: string, locale: string) => locale === 'ru' ? value.replaceAll('.', ',') : value;
 /** В памяти не ноль — горит «M». Вне компонента: литерал 0n React Compiler не умеет (reactCompiler.test.ts). */
 const hasMemory = (state: CalculatorState) => state.memory.n !== 0n;
+/** Сдвиг указателя, после которого нажатие на заголовок становится перетаскиванием, пиксели (как TAP_SLOP схемы). */
+const DRAG_SLOP = 4;
 const gutterOf = (element: Element) => parseFloat(getComputedStyle(element).getPropertyValue('--space-16'));
 /** Размер без transform: во входной анимации окно ещё уменьшено, а место ему нужно полное (offset* округляет до целых). */
 function untransformed(element: HTMLElement) {
@@ -52,7 +54,7 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
   const dialog = useRef<HTMLDialogElement>(null);
   const fold = useRef<HTMLDivElement>(null);
   const updateCover = useRef<(() => void) | null>(null);
-  const drag = useRef<{ pointer: number; offset: Position } | null>(null);
+  const drag = useRef<{ pointer: number; offset: Position; start: Position } | null>(null);
   const positionRef = useRef(stored.position);
   // Окно переставил человек (перетаскиванием или кнопкой «к другому краю») — дальше оно само место не выбирает.
   const moved = useRef(stored.moved ?? false);
@@ -92,31 +94,35 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     const within = (place: Position): Position => ({ x: Math.max(gutter, Math.min(place.x, innerWidth - bounds.width - gutter)),
       y: Math.max(top, Math.min(place.y, bottom - bounds.height - gutter)) });
     const under = (header?.bottom ?? top) + gutter;
-    let { x, y } = within(desired ?? { x: right - bounds.width, y: under });
-    // Окно, поставленное само, не закрывает вопрос и рисунок (#141): сначала пустая половина рядом с вопросом, на широком
-    // экране — место справа от колонки, а если свободного места нет — правый нижний угол над кнопками: условие и рисунок
-    // видны, закрыт только правый край нижних вариантов (решение Даши 16.12.2026). Перетащенное человеком окно стоит, где
-    // его оставили.
-    if (avoid && !moved.current) {
-      const content = [...document.querySelectorAll('main [data-calculator-avoid]')].map((part) => part.getBoundingClientRect());
-      const covers = (place: Position) => content.some((part) => place.x < part.right && place.x + bounds.width > part.left
-        && place.y < part.bottom && place.y + bounds.height > part.top);
-      if (covers({ x, y })) {
-        const edge = innerWidth - gutter - bounds.width;
-        ({ x, y } = [{ x: right - bounds.width, y: under }, { x: edge, y: under }].map(within).find((place) => !covers(place))
-          ?? within({ x: edge, y: bottom - gutter - bounds.height }));
-      }
-    }
+    let place = within(desired ?? { x: right - bounds.width, y: under });
+    const over = (at: Position, rect: DOMRect) => at.x < rect.right && at.x + bounds.width > rect.left && at.y < rect.bottom && at.y + bounds.height > rect.top;
+    const content = [...document.querySelectorAll('main [data-calculator-avoid]')].map((part) => part.getBoundingClientRect());
+    // Окно, поставленное само, не закрывает вопрос и рисунок (#141). Перетащенное человеком стоит, где его оставили.
+    const covers = (at: Position) => !moved.current && content.some((part) => over(at, part));
     const fields = [...document.querySelectorAll('main input')].map((input) => input.getBoundingClientRect());
     const field = fields.length ? fields.reduce((a, b) => new DOMRect(Math.min(a.left, b.left), Math.min(a.top, b.top),
       Math.max(a.right, b.right) - Math.min(a.left, b.left), Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top))) : undefined;
-    if (avoid && field && x < field.right && x + bounds.width > field.left && y < field.bottom && y + bounds.height > field.top) {
-      // Открытое или переставленное окно не прячет поле ответа (у дроби — оба поля).
-      if (field.right + gutter + bounds.width <= innerWidth - gutter) x = field.right + gutter;
-      else if (field.left - gutter - bounds.width >= gutter) x = field.left - gutter - bounds.width;
-      else if (field.top - gutter - bounds.height >= top) y = field.top - gutter - bounds.height;
-      else y = Math.min(bottom - bounds.height - gutter, field.bottom + gutter);
+    const hides = (at: Position) => field !== undefined && over(at, field);
+    if (avoid && covers(place)) {
+      // Сначала пустая половина рядом с вопросом, на широком экране — место справа от колонки, а если свободного места
+      // нет — правый нижний угол над кнопками: условие и рисунок видны, закрыт только правый край нижних вариантов
+      // (решение Даши 16.12.2026).
+      const edge = innerWidth - gutter - bounds.width;
+      place = [{ x: right - bounds.width, y: under }, { x: edge, y: under }].map(within).find((at) => !covers(at) && !hides(at))
+        ?? within({ x: edge, y: bottom - gutter - bounds.height });
     }
+    if (avoid && field && hides(place)) {
+      // Окно не прячет поле ответа (у дроби — оба поля): справа от поля, слева, над ним или под ним — первое место, где
+      // окно, поставленное само, ещё и не ложится на вопрос; если такого нет — первое, где поле видно.
+      const beside = [
+        ...field.right + gutter + bounds.width <= innerWidth - gutter ? [{ x: field.right + gutter, y: place.y }] : [],
+        ...field.left - gutter - bounds.width >= gutter ? [{ x: field.left - gutter - bounds.width, y: place.y }] : [],
+        ...field.top - gutter - bounds.height >= top ? [{ x: place.x, y: field.top - gutter - bounds.height }] : [],
+        { x: place.x, y: Math.min(bottom - bounds.height - gutter, field.bottom + gutter) },
+      ];
+      place = beside.find((at) => !covers(at)) ?? beside[0]!;
+    }
+    const { x, y } = place;
     const position = { x, y };
     element.style.left = `${x}px`; element.style.top = `${y}px`;
     positionRef.current = position;
@@ -179,6 +185,9 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(dialog.current!);
+    // Панель с «Проверить» растёт (подсказка «Выберите ещё…»): окно над ней поднимается, а не заходит на неё.
+    const footer = document.querySelector('footer[data-shell]');
+    if (footer) observer.observe(footer);
     window.addEventListener('resize', fit);
     return () => { observer.disconnect(); window.removeEventListener('resize', fit); };
   }, [open, windowMode]);
@@ -233,11 +242,13 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     <div className={styles.heading} data-dragging={dragging} onPointerDown={(event) => {
       if (!windowMode || !event.isPrimary || event.button !== 0 || drag.current || event.target instanceof Element && event.target.closest('button')) return;
       const bounds = dialog.current!.getBoundingClientRect();
-      drag.current = { pointer: event.pointerId, offset: { x: event.clientX - bounds.left, y: event.clientY - bounds.top } };
+      drag.current = { pointer: event.pointerId, offset: { x: event.clientX - bounds.left, y: event.clientY - bounds.top }, start: { x: event.clientX, y: event.clientY } };
       event.currentTarget.setPointerCapture(event.pointerId); setDragging(true);
     }} onPointerMove={(event) => {
       const active = drag.current;
       if (active?.pointer !== event.pointerId) return;
+      // Рука дрогнула при нажатии на заголовок — это ещё не перетаскивание: окно не двигается и выбирает место само.
+      if (!moved.current && Math.hypot(event.clientX - active.start.x, event.clientY - active.start.y) < DRAG_SLOP) return;
       moved.current = true;
       moveTo({ x: event.clientX - active.offset.x, y: event.clientY - active.offset.y }, false);
     }} onPointerUp={(event) => {

@@ -159,14 +159,23 @@ test('RC: первый вопрос открывает текст, второй 
 });
 
 test('RC на узком: «Проверить» с вкладки «Текст» открывает «Вопрос» с вердиктом, проверенный первый вопрос — тоже с «Вопроса» (#124)', async () => {
+  // Длинное условие: панель вопроса листается, и прокрутка к вариантам осталась бы после «Проверить».
+  const long = { ...rc(), prompt: 'Synthetic reading question with a long stem that wraps. '.repeat(30) };
   const second = { ...rc(), id: '00000000-0000-4000-8000-000000000002' };
-  const { screen } = await boot([rc(), second]);
+  const { screen } = await boot([long, second]);
   const text = screen.getByRole('tab', { name: 'Текст', exact: true }), question = screen.getByRole('tab', { name: 'Вопрос', exact: true });
   await question.click(); await screen.getByRole('radio', { name: 'A word 0', exact: true }).click();
+  const panel = screen.getByRole('tabpanel', { name: 'Вопрос', exact: true }).element();
+  panel.scrollTop = panel.scrollHeight;
+  await expect.poll(() => panel.scrollTop).toBeGreaterThan(0);
   await text.click();
   await screen.getByRole('button', { name: 'Проверить', exact: true }).click();
   await expect.element(question).toHaveAttribute('aria-selected', 'true');
   await expect.element(screen.getByText('Верно.', { exact: true })).toBeVisible();
+  // Панель — сверху, вердикт в её видимой части.
+  await expect.poll(() => panel.scrollTop).toBe(0);
+  const verdict = screen.getByText('Верно.', { exact: true }).element().getBoundingClientRect(), view = panel.getBoundingClientRect();
+  expect(verdict.top).toBeGreaterThanOrEqual(view.top); expect(verdict.bottom).toBeLessThanOrEqual(view.bottom);
   await screen.getByRole('button', { name: 'Дальше', exact: true }).click();
   await screen.getByRole('button', { name: 'Предыдущий вопрос', exact: true }).click();
   await expect.element(screen.getByText('Верно.', { exact: true })).toBeVisible();

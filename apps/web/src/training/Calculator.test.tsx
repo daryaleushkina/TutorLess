@@ -99,36 +99,68 @@ test('ошибка, пустой дисплей, live только для рез
 });
 
 // Калькулятор немодальный: открытое окно справа не должно отключать клавиши вопроса слева.
+const figure = { id: 'synthetic', kind: 'bar' as const, title: 'Synthetic data', xLabel: 'Day', yLabel: 'Orders', unit: 'orders',
+  categories: ['Monday', 'Tuesday', 'Wednesday'], series: [{ id: 'east', label: 'East', values: [12, 18, 30] }], description: 'East: Monday 12, Tuesday 18, Wednesday 30 orders.' };
+// У каждого вопроса свой id: эффект калькулятора по questionId иначе не срабатывает, и тест проверял бы не его.
+const quant = (n: number, over: Partial<Question> = {}): Question => ({ ...questionFixture('multiple_choice'), section: 'quant', id: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`, ...over });
+const covers = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+const footerTop = () => document.querySelector('footer[data-shell]')!.getBoundingClientRect().top;
+
 test('окно калькулятора само не ложится на вопрос и рисунок: без места — в правый нижний угол над кнопками, перетащенное стоит на месте (#141)', async () => {
-  const figure = { id: 'synthetic', kind: 'bar' as const, title: 'Synthetic data', xLabel: 'Day', yLabel: 'Orders', unit: 'orders',
-    categories: ['Monday', 'Tuesday', 'Wednesday'], series: [{ id: 'east', label: 'East', values: [12, 18, 30] }], description: 'East: Monday 12, Tuesday 18, Wednesday 30 orders.' };
-  const chart: Question = { ...questionFixture('multiple_choice'), section: 'quant', figure };
   await page.viewport(1280, 800);
   try {
-    const { screen } = await boot([chart, number(), chart], true);
+    // Высота окна у всех трёх одна (переноса в ответ нет): переставляет его именно смена вопроса.
+    const { screen } = await boot([quant(1), quant(2, { figure }), quant(3)], true);
     await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
     const dialog = screen.getByRole('dialog', { name: 'Калькулятор' });
     const box = () => dialog.element().getBoundingClientRect();
-    const covers = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
     const parts = () => [...document.querySelectorAll('main [data-calculator-avoid]')].map((part) => part.getBoundingClientRect());
-    const footer = () => document.querySelector('footer[data-shell]')!.getBoundingClientRect();
-    // Рисунок слева, вопрос справа — свободного места нет: окно в правом нижнем углу, рисунок и условие открыты.
+    // Вопрос без рисунка — слева: окно в пустой правой половине ничего не закрывает.
+    await expect.poll(() => parts().length > 0 && !parts().some((part) => covers(box(), part))).toBe(true);
+    // Рисунок слева, вопрос справа — свободного места нет: окно уходит в правый нижний угол, рисунок и условие открыты.
+    await screen.getByRole('button', { name: 'Пропустить', exact: true }).click();
+    await expect.element(screen.getByRole('figure', { name: figure.description })).toBeVisible();
     await expect.poll(() => box().right).toBeCloseTo(1280 - 16, 0);
-    await expect.poll(() => box().bottom - footer().top).toBeCloseTo(-16, 0);
+    await expect.poll(() => box().bottom - footerTop()).toBeCloseTo(-16, 0);
     expect(covers(box(), document.querySelector('main figure')!.getBoundingClientRect())).toBe(false);
     expect(covers(box(), screen.getByText(/Fixture/).first().element().getBoundingClientRect())).toBe(false);
-    // Вопрос без рисунка: окно, поставленное само, на нём ничего не закрывает.
-    await screen.getByRole('button', { name: 'Пропустить', exact: true }).click();
-    await expect.element(screen.getByLabelText('Вопрос 2 из 3', { exact: true })).toBeVisible();
-    await expect.poll(() => parts().some((part) => covers(box(), part))).toBe(false);
     // Перетащенное человеком окно остаётся там, где его оставили, и на следующем вопросе.
     const heading = dialog.element().querySelector('h2')!.getBoundingClientRect();
     await userEvent.pointer([{ keys: '[MouseLeft>]', coords: { x: heading.left + 10, y: heading.top + 5 } },
       { coords: { x: heading.left - 690, y: heading.top + 5 } }, { keys: '[/MouseLeft]' }]);
     const placed = box();
+    expect(placed.left).toBeLessThan(600);
     await screen.getByRole('button', { name: 'Пропустить', exact: true }).click();
     await expect.element(screen.getByLabelText('Вопрос 3 из 3', { exact: true })).toBeVisible();
-    expect(box().left).toBe(placed.left); expect(box().top).toBe(placed.top);
+    expect(box().left).toBeCloseTo(placed.left, 0); expect(box().top).toBeCloseTo(placed.top, 0);
+  } finally { await page.viewport(390, 844); }
+});
+
+test('узкое окно сайта: угол закрыл бы поле ответа — окно уходит с поля, поле видно (#141)', async () => {
+  await page.viewport(1000, 800);
+  try {
+    const { screen } = await boot([{ ...number(), section: 'quant', figure }]);
+    await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+    const box = () => screen.getByRole('dialog', { name: 'Калькулятор' }).element().getBoundingClientRect();
+    const field = () => screen.getByRole('textbox', { name: 'Ответ', exact: true }).element().getBoundingClientRect();
+    await expect.poll(() => box().width > 0 && !covers(box(), field())).toBe(true);
+    expect(box().left).toBeGreaterThanOrEqual(16); expect(box().right).toBeLessThanOrEqual(1000 - 16);
+  } finally { await page.viewport(390, 844); }
+});
+
+test('окно в углу поднимается, когда растёт панель кнопок: подсказка «Выберите ещё…» не уходит под него (#141)', async () => {
+  await page.viewport(1280, 800);
+  try {
+    const multi = quant(1, { ...questionFixture('multiple_choice_multi'), section: 'quant', id: '00000000-0000-4000-8000-000000000101', selectCount: 2, answer: ['A', 'C'], figure });
+    const { screen } = await boot([multi]);
+    await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+    const box = () => screen.getByRole('dialog', { name: 'Калькулятор' }).element().getBoundingClientRect();
+    await expect.poll(() => box().bottom - footerTop()).toBeCloseTo(-16, 0);
+    const before = footerTop();
+    await screen.getByRole('checkbox', { name: 'A word 0' }).click();
+    await expect.element(screen.getByText('Выберите ещё 1 ответ', { exact: true })).toBeVisible();
+    expect(footerTop()).toBeLessThan(before - 16);
+    await expect.poll(() => box().bottom - footerTop()).toBeCloseTo(-16, 0);
   } finally { await page.viewport(390, 844); }
 });
 

@@ -36,14 +36,24 @@ export function PassageQuestion({ question, first, revealed = false, children }:
   // объявляет (в скрытой не объявил бы). «Проверить», нажатое на вкладке «Текст», открывает «Вопрос» с вердиктом (#124,
   // решение Даши 15.12.2026; так же Android и Apple).
   const [shown, setShown] = useState({ id: question.id, revealed });
+  // Сколько раз «Проверить» увело с вкладки «Текст»: панель вопроса тогда поднимается к вердикту (эффект ниже).
+  const [rises, setRises] = useState(0);
   if (shown.id !== question.id || shown.revealed !== revealed) {
     setShown({ id: question.id, revealed });
     if (shown.id !== question.id) setTab(opening(first, revealed));
-    else if (revealed) setTab('question');
+    else if (revealed) {
+      if (tab === 'text') setRises(rises + 1);
+      setTab('question');
+    }
   }
   const id = useId();
   const textPanel = useRef<HTMLDivElement>(null);
   const questionPanel = useRef<HTMLDivElement>(null);
+  // На узком экране панель вопроса, открытая «Проверить», — сверху, с вердиктом: прокрутка, оставшаяся от чтения вариантов,
+  // увела бы его за верхний край. На широком колонки видны обе и прокрутку вопроса не трогаем. 900 — layout.breakpoint-wide.
+  useLayoutEffect(() => {
+    if (rises && questionPanel.current && !matchMedia('(min-width: 900px)').matches) questionPanel.current.scrollTop = 0;
+  }, [rises]);
   const scrolledFor = useRef(question.id);
   useLayoutEffect(() => {
     // Новый вопрос отрывка — с начала своей панели; место в тексте остаётся.
@@ -63,7 +73,7 @@ export function PassageQuestion({ question, first, revealed = false, children }:
         }}>{value === 'text' ? t.training.passage_text : t.training.passage_question}</button>)}
     </div>
     <div className={styles.rcColumns}>
-      <div ref={textPanel} id={`${id}-text`} className={styles.rcText} role="tabpanel" aria-labelledby={`${id}-text-tab`} tabIndex={0} data-viewport-scroll><Passage question={question} /></div>
+      <div ref={textPanel} id={`${id}-text`} className={styles.rcText} data-calculator-avoid role="tabpanel" aria-labelledby={`${id}-text-tab`} tabIndex={0} data-viewport-scroll><Passage question={question} /></div>
       <div ref={questionPanel} id={`${id}-question`} className={styles.rcQuestion} role="tabpanel" aria-labelledby={`${id}-question-tab`} tabIndex={0} data-viewport-scroll>{children}</div>
     </div>
   </div>;
