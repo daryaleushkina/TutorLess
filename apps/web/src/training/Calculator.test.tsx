@@ -111,6 +111,9 @@ async function calculatorWindow(viewport: [number, number], questions: Question[
   try {
     const { screen } = await boot(questions, check);
     await screen.getByRole('button', { name: 'Калькулятор', exact: true }).click();
+    // Окно появляется увеличением: место замеряется после него, а не на кадре, где окно ещё уменьшено.
+    const dialog = screen.getByRole('dialog', { name: 'Калькулятор' }).element();
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
     await run({ screen, box: () => screen.getByRole('dialog', { name: 'Калькулятор' }).element().getBoundingClientRect(),
       field: () => screen.getByRole('textbox', { name: 'Ответ', exact: true }).element().getBoundingClientRect() });
   } finally { await page.viewport(390, 844); }
@@ -142,6 +145,17 @@ test('окно калькулятора само не ложится на воп
 test('узкое окно сайта: угол закрыл бы поле ответа — окно уходит с поля, поле видно (#141)', () => calculatorWindow([1000, 800], [{ ...number(), section: 'quant', figure }], false, async ({ box, field }) => {
   await expect.poll(() => box().width > 0 && !covers(box(), field())).toBe(true);
   expect(box().left).toBeGreaterThanOrEqual(16); expect(box().right).toBeLessThanOrEqual(1000 - 16);
+}));
+
+test('«Переставить окно к другому краю» двигает окно с первого нажатия, даже когда одна сторона закрыла бы поле (#144)', () => calculatorWindow([1000, 800], [{ ...number(), section: 'quant', figure }], false, async ({ screen, box, field }) => {
+  await expect.poll(() => box().width > 0 && !covers(box(), field())).toBe(true);
+  const swap = screen.getByRole('button', { name: 'Переставить окно к другому краю', exact: true });
+  for (let press = 0; press < 3; press++) {
+    const before = box().left;
+    await swap.click();
+    await expect.poll(() => Math.abs(box().left - before)).toBeGreaterThan(1);
+    expect(covers(box(), field())).toBe(false);
+  }
 }));
 
 const table = { ...figure, kind: 'table' as const, categories: Array.from({ length: 30 }, (_, i) => `Day ${i + 1}`),

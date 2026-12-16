@@ -128,6 +128,13 @@ export function essayVanished(client: QueryClient, owner: string, id: string): v
   void client.invalidateQueries({ queryKey: [ESSAYS_KEY, owner] });
 }
 
+/**
+ * Сколько ответов с эссе легло в кэш. Новый ответ узнаётся по счётчику, а не по dataUpdatedAt: у того миллисекунды, и два
+ * ответа подряд в одну миллисекунду выглядят одним — экран открытия ждал второй ответ, уже пришедший, вечно (#143).
+ */
+export const essayResponses = (client: QueryClient, owner: string, id: string): number =>
+  client.getQueryState([ESSAY_KEY, owner, id])?.dataUpdateCount ?? 0;
+
 /** Последний ответ сервера об этом эссе — «его нет» (кэш запроса эссе). */
 export const essayGoneInCache = (client: QueryClient, owner: string, id: string): boolean =>
   isEssayGone(client.getQueryState([ESSAY_KEY, owner, id])?.error);

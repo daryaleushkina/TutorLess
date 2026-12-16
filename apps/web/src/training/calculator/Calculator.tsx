@@ -25,6 +25,7 @@ const hasMemory = (state: CalculatorState) => state.memory.n !== 0n;
 const DRAG_SLOP = 4;
 const gutterOf = (element: Element) => parseFloat(getComputedStyle(element).getPropertyValue('--space-16'));
 type Size = { width: number; height: number };
+type Side = 'left' | 'right';
 const overlaps = (at: Position, size: Size, rect: DOMRect) => at.x < rect.right && at.x + size.width > rect.left && at.y < rect.bottom && at.y + size.height > rect.top;
 /** Окно на этом месте легло бы на вопрос, рисунок или текст ([data-calculator-avoid], #141). */
 const overContent = (at: Position, size: Size) => [...document.querySelectorAll('main [data-calculator-avoid]')]
@@ -63,7 +64,7 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
   const positionRef = useRef(stored.position);
   // Окно переставил человек (перетаскиванием или кнопкой «к другому краю») — дальше оно само место не выбирает.
   const moved = useRef(stored.moved ?? false);
-  const side = useRef<'left' | 'right' | null>(null);
+  const side = useRef<Side | null>(null);
   const reasonId = useId();
   const state = stored.calculator;
   // Ошибка на дисплее — словом ERROR, как на экзамене; что случилось — строкой выше.
@@ -86,8 +87,8 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     media.addEventListener('change', changed);
     return () => media.removeEventListener('change', changed);
   }, []);
-  /** Окно — в пределах экрана и над панелью действий; без avoid (перетаскивание) — ровно туда, куда тянут. */
-  const moveTo = (desired?: Position, avoid = true) => {
+  /** Место окна — в пределах экрана и над панелью действий; без avoid (перетаскивание) — ровно туда, куда тянут. */
+  const placeOf = (desired?: Position, avoid = true): Position => {
     const element = dialog.current!;
     const gutter = gutterOf(element);
     const top = Math.max(gutter, parseFloat(getComputedStyle(element).getPropertyValue('--app-inset-top')) || 0);
@@ -126,7 +127,12 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
       ];
       place = beside.find((at) => !covers(at)) ?? beside[0]!;
     }
-    const { x, y } = place;
+    return place;
+  };
+  const moveTo = (desired?: Position, avoid = true) => {
+    const element = dialog.current!;
+    const bounds = untransformed(element);
+    const { x, y } = placeOf(desired, avoid);
     const position = { x, y };
     element.style.left = `${x}px`; element.style.top = `${y}px`;
     // Окно возникает и уходит от ближайшей к кнопке калькулятора точки своего края: и в углу над кнопками, а не только
@@ -149,13 +155,21 @@ export function Calculator({ sessionId, questionId, open, onClose, onTransfer }:
     const header = document.querySelector('main header')?.getBoundingClientRect();
     // Сторона запоминается: обход поля может сдвинуть «левое» окно в правую половину, и по центру его не узнать.
     // После перетаскивания стороны нет — тогда к противоположной половине экрана.
-    const next = side.current ? side.current === 'right' ? 'left' : 'right' : bounds.left + bounds.width / 2 < innerWidth / 2 ? 'right' : 'left';
-    side.current = next;
+    const next: Side = side.current ? side.current === 'right' ? 'left' : 'right' : bounds.left + bounds.width / 2 < innerWidth / 2 ? 'right' : 'left';
     moved.current = true;
     // К краю колонки, а если там окно легло бы на вопрос, а у края экрана свободно (широкий экран) — к краю экрана.
-    const edges = next === 'right' ? [Math.min(innerWidth - gutter, header?.right ?? innerWidth - gutter) - bounds.width, innerWidth - gutter - bounds.width]
-      : [header?.left ?? gutter, gutter];
-    moveTo({ x: edges.find((x) => !overContent({ x, y: bounds.top }, bounds)) ?? edges[0]!, y: bounds.top });
+    const target = (to: Side): Position => {
+      const edges = to === 'right' ? [Math.min(innerWidth - gutter, header?.right ?? innerWidth - gutter) - bounds.width, innerWidth - gutter - bounds.width]
+        : [header?.left ?? gutter, gutter];
+      return { x: edges.find((x) => !overContent({ x, y: bounds.top }, bounds)) ?? edges[0]!, y: bounds.top };
+    };
+    // Сторона, где окно закрыло бы поле ответа, пропускается: обход поля вернул бы его на прежнее место, и нажатие ничего
+    // бы не сделало (#144). Каждое нажатие двигает окно, пока есть куда.
+    const stays = (at: Position) => Math.abs(at.x - bounds.left) < 1 && Math.abs(at.y - bounds.top) < 1;
+    const options: Side[] = [next, next === 'right' ? 'left' : 'right'];
+    const to = options.find((option) => !stays(placeOf(target(option)))) ?? next;
+    side.current = to;
+    moveTo(target(to));
   };
   const layout = useRef(moveTo);
   useLayoutEffect(() => { layout.current = moveTo; });

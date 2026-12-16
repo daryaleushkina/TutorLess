@@ -877,6 +877,8 @@ describe('X9 — два устройства: условная запись и �
     expect(reads()).toBe(2);
   });
   test('сервер и после перечитывания старее (откатили) — в поле его текст, отметка стёрта', async () => {
+    // Оба ответа — в одну миллисекунду (#143): так бывает под нагрузкой, а новый ответ всё равно должен узнаваться.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-16T12:00:00Z'));
     const { handlers, reads, stub } = acceptedFive((server) => [older(server)]);
     const { screen } = await boot(`/exam/essay/${ESSAY_ID}`, handlers);
     await expect.element(field(screen)).toHaveValue('');

@@ -22,7 +22,7 @@ import training from '../training/Training.module.css';
 import { useOnline } from '../useOnline';
 import { essayDrafts, openDraft } from './drafts';
 import { holdEditorLock, saveDraft } from './save';
-import { applyEssay, day, ESSAY_KEY, essayGoneInCache, essayVanished, fetchEssay, isEssayGone, removeEssay, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
+import { applyEssay, day, ESSAY_KEY, essayGoneInCache, essayResponses, essayVanished, fetchEssay, isEssayGone, removeEssay, uncertainFailure, useEssay, useEssayError, useEssays, useEssayWait } from './hooks';
 import { bandText, countWords, marks, MAX_BODY, MIN_WORDS, minutesSince, nextSavedAt, oneParagraph, paragraphs, sameText, secondsLeft, wordDiff, type Mark, SCORING_DEADLINE_MS } from './rules';
 import styles from './Essay.module.css';
 import { isNetworkError, isOffline } from '../offline';
@@ -65,17 +65,19 @@ export function EssayScreen() {
   // верить ему и стереть ровно ту отметку. Перечитать не вышло (сеть, 5xx) — отказ с повтором, отметка остаётся. Только
   // при открытии: идущее письмо отметка не сбивает — его же версия приходит в кэш сразу за ней (settle).
   const accepted = essayDrafts.acceptedRevision(owner, essayId);
+  const client = useQueryClient();
   const [checked, setChecked] = useState(false);
-  const [recheck, setRecheck] = useState<{ accepted: number; since: number }>();
+  // Перечитывание: для какой отметки и сколько ответов было в кэше, когда оно началось (essayResponses, #143).
+  const [recheck, setRecheck] = useState<{ accepted: number; responses: number }>();
   const fresh = essay.isFetchedAfterMount && essay.data !== undefined;
   const revisionNow = essay.data?.revision;
   const behind = !checked && accepted !== undefined && revisionNow !== undefined && accepted > revisionNow;
   useEffect(() => {
     if (checked || !fresh || essay.fetchStatus !== 'idle') return;
     if (!behind) setChecked(true);
-    else if (recheck?.accepted !== accepted) { setRecheck({ accepted: accepted!, since: essay.dataUpdatedAt }); void essay.refetch(); }
-    else if (essay.dataUpdatedAt > recheck.since) { essayDrafts.forgetAccepted(owner, essayId, recheck.accepted); setChecked(true); }
-  }, [checked, fresh, behind, recheck, accepted, essay, owner, essayId]);
+    else if (recheck?.accepted !== accepted) { setRecheck({ accepted: accepted!, responses: essayResponses(client, owner, essayId) }); void essay.refetch(); }
+    else if (essayResponses(client, owner, essayId) > recheck.responses) { essayDrafts.forgetAccepted(owner, essayId, recheck.accepted); setChecked(true); }
+  }, [checked, fresh, behind, recheck, accepted, essay, client, owner, essayId]);
   const data = !gone && !behind && (essay.isFetchedAfterMount || !online || essay.fetchStatus === 'paused') ? essay.data : undefined;
   if (data?.evaluation) return <ScoreView key={data.id} essay={data} evaluation={data.evaluation} close={close} />;
   if (data) return <WriteView key={data.id} essay={data} fresh={essay.isFetchedAfterMount} close={close} />;
