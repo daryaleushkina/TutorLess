@@ -56,7 +56,9 @@
    ширину, при которой рядом с закреплённым входят только целые столбцы (--figure-column), длинный заголовок числа
    переносится вровень с числами. Замер наименьшей ширины (data-measuring) — заголовок по самому длинному слову, число
    одной строкой, таблица не растянута на рамку. */
-.scroll thead th:not(:first-child) { text-wrap: balance; vertical-align: bottom; }
+/* Шапка — по низу: «Day» вровень с последней строкой заголовков чисел (обзор интерфейса #133). */
+.scroll thead th { vertical-align: bottom; }
+.scroll thead th:not(:first-child) { text-wrap: balance; }
 .scroll thead th:not(:first-child), .scroll td { width: var(--figure-column, auto); }
 .scroll[data-measuring] table { min-width: 0; }
 .scroll[data-measuring] thead th:not(:first-child), .scroll[data-measuring] td { width: 1px; max-width: none; }

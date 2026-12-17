@@ -32,6 +32,7 @@ import dev.greprepapp.app.testing.Fixtures
 import dev.greprepapp.app.testing.ManualTicker
 import dev.greprepapp.app.testing.MutableClock
 import dev.greprepapp.app.testing.NightModeResetRule
+import dev.greprepapp.app.testing.assertShownText
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -169,7 +170,7 @@ class TrainingFlowTest {
 
         // Неверно: вердикт, ключ, второй уровень и английский.
         answerPractice("C")
-        compose.onNodeWithTag("explanation.verdict").assertTextEquals("Неверно. Верный ответ — equivocal.")
+        compose.onNodeWithTag("explanation.verdict").assertShownText("Неверно. Верный ответ — equivocal.")
         click("explanation.whyNotToggle")
         compose.onNodeWithText("исчерпывающий", substring = true).assertIsDisplayed()
         compose.onNodeWithText("EN").performClick()

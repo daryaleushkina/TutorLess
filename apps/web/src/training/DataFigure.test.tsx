@@ -386,8 +386,10 @@ test('окно таблицы — закреплённый столбец и ц�
   const right = () => scroll.getBoundingClientRect().right;
   const wholeAtEdge = () => dataHeads(view.container).some((cell) => Math.abs(cell.getBoundingClientRect().right - right()) < 1);
   await expect.poll(wholeAtEdge).toBe(true);
-  // Столбцы растянуты поровну на всё место рядом с закреплённым: пустой полосы у края окна нет.
-  expect(frameOf(scroll).getBoundingClientRect().right - right()).toBeLessThan(1);
+  // Столбцы растянуты поровну на всё место рядом с закреплённым: пустой полосы у края окна нет — только остаток целых
+  // пикселей, меньше числа видимых столбцов.
+  const visible = dataHeads(view.container).filter((cell) => cell.getBoundingClientRect().right <= right() + 1).length;
+  expect(frameOf(scroll).getBoundingClientRect().right - right()).toBeLessThan(visible);
   for (const start of columnStarts(scroll)) {
     scroll.scrollLeft = start;
     await expect.poll(wholeAtEdge, { timeout: 2000 }).toBe(true);
@@ -402,6 +404,75 @@ test('под таблицей — сколько столбцов слева и 
   scroll.scrollLeft = scroll.scrollWidth;
   await expect.element(view.getByText(/слева$/)).toBeVisible();
   await expect.poll(() => view.container.textContent).not.toMatch(/ещё \d+\sстолбц/);
+});
+
+// Внешнее ревью: подпись «← N слева» меняется при прокрутке и перерисовывает рисунок — замер столбцов (принудительная
+// раскладка всей таблицы) от этого не повторяется, только от данных, ширины рамки и шрифта.
+test('прокрутка таблицы не перемеряет её столбцы', async () => {
+  const view = await render(<div style={{ width: 500 }}><DataFigure figure={parcels()} /></div>);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  await expect.element(view.getByText(/^ещё \d+\sстолбц/)).toBeVisible();
+  let measured = 0;
+  const watch = new MutationObserver((records) => { measured += records.filter((record) => record.attributeName === 'data-measuring').length; });
+  watch.observe(scroll, { attributes: true });
+  // Сначала раскладка устаивается (догрузка шрифта меняет ширины, и подгонка честно сходится за пару проходов).
+  const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  await expect.poll(async () => { measured = 0; await frames(); await frames(); return measured; }).toBe(0);
+  for (const start of columnStarts(scroll).slice(1)) {
+    scroll.scrollLeft = start;
+    await expect.element(view.getByText(/слева$/)).toBeVisible();
+  }
+  watch.disconnect();
+  expect(measured, 'включений замера при прокрутке').toBe(0);
+});
+
+// Внешнее ревью: рядом с закреплённым нет места и для одного наименьшего столбца (96 px) — окно из целых столбцов
+// невозможно, таблица листается своей раскладкой, без подписи с неверными счётчиками.
+test('рамка уже двух наименьших столбцов — своя раскладка без окна и подписи', async () => {
+  const view = await render(<div style={{ width: 200 }}><DataFigure figure={parcels()} /></div>);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  await expect.poll(() => scroll.scrollWidth > scroll.clientWidth).toBe(true);
+  expect(view.container.textContent).not.toMatch(/столбц|слева/);
+  const cells = dataHeads(view.container).map((cell) => cell.getBoundingClientRect().width);
+  expect(Math.min(...cells), `ширины ${cells}`).toBeGreaterThanOrEqual(95);
+});
+
+// Обзор интерфейса #133: заголовок числа переносится в 2–3 строки, не больше (решение Даши) — настоящий заголовок пакета
+// на телефоне уходил в четыре; и вся шапка стоит по низу: «Day» — вровень с последней строкой заголовков чисел.
+const books = (): Figure => ({ ...wideTable(), series: Array.from({ length: 4 }, (_, i) => ({ id: String(i), label: `Books loaned in ${2020 + i} (thousands)`, values: figure.categories.map(() => 100 + i) })) });
+const textBox = (cell: Element) => { const range = document.createRange(); range.selectNodeContents(cell); return range.getBoundingClientRect(); };
+
+// Подгонка столбцов меняет размеры наблюдаемых узлов (таблица, рамка): замер прямо в отклике ResizeObserver давал
+// «ResizeObserver loop completed with undelivered notifications» при сужении рамки и догрузке шрифта на телефоне (e2e #133).
+test('сужение рамки перемеряет таблицу без ошибки ResizeObserver', async () => {
+  const frames = (count: number) => new Promise<void>((resolve) => { const step = (left: number) => left ? requestAnimationFrame(() => step(left - 1)) : resolve(); step(count); });
+  // Длинные заголовки: от ширины столбца меняется число их строк, а с ним высота таблицы и рамки.
+  const depots: Figure = { ...wideTable(), series: Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: `Depot ${i + 1} — weekly parcels`, values: figure.categories.map(() => i * 5) })) };
+  const view = await render(<div data-testid="width" style={{ width: 360 }}><DataFigure figure={depots} /></div>);
+  await document.fonts.ready;
+  await frames(5);
+  const errors: string[] = [];
+  const onError = (event: ErrorEvent) => { errors.push(event.message); };
+  window.addEventListener('error', onError);
+  const box = view.container.querySelector<HTMLElement>('[data-testid="width"]')!;
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  const before = scroll.style.getPropertyValue('--figure-column');
+  try {
+    for (const width of [330, 300, 280, 260, 240, 300, 360]) { box.style.width = `${width}px`; await frames(3); }
+  } finally { window.removeEventListener('error', onError); }
+  expect(errors).toEqual([]);
+  // Замер всё ещё идёт: на прежней ширине — прежние столбцы.
+  expect(scroll.style.getPropertyValue('--figure-column')).toBe(before);
+});
+
+test('заголовок числа — не больше трёх строк, и шапка стоит по низу', async () => {
+  const view = await render(<div style={{ width: 360 }}><DataFigure figure={books()} /></div>);
+  const heads = dataHeads(view.container);
+  await expect.poll(() => heads[0]!.getBoundingClientRect().width).toBeGreaterThan(0);
+  const line = Number.parseFloat(getComputedStyle(heads[0]!).lineHeight);
+  await expect.poll(() => Math.max(...heads.map((cell) => Math.round(textBox(cell).height / line)))).toBeLessThanOrEqual(3);
+  const day = view.container.querySelector('thead th')!;
+  expect(Math.abs(textBox(day).bottom - textBox(heads[0]!).bottom), '«Day» вровень с низом заголовков').toBeLessThan(1);
 });
 
 test('числовой столбец не шире видимого рядом с закреплённым: длинное число видно целиком', async () => {

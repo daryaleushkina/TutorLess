@@ -18,18 +18,19 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.greprepapp.api.models.DataFigure
 import dev.greprepapp.api.models.DataSeries
 import dev.greprepapp.app.testing.createAppComposeRule
+import dev.greprepapp.app.testing.hasShownText
 import dev.greprepapp.design.GpTheme
 import greprep.design.GpLightColors
 import org.junit.Assert.assertEquals
@@ -75,10 +76,10 @@ class DataFigureTest {
     // Ячейка таблицы — один узел с текстом и координатами, заголовки — заголовками; рамка по ширине — без подписи прокрутки.
     @Test fun tableCellsCarryTheirPosition() {
         compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.parcelsTable) } }
-        val cell = compose.onNode(hasText("24") and hasTestTag("figure.cell")).fetchSemanticsNode().config
+        val cell = compose.onNode(hasShownText("24") and hasTestTag("figure.cell")).fetchSemanticsNode().config
         val position = cell[SemanticsProperties.CollectionItemInfo]
         assertEquals(listOf(2, 1), listOf(position.rowIndex, position.columnIndex))
-        val header = compose.onNode(hasText("Tuesday") and hasTestTag("figure.cell")).fetchSemanticsNode().config
+        val header = compose.onNode(hasShownText("Tuesday") and hasTestTag("figure.cell")).fetchSemanticsNode().config
         assertTrue(header.contains(SemanticsProperties.Heading))
         val scroll = compose.onNodeWithTag("figure.scroll").fetchSemanticsNode().config
         assertEquals(null, scroll.getOrNull(SemanticsProperties.ContentDescription))
@@ -129,7 +130,7 @@ class DataFigureTest {
 
         fun left(text: String) =
             compose
-                .onNode(hasText(text) and hasTestTag("figure.cell"))
+                .onNode(hasShownText(text) and hasTestTag("figure.cell"))
                 .fetchSemanticsNode()
                 .positionInRoot.x // без обрезки рамкой: ушедшая за край ячейка сохраняет своё место
         val frame =
@@ -150,14 +151,19 @@ class DataFigureTest {
 
     // #133 (решение Даши 16.12.2026, вариант C): у края рамки не бывает обрезанного столбца — «−10» читался как «−1».
     // Длинные заголовки чисел переносятся, столбцы данных одной ширины, окно — закреплённый столбец и целые столбцы.
-    private fun tableCell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+    private fun tableCell(text: String) = compose.onNode(hasShownText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
 
     @Test fun tableDataColumnsShareOneWidthAndLongHeadersWrap() {
-        compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
+        // Ширина колонки сессии на телефоне: 411 dp минус поля 2 × 20.
+        compose.setContent { GpTheme(darkTheme = false) { Box(Modifier.width(371.dp)) { DataFigureCard(Q.wideTable) } } }
         val widths = Q.wideTable.series.map { tableCell(it.label).size.width }
         assertEquals("ширины столбцов $widths", 1, widths.distinct().size)
         val header = tableCell(Q.wideTable.series[0].label).size.height
         assertTrue("заголовок $header в несколько строк", header > tableCell("Monday").size.height * 1.5f)
+        // Заголовок переносится в 2–3 строки, а не держит столбец широким: на телефоне рядом с «Day» два столбца.
+        val window = compose.onNodeWithTag("figure.scroll").fetchSemanticsNode().let { it.positionInRoot.x + it.size.width }
+        val whole = Q.wideTable.series.count { tableCell(it.label).let { cell -> cell.positionInRoot.x + cell.size.width } <= window + 1f }
+        assertTrue("целых столбцов в окне: $whole", whole >= 2)
     }
 
     @Test fun theTableWindowShowsOnlyWholeColumnsAtEveryStop() {
@@ -195,12 +201,46 @@ class DataFigureTest {
         assertTrue("подпись в конце «${text()}»", "слева" in text() && "ещё" !in text())
     }
 
+    // Обзор интерфейса #133: заголовок числа переносится в 2–3 строки, не больше (решение Даши) — настоящий заголовок пакета
+    // на телефоне уходил в четыре; и вся шапка стоит по низу: «Day» — вровень с последней строкой заголовков чисел.
+    @Test fun aNumberHeaderTakesAtMostThreeLinesAndTheHeadSitsAtTheBottom() {
+        val books =
+            Q.wideTable.copy(
+                series =
+                    (0 until 4).map {
+                        DataSeries(
+                            "b$it",
+                            "Books loaned in ${2020 + it} (thousands)",
+                            listOf(100.0 + it, 101.0, 102.0),
+                        )
+                    },
+            )
+        compose.setContent { GpTheme(darkTheme = false) { Box(Modifier.width(360.dp)) { DataFigureCard(books) } } }
+
+        fun layout(text: String): TextLayoutResult {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNode(hasShownText(text) and hasTestTag("figure.cell")).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                it(layouts)
+            }
+            return layouts.single()
+        }
+        books.series.forEach { assertTrue("${it.label}: ${layout(it.label).lineCount} строк", layout(it.label).lineCount <= 3) }
+
+        // Низ строки текста, а не ячейки: узлы текста в неслитом дереве, ячейки шапки одной высоты.
+        fun textBottom(text: String) =
+            compose
+                .onNode(hasShownText(text) and !hasTestTag("figure.cell"), useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .boundsInRoot.bottom
+        assertEquals("низ «Day» против низа заголовка", textBottom(books.series[0].label), textBottom("Day"), 1f)
+    }
+
     // Решение Даши 15.12.2026: прокрутка таблицы прилипает к началам столбцов — после броска, после стрелки и в крайнем
     // положении столбец встаёт ровно за закреплённым, а не наполовину под ним.
     @Test fun tableScrollingStopsAtColumnStarts() {
         compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
 
-        fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+        fun cell(text: String) = compose.onNode(hasShownText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
         val pinnedRight = cell("Day").positionInRoot.x + cell("Day").size.width
         val headers = Q.wideTable.series.map { it.label }
 
@@ -237,7 +277,7 @@ class DataFigureTest {
         var large by mutableStateOf(false)
         compose.setContent { GpTheme(darkTheme = false, largeText = large) { DataFigureCard(growing) } }
 
-        fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+        fun cell(text: String) = compose.onNode(hasShownText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
 
         fun pinnedRight() = cell("Day").positionInRoot.x + cell("Day").size.width
         val frame = compose.onNodeWithTag("figure.scroll")
@@ -258,7 +298,7 @@ class DataFigureTest {
     @Test fun accessibilityPagesShowEveryColumn() {
         compose.setContent { GpTheme(darkTheme = false) { DataFigureCard(Q.wideTable) } }
 
-        fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+        fun cell(text: String) = compose.onNode(hasShownText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
         val frame = compose.onNodeWithTag("figure.scroll")
         val width =
             frame
@@ -289,7 +329,7 @@ class DataFigureTest {
     @Test fun aVeryNarrowTableScrollsWholeAndReachesItsEnd() {
         compose.setContent { GpTheme(darkTheme = false) { Box(Modifier.width(190.dp)) { DataFigureCard(Q.wideTable) } } }
 
-        fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+        fun cell(text: String) = compose.onNode(hasShownText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
         val frame = compose.onNodeWithTag("figure.scroll")
         val monday = cell("Monday").positionInRoot.x
         frame.performSemanticsAction(SemanticsActions.ScrollBy) { it(Float.MAX_VALUE, 0f) }
@@ -323,12 +363,12 @@ class DataFigureTest {
                 .size.width
         val pinned =
             compose
-                .onNode(hasText(long.categories[0]) and hasTestTag("figure.cell"))
+                .onNode(hasShownText(long.categories[0]) and hasTestTag("figure.cell"))
                 .fetchSemanticsNode()
                 .size.width
         val number =
             compose
-                .onNode(hasText("9007199254740991") and hasTestTag("figure.cell"))
+                .onNode(hasShownText("9007199254740991") and hasTestTag("figure.cell"))
                 .fetchSemanticsNode()
                 .size.width
         assertTrue("столбец $number при рамке $frame и закреплённом $pinned", number <= frame - pinned)
@@ -360,7 +400,7 @@ class DataFigureTest {
                 .boundsInRoot.width
         val cell =
             compose
-                .onNode(hasText(long.categories[0]) and hasTestTag("figure.cell"))
+                .onNode(hasShownText(long.categories[0]) and hasTestTag("figure.cell"))
                 .fetchSemanticsNode()
                 .boundsInRoot.width
         assertTrue("столбец $cell при рамке $frame", cell <= frame / 2 + 0.5f)
@@ -370,6 +410,6 @@ class DataFigureTest {
         val broken = Q.parcels.copy(kind = DataFigure.Kind.LINE, series = listOf(DataSeries("s", "S", listOf(1.0))))
         compose.setContent { GpTheme(darkTheme = true) { DataFigureCard(broken) } }
         compose.onNodeWithTag("figure.unavailable").assertExists()
-        compose.onNode(hasText(Q.parcels.description)).assertExists()
+        compose.onNode(hasShownText(Q.parcels.description)).assertExists()
     }
 }

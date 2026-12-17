@@ -3,6 +3,7 @@ import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, t
 import { useI18n } from '../i18n/i18n';
 import { useShell } from '../shellContext';
 import { figureLabel, figureLabelUnits, figureLineLabels, figureScale, figureValue, validFigure, type Span } from './figureGeometry';
+import { noBreakBeforeDash } from '../math/dash';
 import styles from './DataFigure.module.css';
 
 // Цвета графики имеют ≥ 3:1 к поверхности в обеих темах; Quant остаётся первым по R12.
@@ -38,7 +39,7 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
   const font = useRef<HTMLSpanElement>(null);
   const [size, setSize] = useState({ width: 0, fontSize: 0, overflow: false, pinned: 0, window: 0 });
   // Столбцы таблицы (#133): ширина одного, сколько их в окне и всего — для подписи «← N слева · ещё N →».
-  const columns = useRef({ width: 0, visible: 0, total: 0 });
+  const columns = useRef({ pinned: 0, width: 0, visible: 0, total: 0 });
   // Края, за которыми есть данные (#116): у графика там затухание к фону карточки (решение Даши 15.12.2026 — без подписи
   // «листается»), у таблицы — тень у края (её решение после обзора интерфейса: над пустым полем ячейки затухание не видно,
   // а числа под ним бледнеют и читаются неверно).
@@ -56,29 +57,41 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
   const measure = useCallback(() => {
     const element = frame.current, metric = font.current, outer = box.current;
     if (!element || !metric || !outer) return;
-    const table = fitTableColumns(element, outer.clientWidth);
-    columns.current = table ?? { width: 0, visible: 0, total: 0 };
-    const window = table && table.visible < table.total ? table.pinned + table.visible * table.width : 0;
+    const fontSize = Number.parseFloat(getComputedStyle(metric).fontSize);
+    columns.current = fitTableColumns(element, outer.clientWidth) ?? { pinned: 0, width: 0, visible: 0, total: 0 };
+    const table = columns.current;
+    const window = table.visible < table.total ? table.pinned + table.visible * table.width : 0;
     // Ширина рамки — снаружи окна прокрутки: окно таблицы уже рамки, и замер по нему подстраивался бы сам под себя.
-    const next = { width: outer.clientWidth, fontSize: Number.parseFloat(getComputedStyle(metric).fontSize), overflow: element.scrollWidth > element.clientWidth, pinned: table?.pinned ?? 0, window };
+    const next = { width: outer.clientWidth, fontSize, overflow: element.scrollWidth > element.clientWidth, pinned: table.pinned, window };
     setSize((previous) => previous.width === next.width && previous.fontSize === next.fontSize && previous.overflow === next.overflow && previous.pinned === next.pinned && previous.window === next.window ? previous : next);
     measureEdges();
   }, [measureEdges]);
-  // Каждая отрисовка заново сверяет замеры: новые ширины (рамка, закреплённый столбец) меняют содержимое, а без
-  // ResizeObserver повторного замера иначе не было бы (внешнее ревью). Неизменный замер состояние не трогает.
-  useLayoutEffect(() => { measure(); });
+  // Замер повторяется, пока меняются его итоги: новые ширины (рамка, закреплённый столбец, окно) меняют содержимое, а без
+  // ResizeObserver повторного замера иначе не было бы (внешнее ревью). Перерисовка от прокрутки (знаки у краёв, подпись
+  // «← N слева») столбцы не перемеряет: замер — принудительная раскладка всей таблицы (внешнее ревью #133).
+  useLayoutEffect(() => { measure(); }, [measure, figure, size.width, size.fontSize, size.overflow, size.pinned, size.window]);
   useLayoutEffect(() => {
     const element = frame.current, metric = font.current;
     if (!element || !metric) return;
     if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
+    // Замер — в следующем кадре, а не в самом отклике: подгонка меняет размеры наблюдаемых узлов (таблица, рамка), а
+    // изменение изнутри отклика браузер в том же кадре не доставляет — «ResizeObserver loop completed with undelivered
+    // notifications» при сужении рамки и догрузке шрифта (#133). Несколько откликов до кадра — один замер.
+    let pending = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(measure);
+    });
     observer.observe(element);
     if (box.current) observer.observe(box.current);
     // Проба в 1 em меняет размер и при увеличении текста без изменения ширины рамки.
     observer.observe(metric);
     // Содержимое (график, таблица) перестраивается уже после замера пробы: ширина прокрутки меняется без смены рамки.
     for (const child of element.children) if (child !== metric) observer.observe(child);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(pending);
+      observer.disconnect();
+    };
   }, [figure, measure]);
   const xLabel = figure.xLabel.trim();
   const axisLabel = [figure.yLabel.trim(), figure.unit.trim()].filter((label, index, labels) => label && labels.findIndex((other) => other.toLowerCase() === label.toLowerCase()) === index).join(' · ');
@@ -93,7 +106,7 @@ export const DataFigure = memo(function DataFigure({ figure }: { figure: Figure 
       <div ref={frame} data-scroll-restoration-id={`figure/${figure.id}/${scrollId}`} className={styles.scroll} tabIndex={size.overflow ? 0 : undefined} role={size.overflow ? 'region' : undefined} aria-label={size.overflow ? t.training.figure_scroll(figure.title) : undefined} lang={locale} onScroll={measureEdges} style={{ '--figure-frame': `${size.width}px`, '--figure-pinned': `${size.pinned}px` } as CSSProperties} data-figure-scroll>
         <span ref={font} className={styles.fontMetric} aria-hidden="true" />
         {figure.kind === 'table' ? <table lang="en" aria-label={figure.title}>
-          <thead><tr><th scope="col" lang={xLabel ? 'en' : locale}>{xLabel || t.training.figure_category}</th>{figure.series.map((series, index) => <th scope="col" key={index}>{series.label}</th>)}</tr></thead>
+          <thead><tr><th scope="col" lang={xLabel ? 'en' : locale}>{xLabel || t.training.figure_category}</th>{figure.series.map((series, index) => <th scope="col" key={index}>{noBreakBeforeDash(series.label)}</th>)}</tr></thead>
           <tbody>{figure.categories.map((category, row) => <tr key={row}><th scope="row">{category}</th>{figure.series.map((series, index) => <td key={index}>{figureValue(series.values[row]!)}</td>)}</tr>)}</tbody>
         </table> : <Chart figure={figure} frameWidth={size.width} fontSize={size.fontSize} />}
       </div>
@@ -127,12 +140,44 @@ function fitTableColumns(element: HTMLElement, frameWidth: number): { pinned: nu
   if (natural.reduce((sum, width) => sum + width, 0) <= room + 0.5) return { pinned: pinned!, width: 0, visible: natural.length, total: natural.length };
   // Замер наименьшей ширины: заголовок — по самому длинному слову, число — одной строкой (data-measuring в CSS).
   element.setAttribute('data-measuring', '');
-  const narrowest = Math.max(...[...heads].slice(1).map((cell) => cell.getBoundingClientRect().width));
+  const cells = [...heads].slice(1).filter((cell) => cell instanceof HTMLElement);
+  for (const cell of cells) fitHeaderLines(cell, room);
+  const narrowest = Math.max(...cells.map((cell) => cell.getBoundingClientRect().width));
+  for (const cell of cells) cell.style.removeProperty('width');
   element.removeAttribute('data-measuring');
-  const visible = Math.min(natural.length, Math.max(1, Math.floor((room + 0.5) / Math.min(narrowest, room))));
-  const width = room / visible;
+  // Рядом с закреплённым нет места и для одного наименьшего столбца — окно из целых столбцов невозможно: своя раскладка.
+  if (narrowest > room + 0.5) return { pinned: pinned!, width: 0, visible: natural.length, total: natural.length };
+  const visible = Math.min(natural.length, Math.max(1, Math.floor((room + 0.5) / narrowest)));
+  // Целые пиксели: дробную ширину раскладка округляет по-разному от прохода к проходу, ширина таблицы качается, и отклик
+  // ResizeObserver запускал бы подгонку по кругу (внешнее ревью). Остаток меньше числа видимых столбцов.
+  const width = Math.floor(room / visible);
   element.style.setProperty('--figure-column', `${width}px`);
   return { pinned: pinned!, width, visible, total: natural.length };
+}
+
+// Заголовок числа переносится не больше чем в три строки (#133, решение Даши 16.12.2026: «в 2–3 строки»).
+const HEADER_LINES = 3;
+
+/**
+ * Заголовок числа — не больше трёх строк (обзор интерфейса #133): в замере ячейка расширяется до наименьшей ширины, при
+ * которой её текст столько и занимает, но не шире места рядом с закреплённым. Строки считаются по прямоугольнику текста:
+ * ячейки одной строки таблицы — одной высоты.
+ */
+function fitHeaderLines(cell: HTMLElement, room: number) {
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  const line = Number.parseFloat(getComputedStyle(cell).lineHeight);
+  const fits = () => Math.round(range.getBoundingClientRect().height / line) <= HEADER_LINES;
+  if (fits()) return;
+  let low = Math.floor(cell.getBoundingClientRect().width), high = Math.floor(room);
+  cell.style.width = `${high}px`;
+  if (!fits()) return;
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    cell.style.width = `${middle}px`;
+    if (fits()) high = middle; else low = middle;
+  }
+  cell.style.width = `${high}px`;
 }
 
 // Множители координат SVG выражены в измеренном размере шрифта подписи.

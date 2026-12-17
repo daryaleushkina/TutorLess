@@ -204,9 +204,14 @@ export async function figureScreens(page: Page) {
       // к ближайшему началу. Снимаем крайнее положение заново, когда вёрстка устоялась: запас последнего столбца
       // выравнивает именно его.
       await page.locator('html').evaluate((el) => { el.setAttribute('data-text-size', 'large'); });
-      await page.evaluate(async () => {
+      // Вёрстка устоялась — ширина прокрутки не меняется три кадра подряд: подгонку столбцов таблица делает в кадре после
+      // отклика ResizeObserver, а за ней перерисовка с новым окном (#133).
+      await scroll.evaluate(async (el) => {
         await document.fonts.ready;
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        for (let last = -1, still = 0; still < 3;) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          if (el.scrollWidth === last) still += 1; else { still = 0; last = el.scrollWidth; }
+        }
       });
       await scroll.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
       await expect.poll(() => scroll.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBe(0);

@@ -99,6 +99,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.greprepapp.api.models.DataFigure
 import dev.greprepapp.app.R
+import dev.greprepapp.app.feature.math.noBreakBeforeDash
 import dev.greprepapp.design.Gp
 import greprep.design.GpColors
 import greprep.design.GpMotion
@@ -169,6 +170,9 @@ private val OWN_LINE_VISIBLE = 4.dp
 // Ячейка таблицы: не уже двух --space-48 и не шире трёх --space-72, как у веба.
 private val CELL_MIN = GpSpace.s48 * 2
 private val CELL_MAX = GpSpace.s72 * 3
+
+// Заголовок числа переносится не больше чем в три строки (#133, решение Даши 16.12.2026: «в 2–3 строки»).
+private const val HEADER_LINES = 3
 
 private fun seriesColor(
     colors: GpColors,
@@ -902,7 +906,13 @@ private fun FigureTable(
                     rows,
                     header = true,
                     end = true,
-                ) { Text(english(series.label), style = header.copy(textAlign = TextAlign.End, lineBreak = LineBreak.Heading)) }
+                ) {
+                    // Тире в заголовке не уходит в начало строки (обзор интерфейса #142).
+                    Text(
+                        english(noBreakBeforeDash(series.label)),
+                        style = header.copy(textAlign = TextAlign.End, lineBreak = LineBreak.Heading),
+                    )
+                }
             }
             figure.categories.forEachIndexed { row, category ->
                 TableCell(row + 1, 0, rows, header = true, shadow = shadow.takeIf { pinning }) { Text(english(category), style = header) }
@@ -924,11 +934,35 @@ private fun FigureTable(
 
         fun natural(column: Int) = (0 until rows).maxOf { row -> cell(row, column).maxIntrinsicWidth(Constraints.Infinity) }
 
-        // Наименьшая допустимая ширина столбца данных (#133): заголовок — по самому длинному слову, число — одной строкой.
-        fun narrowest(column: Int) =
-            (1 until rows).fold(cell(0, column).minIntrinsicWidth(Constraints.Infinity)) { widest, row ->
-                maxOf(widest, cell(row, column).maxIntrinsicWidth(Constraints.Infinity))
+        // Заголовок числа — не больше трёх строк (#133, решение Даши; обзор интерфейса): наименьшая ширина, при которой он
+        // столько и занимает, но не уже самого длинного слова. Высоты — внутренние, без нового замера.
+        val padding = (GpSpace.s10 * 2).roundToPx()
+
+        // Шаг строки — из стиля: у одной строки поля сверху и снизу обрезаны (LineHeightStyle), и «высота / одна строка»
+        // завышала бы число строк.
+        val step = header.lineHeight.toPx()
+
+        fun headerWidth(column: Int): Int {
+            val head = cell(0, column)
+            val single = head.maxIntrinsicWidth(Constraints.Infinity)
+            val first = head.maxIntrinsicHeight(single) - padding
+
+            fun fits(width: Int) = ((head.maxIntrinsicHeight(width) - padding - first) / step).roundToInt() + 1 <= HEADER_LINES
+            var low = head.minIntrinsicWidth(Constraints.Infinity)
+            if (fits(low)) return low
+            var high = single
+            while (high - low > 1) {
+                val middle = (low + high) / 2
+                if (fits(middle)) high = middle else low = middle
             }
+            return high
+        }
+
+        // Наименьшая допустимая ширина столбца данных (#133): заголовок — не больше трёх строк, число — одной строкой.
+        fun narrowest(column: Int) =
+            (1 until rows).fold(
+                headerWidth(column),
+            ) { widest, row -> maxOf(widest, cell(row, column).maxIntrinsicWidth(Constraints.Infinity)) }
         // Закреплённый столбец не шире половины рамки, остальные — не шире того, что видно рядом с ним: любое число можно
         // увидеть целиком (внешнее ревью). В рамке уже двух наименьших столбцов закрепления нет: рядом с закреплённым не
         // поместилось бы ни одно число.
@@ -943,8 +977,9 @@ private fun FigureTable(
         var window = 0
         var uniform = 0
         var hidden = 0
-        if (natural < frameWidth) {
-            // Как авто-раскладка таблицы в браузере: лишнее — пропорционально ширине колонок, остаток пикселей — последней.
+        if (natural <= frameWidth) {
+            // Помещается (и впритык — внешнее ревью) — как авто-раскладка таблицы в браузере: лишнее — пропорционально
+            // ширине колонок, остаток пикселей — последней.
             val extra = frameWidth - natural
             var given = 0
             for (column in widths.indices) {
@@ -1056,10 +1091,12 @@ private fun TableCell(
                 if (header) heading()
             }.testTag("figure.cell")
             .padding(horizontal = GpSpace.s14, vertical = GpSpace.s10),
-        // Заголовок числа — над числами и по низу ячейки (#133): переносы в 2–3 строки не отрывают его от столбца.
+        // Шапка — по низу ячейки (#133): переносы заголовков в 2–3 строки не отрывают их от столбцов, и «Day» стоит вровень
+        // с их последней строкой (обзор интерфейса).
         contentAlignment =
             when {
-                header && end -> Alignment.BottomEnd
+                row == 0 && end -> Alignment.BottomEnd
+                row == 0 -> Alignment.BottomStart
                 end -> Alignment.CenterEnd
                 else -> Alignment.CenterStart
             },

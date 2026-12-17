@@ -336,8 +336,10 @@ fun MathAwareText(
     pretty: Boolean = false,
 ) {
     val tagged = if (tag != null) Modifier.testTag(tag) else Modifier
-    if (!hasMath(text)) {
-        val string = remember(text, marks) { plainOrMarked(text, marks) }
+    // Тире в тренировке не уходит в начало строки (обзор интерфейса #142): пробел перед ним неразрывный.
+    val source = if (pretty) remember(text) { noBreakBeforeDash(text) } else text
+    if (!hasMath(source)) {
+        val string = remember(source, marks) { plainOrMarked(source, marks) }
         if (!pretty) {
             PlainText(string, style, color, textAlign, modifier.then(tagged))
             return
@@ -369,7 +371,7 @@ fun MathAwareText(
     // Коробка без своей семантики: текст формулы склеивается в строку варианта и в узлы TalkBack как обычный Text.
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
         MathAwareTextIn(
-            text,
+            source,
             style,
             color,
             english,
@@ -400,7 +402,8 @@ internal fun PrettyText(
         val bounded = constraints.hasBoundedWidth
         val shown =
             remember(text, style, width, measurer) {
-                if (bounded) text.withoutOrphan { measurer.measure(it, style, constraints = Constraints(maxWidth = width)) } else text
+                val source = text.noBreakBeforeDash()
+                if (bounded) source.withoutOrphan { measurer.measure(it, style, constraints = Constraints(maxWidth = width)) } else source
             }
         androidx.compose.material3.Text(shown, style = style, color = color, modifier = textModifier)
     }
@@ -445,8 +448,12 @@ internal fun AnnotatedString.withoutOrphan(measure: (AnnotatedString) -> TextLay
     val start = layout.getLineStart(last)
     val tail = text.substring(start, layout.getLineEnd(last)).trim()
     if (tail.isEmpty() || tail.any { it == ' ' || it == NO_BREAK }) return this
-    val space = text.lastIndexOf(' ', start - 1)
-    if (space < layout.getLineStart(last - 1)) return this
+    // Пробел внутри места формулы (её озвучки) не годится: место разрезалось бы надвое (внешнее ревью).
+    val places = getStringAnnotations(INLINE_CONTENT_TAG, 0, length)
+    val previous = layout.getLineStart(last - 1)
+    var space = start - 1
+    while (space >= previous && (text[space] != ' ' || places.any { space >= it.start && space < it.end })) space--
+    if (space < previous) return this
     val whole = this
     val bound =
         buildAnnotatedString {
@@ -457,6 +464,45 @@ internal fun AnnotatedString.withoutOrphan(measure: (AnnotatedString) -> TextLay
     val check = measure(bound)
     return if (check.lineCount == layout.lineCount && !check.didOverflowWidth) bound else this
 }
+
+/**
+ * Неразрывный пробел перед тире, отделённым пробелами (обзор интерфейса #142, норма типографики): тире не уходит в начало
+ * строки ни при обычном, ни при «красивом» переносе. Каждый пробел заменяется неразрывным той же длины (выделения и места
+ * не сдвигаются); формулы \( … \) не трогаются — там исходник TeX; дефис и тире в диапазоне («2–3») — тоже.
+ */
+internal fun noBreakBeforeDash(text: String): String {
+    val out = StringBuilder(text.length)
+    var from = 0
+    for (formula in MATH_SOURCE.findAll(text)) {
+        out.append(spacedDash(text.substring(from, formula.range.first)))
+        out.append(formula.value)
+        from = formula.range.last + 1
+    }
+    out.append(spacedDash(text.substring(from)))
+    return out.toString()
+}
+
+/** То же для текста с разметкой: замена той же длины, выделения и места формул не сдвигаются. */
+internal fun AnnotatedString.noBreakBeforeDash(): AnnotatedString {
+    val fixed = noBreakBeforeDash(text)
+    if (fixed == text) return this
+    val whole = this
+    return buildAnnotatedString {
+        var from = 0
+        for (index in fixed.indices) {
+            if (fixed[index] == whole.text[index]) continue
+            append(whole.subSequence(from, index))
+            append(NO_BREAK)
+            from = index + 1
+        }
+        append(whole.subSequence(from, whole.length))
+    }
+}
+
+private fun spacedDash(text: String) = SPACES_BEFORE_DASH.replace(text) { NO_BREAK.toString().repeat(it.value.length) }
+
+private val MATH_SOURCE = Regex("""\\(.*?\\)""", RegexOption.DOT_MATCHES_ALL)
+private val SPACES_BEFORE_DASH = Regex("""[ \t]+(?=[—–]\s)""")
 
 private const val NO_BREAK = '\u00a0'
 

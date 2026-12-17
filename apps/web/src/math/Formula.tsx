@@ -1,5 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { numberText, parseMath, segments, treePlain, treeSpeech, type MathNode, type SpeechLanguage } from './math';
+import { noBreakBeforeDash } from './dash';
 import styles from './Math.module.css';
 
 const BINARY = new Set(['+', '−', '×', '÷', '·', '±', '=', '≠', '<', '>', '≤', '≥', '≈', '≅', '∼', '∥', '⊥']);
@@ -251,6 +252,7 @@ export function Formula({ source, lang }: { source: string; lang: SpeechLanguage
  */
 export function TextWithMath({ text, lang }: { text: string; lang: SpeechLanguage }) {
   let parts: ReturnType<typeof segments>;
-  try { parts = segments(text); } catch { return <>{text}</>; }
-  return <>{parts.map((part, index) => 'math' in part ? <Formula key={index} source={part.math} lang={lang} /> : <Fragment key={index}>{part.text}</Fragment>)}</>;
+  // Тире не уходит в начало строки (обзор интерфейса #142): пробел перед ним неразрывный, формулы не трогаются.
+  try { parts = segments(text); } catch { return <>{noBreakBeforeDash(text)}</>; }
+  return <>{parts.map((part, index) => 'math' in part ? <Formula key={index} source={part.math} lang={lang} /> : <Fragment key={index}>{noBreakBeforeDash(part.text)}</Fragment>)}</>;
 }

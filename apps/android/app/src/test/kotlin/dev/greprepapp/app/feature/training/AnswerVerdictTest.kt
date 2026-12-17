@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.greprepapp.api.models.NumericAnswer
+import dev.greprepapp.app.testing.assertShownText
 import dev.greprepapp.app.testing.createAppComposeRule
 import dev.greprepapp.design.GpTheme
 import org.junit.Assert.assertEquals
@@ -89,6 +90,6 @@ class AnswerVerdictTest {
 
     @Test fun unansweredWithAKeyNamesItWithItsUnit() {
         verdict(NumericAnswer(number = "22.50"), Response.Options())
-        compose.onNodeWithTag("explanation.verdict").assertTextEquals("Верный ответ — $22.50.")
+        compose.onNodeWithTag("explanation.verdict").assertShownText("Верный ответ — $22.50.")
     }
 }

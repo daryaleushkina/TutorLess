@@ -50,6 +50,8 @@ import dev.greprepapp.app.feature.training.TrainingStore
 import dev.greprepapp.app.testing.FakeNetwork
 import dev.greprepapp.app.testing.Fixtures
 import dev.greprepapp.app.testing.NightModeResetRule
+import dev.greprepapp.app.testing.assertShownText
+import dev.greprepapp.app.testing.hasShownText
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -315,7 +317,7 @@ class NewQuestionTypesFlowTest {
         waitFor("explanation")
         compose
             .onNodeWithTag("explanation.verdict")
-            .assertTextEquals(
+            .assertShownText(
                 "Неверно. Верные ответы — «Loans increased in September» и «Student borrowers were not identified separately».",
             )
         compose
@@ -335,7 +337,7 @@ class NewQuestionTypesFlowTest {
         compose.onNodeWithTag("numeric.number").performTextInput("21")
         click("question.check")
         waitFor("explanation")
-        compose.onNodeWithTag("explanation.verdict").assertTextEquals("Неверно. Верный ответ — $22.50.")
+        compose.onNodeWithTag("explanation.verdict").assertShownText("Неверно. Верный ответ — $22.50.")
     }
 
     /** #47: без ключа ответ сохранён, но не назван ни верным, ни неверным, и пустого ключа нет. */
@@ -352,7 +354,7 @@ class NewQuestionTypesFlowTest {
         compose.onNodeWithTag("numeric.number").performTextInput("22,5")
         click("question.check")
         waitFor("explanation")
-        compose.onNodeWithTag("explanation.verdict").assertTextEquals("Ответ сохранён — проверить не удалось")
+        compose.onNodeWithTag("explanation.verdict").assertShownText("Ответ сохранён — проверить не удалось")
         compose
             .onNodeWithTag("numeric.number")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
@@ -530,7 +532,7 @@ class NewQuestionTypesFlowTest {
         start(Q.figureWide, Q.figureTable)
         assertFigure(Q.figureWide)
 
-        fun cell(text: String) = compose.onNode(hasText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
+        fun cell(text: String) = compose.onNode(hasShownText(text) and hasTestTag("figure.cell")).fetchSemanticsNode()
         val monday = cell("Monday").positionInRoot.x
         val frame = compose.onNodeWithTag("figure.scroll")
         frame.performSemanticsAction(SemanticsActions.RequestFocus)

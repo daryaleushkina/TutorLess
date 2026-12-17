@@ -1,6 +1,5 @@
 package dev.greprepapp.app.feature.theory
 
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,6 +11,7 @@ import dev.greprepapp.app.feature.theory.TheoryViewModel.Content
 import dev.greprepapp.app.feature.theory.TheoryViewModel.UiState
 import dev.greprepapp.app.feature.training.Response
 import dev.greprepapp.app.testing.TheoryFixtures
+import dev.greprepapp.app.testing.assertShownText
 import dev.greprepapp.app.testing.createAppComposeRule
 import dev.greprepapp.design.GpTheme
 import org.junit.Rule
@@ -56,11 +56,11 @@ class TheoryCheckVerdictTest {
 
     @Test fun withoutAKeyTheCheckSaysItCouldNotCheckAndNotThatTheAnswerWasSaved() {
         show(english = false)
-        verdict().assertTextEquals("Проверить не удалось: у задания нет ключа")
+        verdict().assertShownText("Проверить не удалось: у задания нет ключа")
     }
 
     @Test fun inEnglishTooTheCheckDoesNotClaimTheAnswerWasSaved() {
         show(english = true)
-        verdict().assertTextEquals("Couldn’t check: the question has no answer key")
+        verdict().assertShownText("Couldn’t check: the question has no answer key")
     }
 }
