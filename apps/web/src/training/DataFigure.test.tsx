@@ -437,6 +437,37 @@ test('рамка уже двух наименьших столбцов — св�
   expect(Math.min(...cells), `ширины ${cells}`).toBeGreaterThanOrEqual(95);
 });
 
+// Внешнее ревью #133: длинное слово заголовка, которое не входит рядом с закреплённым, не отменяет окно — столбец один
+// и целый, слово переносится внутри; своя раскладка — только когда не входит само число.
+const oneCell = (cell: HTMLElement) => { const range = document.createRange(); range.selectNodeContents(cell); return range.getClientRects().length; };
+const frames = (count: number) => new Promise<void>((resolve) => { const step = (left: number) => left ? requestAnimationFrame(() => step(left - 1)) : resolve(); step(count); });
+
+test('длинное слово заголовка не обрезает число у края: окно из одного целого столбца', async () => {
+  const words: Figure = { ...wideTable(), series: Array.from({ length: 3 }, (_, i) => ({ id: String(i), label: 'Telecommunications', values: figure.categories.map(() => -12345678 - i) })) };
+  // Рамка 244 px (как во внешнем ревью): «Telecommunications» шире места рядом с закреплённым, число — нет.
+  const view = await render(<div style={{ width: 274 }}><DataFigure figure={words} /></div>);
+  const scroll = view.container.querySelector<HTMLElement>('[data-figure-scroll]')!;
+  await expect.poll(() => scroll.style.getPropertyValue('--figure-column')).not.toBe('');
+  await expect.element(view.getByText(/^ещё 2\sстолбца/)).toBeVisible();
+  const first = view.container.querySelector<HTMLElement>('tbody td')!;
+  expect(first.getBoundingClientRect().right, 'число целиком в окне').toBeLessThanOrEqual(scroll.getBoundingClientRect().right + 0.5);
+  for (const cell of view.container.querySelectorAll<HTMLElement>('tbody td')) expect(oneCell(cell), cell.textContent!).toBe(1);
+});
+
+// Внешнее ревью #133: число столбцов — по целой ширине, иначе округлённый вниз столбец выходил уже числа и тот переносился.
+test('столбец после округления не уже самого длинного числа', async () => {
+  const long: Figure = { ...wideTable(), series: Array.from({ length: 4 }, (_, i) => ({ id: String(i), label: 'Units', values: figure.categories.map(() => -111111111 - i) })) };
+  const view = await render(<div data-testid="width" style={{ width: 340 }}><DataFigure figure={long} /></div>);
+  const box = view.container.querySelector<HTMLElement>('[data-testid="width"]')!;
+  await document.fonts.ready;
+  // Перебор ширины ловит рамку, где дробный наименьший столбец входил дважды, а округлённый вниз выходил уже числа.
+  for (let width = 340; width <= 420; width += 1) {
+    box.style.width = `${width}px`;
+    await frames(3);
+    for (const cell of view.container.querySelectorAll<HTMLElement>('tbody td')) expect(oneCell(cell), `${width} px: ${cell.textContent}`).toBe(1);
+  }
+});
+
 // Обзор интерфейса #133: заголовок числа переносится в 2–3 строки, не больше (решение Даши) — настоящий заголовок пакета
 // на телефоне уходил в четыре; и вся шапка стоит по низу: «Day» — вровень с последней строкой заголовков чисел.
 const books = (): Figure => ({ ...wideTable(), series: Array.from({ length: 4 }, (_, i) => ({ id: String(i), label: `Books loaned in ${2020 + i} (thousands)`, values: figure.categories.map(() => 100 + i) })) });
@@ -445,7 +476,6 @@ const textBox = (cell: Element) => { const range = document.createRange(); range
 // Подгонка столбцов меняет размеры наблюдаемых узлов (таблица, рамка): замер прямо в отклике ResizeObserver давал
 // «ResizeObserver loop completed with undelivered notifications» при сужении рамки и догрузке шрифта на телефоне (e2e #133).
 test('сужение рамки перемеряет таблицу без ошибки ResizeObserver', async () => {
-  const frames = (count: number) => new Promise<void>((resolve) => { const step = (left: number) => left ? requestAnimationFrame(() => step(left - 1)) : resolve(); step(count); });
   // Длинные заголовки: от ширины столбца меняется число их строк, а с ним высота таблицы и рамки.
   const depots: Figure = { ...wideTable(), series: Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: `Depot ${i + 1} — weekly parcels`, values: figure.categories.map(() => i * 5) })) };
   const view = await render(<div data-testid="width" style={{ width: 360 }}><DataFigure figure={depots} /></div>);

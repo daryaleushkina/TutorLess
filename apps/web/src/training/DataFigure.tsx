@@ -142,14 +142,25 @@ function fitTableColumns(element: HTMLElement, frameWidth: number): { pinned: nu
   element.setAttribute('data-measuring', '');
   const cells = [...heads].slice(1).filter((cell) => cell instanceof HTMLElement);
   for (const cell of cells) fitHeaderLines(cell, room);
-  const narrowest = Math.max(...cells.map((cell) => cell.getBoundingClientRect().width));
+  // Наименьший столбец — в целых пикселях: ширина ниже округляется вниз, и столбцы считаются по ней, иначе округлённый
+  // столбец выходил уже числа и тот переносился (внешнее ревью #133).
+  const widest = () => Math.ceil(Math.max(...cells.map((cell) => cell.getBoundingClientRect().width)));
+  let narrowest = widest();
   for (const cell of cells) cell.style.removeProperty('width');
+  if (narrowest > room) {
+    // Длинное слово заголовка не входит рядом с закреплённым: столбец один и целый, слово переносится внутри
+    // (overflow-wrap: anywhere, как вне замера; так же на Android). Своя раскладка — только когда не входит само число.
+    element.setAttribute('data-measuring', 'numbers');
+    const numbers = widest();
+    if (numbers <= room) narrowest = Math.floor(room);
+  }
   element.removeAttribute('data-measuring');
-  // Рядом с закреплённым нет места и для одного наименьшего столбца — окно из целых столбцов невозможно: своя раскладка.
-  if (narrowest > room + 0.5) return { pinned: pinned!, width: 0, visible: natural.length, total: natural.length };
-  const visible = Math.min(natural.length, Math.max(1, Math.floor((room + 0.5) / narrowest)));
+  // Рядом с закреплённым нет места и для одного числа — окно из целых столбцов невозможно: своя раскладка.
+  if (narrowest > room) return { pinned: pinned!, width: 0, visible: natural.length, total: natural.length };
+  const visible = Math.min(natural.length, Math.floor(room / narrowest));
   // Целые пиксели: дробную ширину раскладка округляет по-разному от прохода к проходу, ширина таблицы качается, и отклик
-  // ResizeObserver запускал бы подгонку по кругу (внешнее ревью). Остаток меньше числа видимых столбцов.
+  // ResizeObserver запускал бы подгонку по кругу (внешнее ревью). Остаток меньше числа видимых столбцов, столбец не уже
+  // наименьшего: room / visible ≥ narrowest.
   const width = Math.floor(room / visible);
   element.style.setProperty('--figure-column', `${width}px`);
   return { pinned: pinned!, width, visible, total: natural.length };

@@ -501,7 +501,8 @@ internal fun AnnotatedString.noBreakBeforeDash(): AnnotatedString {
 
 private fun spacedDash(text: String) = SPACES_BEFORE_DASH.replace(text) { NO_BREAK.toString().repeat(it.value.length) }
 
-private val MATH_SOURCE = Regex("""\\(.*?\\)""", RegexOption.DOT_MATCHES_ALL)
+// Формула — от буквального «\(» до «\)»: скобки экранированы, иначе это группа и граница — любые две «\» (внешнее ревью).
+private val MATH_SOURCE = Regex("""\\\(.*?\\\)""", RegexOption.DOT_MATCHES_ALL)
 private val SPACES_BEFORE_DASH = Regex("""[ \t]+(?=[—–]\s)""")
 
 private const val NO_BREAK = '\u00a0'

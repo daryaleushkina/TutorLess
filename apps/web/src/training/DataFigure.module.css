@@ -63,6 +63,8 @@
 .scroll[data-measuring] table { min-width: 0; }
 .scroll[data-measuring] thead th:not(:first-child), .scroll[data-measuring] td { width: 1px; max-width: none; }
 .scroll[data-measuring] thead th:not(:first-child) { overflow-wrap: normal; }
+/* Второй замер — когда длинное слово заголовка не входит рядом с закреплённым: столбец по числам, слово переносится. */
+.scroll[data-measuring='numbers'] thead th:not(:first-child) { overflow-wrap: anywhere; }
 .scroll[data-measuring] td { white-space: nowrap; }
 .scroll:not([data-measuring]) thead th:not(:first-child), .scroll:not([data-measuring]) td { max-width: var(--figure-column, min(calc(var(--space-72) * 3), calc(var(--figure-frame) - var(--figure-pinned)))); }
 .tableMore { display: flex; justify-content: space-between; gap: var(--space-8); margin: 0; font: var(--font-caption); color: var(--color-text-3); }

@@ -20,6 +20,8 @@ class DashTest {
             "конец —" to "конец —",
             "два  — пробела" to "два\u00a0\u00a0— пробела",
             "x \\(a – b\\) — y" to "x \\(a – b\\)\u00a0— y",
+            // Внешнее ревью: границы формулы — буквальные «\(» и «\)», а не любые две обратные косые черты.
+            "\\(\\frac{1}{2}\\) — это \\(x\\)" to "\\(\\frac{1}{2}\\)\u00a0— это \\(x\\)",
         ).forEach { (text, expected) -> assertEquals(text, expected, noBreakBeforeDash(text)) }
     }
 }
