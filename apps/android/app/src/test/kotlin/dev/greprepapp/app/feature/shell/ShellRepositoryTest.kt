@@ -2,19 +2,14 @@ package dev.greprepapp.app.feature.shell
 
 import dev.greprepapp.api.ApiFailure
 import dev.greprepapp.api.ApiResult
-import dev.greprepapp.api.apis.AccountApi
-import dev.greprepapp.api.models.ActiveExam
 import dev.greprepapp.api.models.Exam
-import dev.greprepapp.api.models.ExamChoice
 import dev.greprepapp.api.models.ExamList
 import dev.greprepapp.api.models.Locale
-import dev.greprepapp.api.models.LocaleChoice
-import dev.greprepapp.api.models.User
+import dev.greprepapp.app.testing.FakeAccountApi
 import dev.greprepapp.app.testing.MainDispatcherRule
 import dev.greprepapp.app.testing.Reply
 import dev.greprepapp.app.testing.TestGraph
 import dev.greprepapp.app.testing.session
-import dev.greprepapp.app.testing.toResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -35,32 +30,7 @@ class ShellRepositoryTest {
 
     @get:Rule val folder = TemporaryFolder()
 
-    private class Account : AccountApi {
-        var user = session().user.copy(activeExam = ActiveExam.GRE)
-        var read: Reply<User>? = null
-        var change: Reply<User>? = null
-        var gate: CompletableDeferred<Unit>? = null
-        val exams = mutableListOf<ExamChoice>()
-        val locales = mutableListOf<LocaleChoice>()
-
-        override suspend fun getMe() = (read ?: Reply.Ok(user)).toResponse()
-
-        override suspend fun setActiveExam(examChoice: ExamChoice): retrofit2.Response<User> {
-            exams += examChoice
-            gate?.await()
-            user = user.copy(activeExam = ActiveExam.decode(examChoice.exam.value))
-            return (change ?: Reply.Ok(user)).toResponse()
-        }
-
-        override suspend fun setLocale(localeChoice: LocaleChoice): retrofit2.Response<User> {
-            locales += localeChoice
-            gate?.await()
-            user = user.copy(locale = localeChoice.locale)
-            return (change ?: Reply.Ok(user)).toResponse()
-        }
-    }
-
-    private suspend fun kotlinx.coroutines.test.TestScope.check(block: suspend (TestGraph, Account, ShellRepository) -> Unit) {
+    private suspend fun kotlinx.coroutines.test.TestScope.check(block: suspend (TestGraph, FakeAccountApi, ShellRepository) -> Unit) {
         val graph = TestGraph(this, main.dispatcher, folder.root, token = "saved")
         graph.settle()
         graph.publicApi.exams =
@@ -74,7 +44,7 @@ class ShellRepositoryTest {
                     ),
                 ),
             )
-        val account = Account()
+        val account = FakeAccountApi()
         val shell =
             ShellRepository(
                 account,

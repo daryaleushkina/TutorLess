@@ -335,25 +335,48 @@ class FakeTrainingsApi : TrainingsApi {
         return home.toResponse()
     }
 
-    // «Прогресса» на Android пока нет (веб — первым, решение Даши 17.11.2026): вызов — ошибка теста, а не тихий ответ.
+    var progress: Reply<Progress> = Reply.Ok(ProgressFixtures.progress)
+    var calendar: (String) -> Reply<ProgressCalendar> = { month -> Reply.Ok(ProgressFixtures.calendar.copy(month = month)) }
+    var history: (Section?, String?) -> Reply<TrainingHistory> = { _, _ -> Reply.Ok(ProgressFixtures.historyPage) }
+
+    /** Тренировка с сервера по id (история «Прогресса»); нет в карте — 404 not_found, как у сервера. */
+    val stored = mutableMapOf<String, Reply<TrainingSession>>()
+    var progressGate: CompletableDeferred<Unit>? = null
+    var trainingGate: CompletableDeferred<Unit>? = null
+
+    val progressCalls = mutableListOf<Triple<dev.greprepapp.api.models.Exam, String, List<QuestionType>>>()
+    val calendarCalls = mutableListOf<String>()
+    val historyCalls = mutableListOf<Triple<Section?, Int?, String?>>()
+    val trainingCalls = mutableListOf<String>()
+
     override suspend fun getProgress(
         exam: dev.greprepapp.api.models.Exam,
         tz: String,
         types: List<QuestionType>,
-    ): Response<Progress> = error("Android does not call getProgress yet")
+    ): Response<Progress> {
+        progressCalls += Triple(exam, tz, types)
+        progressGate?.await()
+        return progress.toResponse()
+    }
 
     override suspend fun getProgressCalendar(
         exam: dev.greprepapp.api.models.Exam,
         tz: String,
         month: String,
-    ): Response<ProgressCalendar> = error("Android does not call getProgressCalendar yet")
+    ): Response<ProgressCalendar> {
+        calendarCalls += month
+        return calendar(month).toResponse()
+    }
 
     override suspend fun getTrainingHistory(
         exam: dev.greprepapp.api.models.Exam,
         section: Section?,
         limit: Int?,
         cursor: String?,
-    ): Response<TrainingHistory> = error("Android does not call getTrainingHistory yet")
+    ): Response<TrainingHistory> {
+        historyCalls += Triple(section, limit, cursor)
+        return history(section, cursor).toResponse()
+    }
 
     override suspend fun getTrainingOptions(
         types: List<QuestionType>,
@@ -372,7 +395,11 @@ class FakeTrainingsApi : TrainingsApi {
         return start.toResponse()
     }
 
-    override suspend fun getTraining(trainingId: String): Response<TrainingSession> = error("not used")
+    override suspend fun getTraining(trainingId: String): Response<TrainingSession> {
+        trainingCalls += trainingId
+        trainingGate?.await()
+        return (stored[trainingId] ?: Reply.Error(404, "not_found")).toResponse()
+    }
 
     override suspend fun submitTrainingAnswers(
         trainingId: String,

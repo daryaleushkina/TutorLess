@@ -245,12 +245,6 @@ class ScreenSnapshotTest(
     fun examToeflLarge() = snap("examToefl-large", large = true) { Home(ShellFixtures.toefl, tab = AppTab.Exam) }
 
     @Test
-    fun progress() = snap("progress") { Home(tab = AppTab.Progress) }
-
-    @Test
-    fun progressLarge() = snap("progress-large", large = true) { Home(tab = AppTab.Progress) }
-
-    @Test
     fun settings() = snap("settings") { Settings() }
 
     @Test

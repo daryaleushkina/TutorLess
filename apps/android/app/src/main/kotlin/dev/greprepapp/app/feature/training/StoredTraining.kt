@@ -1,9 +1,11 @@
 package dev.greprepapp.app.feature.training
 
+import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.LocalizedText
 import dev.greprepapp.api.models.Question
 import dev.greprepapp.api.models.TrainingFinish
 import dev.greprepapp.api.models.TrainingMode
+import dev.greprepapp.api.models.TrainingRequest
 import dev.greprepapp.api.models.TrainingSession
 import kotlinx.serialization.Serializable
 import java.time.Instant
@@ -30,6 +32,11 @@ data class StoredTraining(
     val rejected: Boolean = false,
     /** Порядок запуска на устройстве сохраняется и при совпадении часов, и после перезапуска. */
     val creationOrder: Long = 0,
+    /**
+     * Когда тренировку взяли с сервера или слили с ним (история «Прогресса», #50): уборка оставляет незаконченную, с
+     * которой работали последней, а не начатую последней. 0 — не брали.
+     */
+    val openedAtMillis: Long = 0,
 ) {
     val id: String get() = session.id
     val total: Int get() = session.items.size
@@ -55,6 +62,14 @@ data class TopicReview(
     val positions: List<Int>,
     val hasTheory: Boolean = false,
     val theoryMinutes: Int? = null,
+)
+
+/** Счёт темы в тренировке из истории (макет G8): «2 из 4». */
+data class TopicScore(
+    val topicId: String,
+    val title: LocalizedText,
+    val correct: Int,
+    val total: Int,
 )
 
 /** Итог тренировки (макет R15). Считается на устройстве — без сети тоже. */
@@ -131,6 +146,46 @@ object TrainingRules {
             unanswered = unanswered,
             durationSeconds = durationSeconds(training),
             review = review,
+        )
+    }
+
+    /** Верный ли ответ на позиции — так же, как в итоге: пустой ответ не верен. */
+    fun isCorrect(
+        training: StoredTraining,
+        position: Int,
+    ): Boolean {
+        val question = training.question(position)
+        val response = training.answer(position)?.response ?: return false
+        return !response.isEmpty && response.isCorrect(question)
+    }
+
+    /** Темы тренировки со счётом (макет G8, как topicScores веба): больше ошибок — выше, поровну — в порядке вопросов. */
+    fun topicScores(training: StoredTraining): List<TopicScore> {
+        val topics = LinkedHashMap<String, TopicScore>()
+        training.session.items.forEach { item ->
+            val q = item.question
+            val topic = topics[q.topicId] ?: TopicScore(q.topicId, q.topicTitle, 0, 0)
+            topics[q.topicId] =
+                topic.copy(total = topic.total + 1, correct = topic.correct + if (isCorrect(training, item.position)) 1 else 0)
+        }
+        return topics.values.sortedByDescending { it.total - it.correct }
+    }
+
+    /**
+     * «Повторить ошибки»: новая «Практика» по темам ошибок этой тренировки (итог R15 и тренировка из истории G8).
+     * Повторять нечего — null.
+     */
+    fun repeatRequest(training: StoredTraining): TrainingRequest? {
+        val review = result(training).review
+        if (review.isEmpty()) return null
+        val session = training.session
+        return TrainingRequest(
+            exam = session.exam ?: Exam.GRE,
+            section = session.section,
+            questionTypes = session.questionTypes.toSet(),
+            count = repeatCount(review.sumOf { it.mistakes }),
+            mode = TrainingMode.PRACTICE,
+            topicIds = review.map { it.topicId },
         )
     }
 

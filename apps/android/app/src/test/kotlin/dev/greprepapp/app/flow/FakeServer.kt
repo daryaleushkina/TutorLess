@@ -117,6 +117,18 @@ class FakeServer(
     val reports = CopyOnWriteArrayList<QuestionReport>()
     private val trainings = ConcurrentHashMap<String, TrainingSession>()
 
+    // «Прогресс» (G1, G7): что отдать; запросы истории и тренировок — в requests.
+    @Volatile var progress = dev.greprepapp.app.testing.ProgressFixtures.progress
+
+    @Volatile var calendar = dev.greprepapp.app.testing.ProgressFixtures.calendar
+
+    @Volatile var history = dev.greprepapp.app.testing.ProgressFixtures.historyPage
+
+    /** Тренировка, начатая или законченная на другом устройстве: GET /api/trainings/{id} отдаст её с ответами. */
+    fun putTraining(session: TrainingSession) {
+        trainings[session.id] = session
+    }
+
     /** Статьи теории по id темы; нет статьи — 404, как у сервера. */
     val theory = ConcurrentHashMap<String, TheoryArticle>()
 
@@ -191,6 +203,57 @@ class FakeServer(
         }
         if (path.startsWith("/api/essays")) {
             return if (token != null && token in valid) essays(path, request) else error(401, "unauthorized")
+        }
+        if (path.startsWith("/api/progress") || path == "/api/history") {
+            if (token == null || token !in valid) return error(401, "unauthorized")
+            return when (path) {
+                "/api/progress" -> {
+                    json(
+                        200,
+                        ApiJson.encodeToString(
+                            dev.greprepapp.api.models.Progress
+                                .serializer(),
+                            progress,
+                        ),
+                    )
+                }
+
+                "/api/progress/calendar" -> {
+                    json(
+                        200,
+                        ApiJson.encodeToString(
+                            dev.greprepapp.api.models.ProgressCalendar
+                                .serializer(),
+                            calendar,
+                        ),
+                    )
+                }
+
+                else -> {
+                    // Как сервер: фильтр по разделу.
+                    val section =
+                        request.target
+                            .substringAfter("section=", "")
+                            .substringBefore('&')
+                            .ifEmpty { null }
+                    val page =
+                        if (section ==
+                            null
+                        ) {
+                            history
+                        } else {
+                            history.copy(items = history.items.filter { it.section.value == section }, next = null)
+                        }
+                    json(
+                        200,
+                        ApiJson.encodeToString(
+                            dev.greprepapp.api.models.TrainingHistory
+                                .serializer(),
+                            page,
+                        ),
+                    )
+                }
+            }
         }
         if (path.startsWith("/api/theory/")) {
             if (token == null || token !in valid) return error(401, "unauthorized")
@@ -384,6 +447,11 @@ class FakeServer(
             path.endsWith("/reports") -> {
                 reports += ApiJson.decodeFromString(QuestionReport.serializer(), body)
                 MockResponse.Builder().code(204).build()
+            }
+
+            request.method == "GET" && path.startsWith("/api/trainings/") -> {
+                trainings[path.removePrefix("/api/trainings/")]?.let { json(200, ApiJson.encodeToString(TrainingSession.serializer(), it)) }
+                    ?: error(404, "not_found")
             }
 
             else -> {

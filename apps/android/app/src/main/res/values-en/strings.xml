@@ -50,7 +50,7 @@
 
     <string name="placeholder_words">Learn, review and find words here.</string>
     <string name="placeholder_exam">GRE practice exams and essay feedback will be here.</string>
-    <string name="progress_empty_message">Section accuracy, training history and estimated scores will be here.</string>
+    <string name="progress_empty_message">After your first practice, you’ll see your accuracy by section, weak topics and practice calendar here.</string>
 
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_version">Version %1$s</string>
@@ -496,4 +496,56 @@
     <string name="calculator_error_overflow">More than eight digits</string>
     <string name="calculator_error_parentheses">Check the parentheses</string>
     <string name="calculator_error_incomplete">Complete the expression</string>
+    <!-- Progress (G1, G6–G8): the same texts as the web (apps/web/src/i18n/dict.ts, progress). -->
+    <string name="progress_loading">Loading progress</string>
+    <string name="progress_offline_message">Your progress will load once you’re back online.</string>
+    <string name="progress_failed_title">Couldn’t load your progress</string>
+    <string name="progress_accuracy">Accuracy</string>
+    <string name="progress_percent">%1$d%%</string>
+    <string name="progress_delta_none">no change in 2 weeks</string>
+    <string name="progress_delta_up">+%1$d%% in 2 weeks</string>
+    <string name="progress_delta_down">−%1$d%% in 2 weeks</string>
+    <string name="progress_trend_caption">All-time accuracy at the end of each week</string>
+    <string name="progress_trend_week">Week of %1$s</string>
+    <string name="progress_no_answers">no answers yet</string>
+    <string name="progress_section_types">%1$s question types</string>
+    <string name="progress_weakest">Weakest: %1$s</string>
+    <string name="progress_weak_note">%1$d%% correct in the last 30 days</string>
+    <string name="progress_practice">Practice this</string>
+    <string name="progress_previous_month">Previous month, %1$s</string>
+    <string name="progress_next_month">Next month, %1$s</string>
+    <string name="progress_practice_days">Practice days: %1$s</string>
+    <string name="progress_no_practice_days">No practice this month</string>
+    <string name="progress_legend_1">under 15</string>
+    <string name="progress_legend_2">15–45</string>
+    <string name="progress_legend_3">over 45 min</string>
+    <string name="progress_today_time">Today, %1$s</string>
+    <string name="progress_today">Today</string>
+    <string name="progress_yesterday">Yesterday</string>
+    <string name="progress_month_failed">Couldn’t load this month.</string>
+    <string name="progress_month_offline">No connection — this month will load once it’s back.</string>
+    <string name="progress_history">History</string>
+    <string name="progress_unfinished">not finished · %1$d of %2$d</string>
+    <plurals name="progress_result">
+        <item quantity="one">%1$d of %2$d correct</item>
+        <item quantity="other">%1$d of %2$d correct</item>
+    </plurals>
+    <string name="progress_all_history">Full history</string>
+    <string name="progress_filter_all">All</string>
+    <string name="progress_history_loading">Loading history</string>
+    <string name="progress_history_offline_message">Your history will load once you’re back online.</string>
+    <string name="progress_history_failed_title">Couldn’t load your history</string>
+    <string name="progress_history_empty">Your practice sessions will appear here.</string>
+    <string name="progress_history_empty_section">No %1$s practice yet.</string>
+    <string name="progress_more">Show more</string>
+    <string name="progress_more_loading">Loading…</string>
+    <string name="progress_more_offline">No connection — earlier practice will load once it’s back.</string>
+    <string name="progress_more_failed">Couldn’t load earlier practice.</string>
+    <string name="progress_topics">Topics</string>
+    <string name="progress_questions">Questions</string>
+    <string name="progress_topic_score">%1$d of %2$d</string>
+    <string name="progress_repeat_mistakes">Repeat mistakes · %1$s</string>
+    <string name="progress_duration_minutes">%1$d min</string>
+    <string name="progress_duration_hours">%1$d hr</string>
+    <string name="progress_duration_hours_minutes">%1$d hr %2$d min</string>
 </resources>

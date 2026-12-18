@@ -61,7 +61,7 @@ class NumericProcessRestoreFlowTest {
             restorer.setContent {
                 val vm =
                     remember {
-                        SessionViewModel(id, graph.trainings, graph.clock, graph.ticker, SessionCalculators()).also {
+                        SessionViewModel(id, graph.trainings, graph.clock, graph.ticker, SessionCalculators(), graph.network).also {
                             models +=
                                 it
                         }

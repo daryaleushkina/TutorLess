@@ -73,7 +73,7 @@
     <!-- Пустые вкладки -->
     <string name="placeholder_words">Здесь будут слова: учить, повторять и искать.</string>
     <string name="placeholder_exam">Здесь будут пробные экзамены GRE и эссе с оценкой.</string>
-    <string name="progress_empty_message">Здесь будет точность по разделам, история тренировок и примерный балл.</string>
+    <string name="progress_empty_message">После первой тренировки здесь появятся точность по\u00A0разделам, слабые темы и\u00A0календарь занятий.</string>
 
     <!-- Настройки -->
     <string name="settings_sign_out">Выйти</string>
@@ -603,4 +603,58 @@
     <string name="calculator_error_overflow">Больше восьми цифр</string>
     <string name="calculator_error_parentheses">Проверьте скобки</string>
     <string name="calculator_error_incomplete">Закончите выражение</string>
+    <!-- «Прогресс» (G1, G6–G8): тексты — как у веба (apps/web/src/i18n/dict.ts, progress). -->
+    <string name="progress_loading">Загружаем прогресс</string>
+    <string name="progress_offline_message">Прогресс загрузится, когда сеть вернётся.</string>
+    <string name="progress_failed_title">Не получилось загрузить прогресс</string>
+    <string name="progress_accuracy">Точность</string>
+    <string name="progress_percent">%1$d %%</string>
+    <string name="progress_delta_none">без изменений за 2 недели</string>
+    <string name="progress_delta_up">+%1$d %% за 2 недели</string>
+    <string name="progress_delta_down">−%1$d %% за 2 недели</string>
+    <string name="progress_trend_caption">Точность за всё время на конец каждой недели</string>
+    <string name="progress_trend_week">Неделя с %1$s</string>
+    <string name="progress_no_answers">ответов ещё нет</string>
+    <string name="progress_section_types">Типы заданий %1$s</string>
+    <string name="progress_weakest">Слабее всего — %1$s</string>
+    <string name="progress_weak_note">%1$d %% верно за 30 дней</string>
+    <string name="progress_practice">Потренировать</string>
+    <string name="progress_previous_month">Предыдущий месяц, %1$s</string>
+    <string name="progress_next_month">Следующий месяц, %1$s</string>
+    <string name="progress_practice_days">Дни с занятиями: %1$s</string>
+    <string name="progress_no_practice_days">Занятий в этом месяце не было</string>
+    <string name="progress_legend_1">меньше 15</string>
+    <string name="progress_legend_2">15–45</string>
+    <string name="progress_legend_3">больше 45 мин</string>
+    <string name="progress_today_time">Сегодня, %1$s</string>
+    <string name="progress_today">Сегодня</string>
+    <string name="progress_yesterday">Вчера</string>
+    <string name="progress_month_failed">Не получилось загрузить месяц.</string>
+    <string name="progress_month_offline">Нет сети — месяц загрузится, когда она появится.</string>
+    <string name="progress_history">История</string>
+    <string name="progress_unfinished">не закончена · %1$d из %2$d</string>
+    <plurals name="progress_result">
+        <item quantity="one">%1$d из %2$d верно</item>
+        <item quantity="few">%1$d из %2$d верно</item>
+        <item quantity="many">%1$d из %2$d верно</item>
+        <item quantity="other">%1$d из %2$d верно</item>
+    </plurals>
+    <string name="progress_all_history">Вся история</string>
+    <string name="progress_filter_all">Все</string>
+    <string name="progress_history_loading">Загружаем историю</string>
+    <string name="progress_history_offline_message">История загрузится, когда сеть вернётся.</string>
+    <string name="progress_history_failed_title">Не получилось загрузить историю</string>
+    <string name="progress_history_empty">Здесь появятся ваши тренировки.</string>
+    <string name="progress_history_empty_section">Тренировок по %1$s пока нет.</string>
+    <string name="progress_more">Показать ещё</string>
+    <string name="progress_more_loading">Загружаем…</string>
+    <string name="progress_more_offline">Нет сети — более ранние тренировки загрузятся, когда она появится.</string>
+    <string name="progress_more_failed">Не получилось загрузить более ранние тренировки.</string>
+    <string name="progress_topics">Темы</string>
+    <string name="progress_questions">Вопросы</string>
+    <string name="progress_topic_score">%1$d из %2$d</string>
+    <string name="progress_repeat_mistakes">Повторить ошибки · %1$s</string>
+    <string name="progress_duration_minutes">%1$d мин</string>
+    <string name="progress_duration_hours">%1$d ч</string>
+    <string name="progress_duration_hours_minutes">%1$d ч %2$d мин</string>
 </resources>

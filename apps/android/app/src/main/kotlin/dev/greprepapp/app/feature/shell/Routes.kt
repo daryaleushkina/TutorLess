@@ -102,4 +102,14 @@ sealed interface TabRoute : NavKey {
     /** Выбор темы эссе (X8) — во вкладке «Экзамен», с её панелью вкладок (макет X8). */
     @Serializable
     data object EssayTopics : TabRoute
+
+    /** «Вся история» (G7) — во вкладке «Прогресс». */
+    @Serializable
+    data object History : TabRoute
+
+    /** Тренировка из истории (G8) — во вкладке «Прогресс»: «Назад» ведёт туда, откуда открыли (G1 или G7). */
+    @Serializable
+    data class HistoryTraining(
+        val trainingId: String,
+    ) : TabRoute
 }

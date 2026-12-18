@@ -78,6 +78,20 @@ class ExamEssays(
     val open: (String) -> Unit,
 )
 
+/**
+ * Вкладка «Прогресс» (G1, G7, G8): корень, «Вся история» и тренировка из истории над ним. Без неё вкладка — заглушка
+ * (снимки оболочки). openSession — незаконченная тренировка из истории, openBuilder — «Потренировать» слабую тему:
+ * оба поверх вкладок.
+ */
+@androidx.compose.runtime.Immutable
+class ProgressScreens(
+    val tab: @Composable (navigation: dev.greprepapp.app.feature.progress.ProgressNavigation) -> Unit,
+    val history: @Composable (onBack: () -> Unit, onTraining: (dev.greprepapp.api.models.TrainingHistoryItem) -> Unit) -> Unit,
+    val training: @Composable (trainingId: String, onBack: () -> Unit) -> Unit,
+    val openSession: (String) -> Unit,
+    val openBuilder: (dev.greprepapp.app.feature.training.BuilderPrefill) -> Unit,
+)
+
 /** Четыре независимые стопки сохраняются и при смене ширины окна. */
 @Composable
 fun MainScaffold(
@@ -97,6 +111,7 @@ fun MainScaffold(
     onLargeText: (Boolean) -> Unit = {},
     onExam: () -> Unit = {},
     essays: ExamEssays? = null,
+    progress: ProgressScreens? = null,
     training: @Composable () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
@@ -142,7 +157,8 @@ fun MainScaffold(
                             profile,
                             ::openProfile,
                             onExam,
-                            profile.home?.sections?.any { it.total > 0 } == true && root.tab == AppTab.Training,
+                            (profile.home?.sections?.any { it.total > 0 } == true && root.tab == AppTab.Training) ||
+                                (progress != null && root.tab == AppTab.Progress),
                         ) {
                             when (root.tab) {
                                 AppTab.Training -> {
@@ -173,7 +189,26 @@ fun MainScaffold(
                                 }
 
                                 AppTab.Progress -> {
-                                    EmptySection(stringResource(R.string.progress_empty_message), "progress.empty")
+                                    if (progress != null) {
+                                        progress.tab(
+                                            dev.greprepapp.app.feature.progress.ProgressNavigation(
+                                                onTraining = { item -> openHistoryItem(item, progress, stack) },
+                                                onHistory = { if (stack.last() != TabRoute.History) stack.add(TabRoute.History) },
+                                                onPractice = { topic ->
+                                                    progress.openBuilder(
+                                                        dev.greprepapp.app.feature.training.BuilderPrefill(
+                                                            topic.section,
+                                                            topic.questionType,
+                                                            profile.exam ?: dev.greprepapp.api.models.Exam.GRE,
+                                                            topic.topicId,
+                                                        ),
+                                                    )
+                                                },
+                                            ),
+                                        )
+                                    } else {
+                                        EmptySection(stringResource(R.string.progress_empty_message), "progress.empty")
+                                    }
                                 }
                             }
                         }
@@ -187,6 +222,20 @@ fun MainScaffold(
                             }
                         } else {
                             // Экзамен сменили на TOEFL, пока был открыт выбор темы: у TOEFL эссе GRE нет.
+                            LaunchedEffect(Unit) { stack.popUnlessRoot() }
+                        }
+                    }
+                    entry<TabRoute.History> {
+                        if (progress != null) {
+                            progress.history({ stack.popUnlessRoot() }) { item -> openHistoryItem(item, progress, stack) }
+                        } else {
+                            LaunchedEffect(Unit) { stack.popUnlessRoot() }
+                        }
+                    }
+                    entry<TabRoute.HistoryTraining> { route ->
+                        if (progress != null) {
+                            progress.training(route.trainingId) { stack.popUnlessRoot() }
+                        } else {
                             LaunchedEffect(Unit) { stack.popUnlessRoot() }
                         }
                     }
@@ -434,6 +483,23 @@ private fun ShellSection(
             )
             Spacer(Modifier.height(GpSpace.s24))
         }
+    }
+}
+
+/**
+ * Строка истории: законченная — тренировка из истории G8 во вкладке, незаконченная — сессия поверх вкладок
+ * (продолжение, а у «Проверки» с вышедшим временем — закрытие по лимиту; решение Даши 17.11.2026).
+ */
+private fun openHistoryItem(
+    item: dev.greprepapp.api.models.TrainingHistoryItem,
+    progress: ProgressScreens,
+    stack: MutableList<androidx.navigation3.runtime.NavKey>,
+) {
+    if (item.finishedAt == null) {
+        progress.openSession(item.id)
+    } else {
+        val route = TabRoute.HistoryTraining(item.id)
+        if (stack.last() != route) stack.add(route)
     }
 }
 

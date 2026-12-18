@@ -43,6 +43,7 @@ class SessionViewModel
         private val clock: Clock,
         private val ticker: Ticker,
         private val calculators: SessionCalculators,
+        private val network: dev.greprepapp.app.core.NetworkStatus,
     ) : ViewModel() {
         @AssistedFactory
         interface Factory {
@@ -101,8 +102,14 @@ class SessionViewModel
         sealed interface UiState {
             data object Loading : UiState
 
-            /** Тренировки на устройстве нет (стёрта при выходе или устарела). */
+            /** Тренировки нет ни на устройстве, ни на сервере (стёрта при выходе, устарела, чужая). */
             data object Missing : UiState
+
+            /** Тренировки нет на устройстве, а взять её с сервера не вышло: нет сети или сбой — с повтором. */
+            data class Failed(
+                val problem: TrainingProblem,
+                val retrying: Boolean = false,
+            ) : UiState
 
             data class Active(
                 val screen: Screen,
@@ -139,9 +146,39 @@ class SessionViewModel
             val started: String? = null,
         )
 
+        /** Как открылась тренировка, которой нет на устройстве (история «Прогресса» — с сервера). */
+        private sealed interface Opening {
+            data object Pending : Opening
+
+            data object Done : Opening
+
+            data class Failed(
+                val problem: TrainingProblem,
+                val retrying: Boolean = false,
+            ) : Opening
+        }
+
+        private val opening = MutableStateFlow<Opening>(Opening.Pending)
+
+        /** Пока экран открыт, уборка не стирает тренировку (взятую из истории — тоже). */
+        private val release = repository.hold(trainingId)
+
+        /**
+         * Экран сразу после открытия. Отличается (кроме часов таймера) — человек уже выбирал, отвечал или листал: сверка с
+         * сервером (#50) не уводит экран с вопроса, который он видит.
+         */
+        private var opened: Local? = null
+        private val touched: Boolean
+            get() = opened.let { it == null || local.value.copy(now = 0) != it.copy(now = 0) }
+
         val state: StateFlow<UiState> =
-            combine(repository.training(trainingId), local) { training, l ->
-                if (training == null) UiState.Missing else UiState.Active(build(training, l))
+            combine(repository.training(trainingId), local, opening) { training, l, o ->
+                when {
+                    training != null -> UiState.Active(build(training, l))
+                    o is Opening.Failed -> UiState.Failed(o.problem, o.retrying)
+                    o == Opening.Pending -> UiState.Loading
+                    else -> UiState.Missing
+                }
             }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Loading)
 
         private fun build(
@@ -203,10 +240,54 @@ class SessionViewModel
                 val training = repository.training(trainingId).filterNotNull().first()
                 val position = training.position.coerceIn(0, training.total - 1)
                 local.update { it.copy(position = position, response = initialResponse(training, position)) }
+                opened = local.value
                 shownAt = clock.millis()
                 visitBaseMs = training.answer(position)?.elapsedMs ?: local.value.visits[position] ?: 0
                 if (training.isCheck && !training.isFinished) startTimer()
             }
+            viewModelScope.launch { open() }
+        }
+
+        /**
+         * Тренировку открыли из истории, а на устройстве её нет — берём с сервера (решение Даши 18.12.2026, как веб).
+         * Есть, но не закончена — один раз при открытии с сетью сверяем с сервером (#50): её могли продолжить на другом
+         * устройстве. Сверка не уводит экран, если человек уже отвечал или листал, пока шёл запрос.
+         */
+        private suspend fun open() {
+            val wasHere = repository.training(trainingId).first() != null
+            when (val result = repository.open(trainingId)) {
+                is OpenResult.Ready -> {
+                    opening.value = Opening.Done
+                    if (!wasHere || result.training.isFinished || !network.isOnline.value) return
+                    val merged = repository.reconcile(trainingId) ?: return
+                    if (!touched && !merged.isFinished && merged.position != local.value.position) {
+                        val position = merged.position.coerceIn(0, merged.total - 1)
+                        local.update { it.copy(position = position, response = initialResponse(merged, position), frontier = null) }
+                        opened = local.value
+                        visitBaseMs = merged.answer(position)?.elapsedMs ?: local.value.visits[position] ?: 0
+                    }
+                }
+
+                OpenResult.Missing -> {
+                    opening.value = Opening.Done
+                }
+
+                is OpenResult.Failed -> {
+                    opening.value = Opening.Failed(result.problem)
+                }
+            }
+        }
+
+        /** «Попробовать снова» после отказа взять тренировку с сервера. */
+        fun retryOpen() {
+            val failed = opening.value as? Opening.Failed ?: return
+            if (failed.retrying) return
+            opening.value = failed.copy(retrying = true)
+            viewModelScope.launch { open() }
+        }
+
+        override fun onCleared() {
+            release()
         }
 
         private fun initialResponse(
@@ -374,19 +455,8 @@ class SessionViewModel
         /** «Повторить · N вопросов»: «Практика» по темам из «Что повторить». */
         fun repeatMistakes() {
             val s = screen() ?: return
-            val result = s.result ?: return
-            if (result.review.isEmpty() || repeatState.value.starting) return
-            val session = s.training.session
-            val request =
-                TrainingRequest(
-                    exam = session.exam ?: dev.greprepapp.api.models.Exam.GRE,
-                    section = session.section,
-                    questionTypes = session.questionTypes.toSet(),
-                    count = TrainingRules.repeatCount(result.review.sumOf { it.mistakes }),
-                    mode = TrainingMode.PRACTICE,
-                    topicIds = result.review.map { it.topicId },
-                )
-            startRepeat(request)
+            if (!s.training.isFinished || repeatState.value.starting) return
+            startRepeat(TrainingRules.repeatRequest(s.training) ?: return)
         }
 
         fun repeatTopic(topicId: String) {

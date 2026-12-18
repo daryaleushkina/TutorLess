@@ -44,6 +44,20 @@ import javax.inject.Singleton
 /** Почему не получилось: нет сети — одно, наш сбой — другое (тексты разные). */
 enum class TrainingProblem { Offline, Failed }
 
+/** Тренировка для экрана: с устройства или взятая с сервера (история «Прогресса»). */
+sealed interface OpenResult {
+    data class Ready(
+        val training: StoredTraining,
+    ) : OpenResult
+
+    /** Ни на устройстве, ни на сервере (404, 409 — чужая, удалена или её не показать этой версии). */
+    data object Missing : OpenResult
+
+    data class Failed(
+        val problem: TrainingProblem,
+    ) : OpenResult
+}
+
 sealed interface StartResult {
     data class Started(
         val trainingId: String,
@@ -81,6 +95,9 @@ class TrainingRepository
     ) {
         private val edits = Mutex()
         private val syncing = Mutex()
+
+        /** Тренировки открытых экранов (сколько экранов держат): уборка их не стирает, пока экран не закрыт. */
+        private val held = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
         @Volatile private var syncAgain = false
 
@@ -120,6 +137,160 @@ class TrainingRepository
 
         private fun currentSession(): Long? = (session.state.value as? SessionState.SignedIn)?.id
 
+        /**
+         * Экран держит тренировку, пока открыт (итог из истории G8, разбор, сессия): взятая с сервера старая тренировка
+         * иначе ушла бы с устройства при ближайшей уборке — тренировок на устройстве остаётся немного (KEEP_FINISHED).
+         * Возвращает «отпустить».
+         */
+        fun hold(trainingId: String): () -> Unit {
+            held.merge(trainingId, 1, Int::plus)
+            var released = false
+            return {
+                if (!released) {
+                    released = true
+                    held.computeIfPresent(trainingId) { _, count -> (count - 1).takeIf { it > 0 } }
+                }
+            }
+        }
+
+        /**
+         * Тренировка для экрана. Есть на устройстве — она; нужна законченная (итог G8), а здесь не закончена — её могли
+         * закончить на другом устройстве: сервер говорит «закончена» — берём его ответы и конец (неотправленное здесь он
+         * уже не примет, 409 training_finished). Нет на устройстве — берём с сервера (решение Даши 18.12.2026, как веб).
+         */
+        suspend fun open(
+            trainingId: String,
+            finished: Boolean = false,
+        ): OpenResult {
+            withContext(io) { load() }
+            val local = store.trainings.value[trainingId]
+            if (local != null && (!finished || local.isFinished)) return OpenResult.Ready(local)
+            val sessionId = currentSession() ?: return OpenResult.Failed(TrainingProblem.Failed)
+            val fetched =
+                when (val result = fetch(trainingId, sessionId)) {
+                    is Fetched.Ok -> {
+                        result.session
+                    }
+
+                    // Своя копия есть, а сервер её не знает или не показывает — остаётся своя.
+                    Fetched.Missing -> {
+                        return local?.let(OpenResult::Ready) ?: OpenResult.Missing
+                    }
+
+                    is Fetched.Failed -> {
+                        return OpenResult.Failed(result.problem)
+                    }
+                }
+            val now = clock.millis()
+            val server =
+                try {
+                    loadedTraining(fetched, now)
+                } catch (bad: kotlinx.serialization.SerializationException) {
+                    reporter.report("training load decode: ${bad.message}", route = ROUTE)
+                    return OpenResult.Failed(TrainingProblem.Failed)
+                }
+            var result: StoredTraining? = null
+            edits.withLock {
+                val current = store.trainings.value[trainingId]
+                val next =
+                    when {
+                        // Пока шёл запрос, тренировка появилась или закончилась здесь: её локальные ответы главнее.
+                        current?.isFinished == true -> current
+
+                        current != null && !server.isFinished -> current
+
+                        current != null -> server.copy(creationOrder = current.creationOrder, openedAtMillis = now)
+
+                        else -> server.copy(creationOrder = nextCreationOrder())
+                    }
+                result = next
+                if (next != current) write(sessionId) { store.put(next) }
+            }
+            return OpenResult.Ready(checkNotNull(result))
+        }
+
+        /**
+         * #50: незаконченную копию на устройстве открыли снова, а тренировку могли продолжить на другом устройстве из
+         * истории. Один раз при открытии сессии с сетью ответы сервера сливаются с копией (mergeServerAnswers); сервер
+         * говорит «закончена» — его конец и ответы. Фоновая сверка ничего не бросает: тренировки нет здесь или она
+         * закончена, нет сети, 404 или 409, сбой сервера (он уже в отчёте) — копия остаётся как была. Возвращает копию
+         * после сверки или null.
+         */
+        suspend fun reconcile(trainingId: String): StoredTraining? {
+            withContext(io) { load() }
+            val before = store.trainings.value[trainingId]?.takeUnless { it.isFinished } ?: return null
+            val sessionId = currentSession() ?: return null
+            val fetched = (fetch(trainingId, sessionId) as? Fetched.Ok)?.session ?: return null
+            val now = clock.millis()
+            val server =
+                try {
+                    // Законченная там — начало и конец по часам сервера; иначе начало остаётся по часам этого устройства.
+                    if (fetched.finishedAt != null) loadedTraining(fetched, now) else storedTraining(fetched, before.startedAtMillis)
+                } catch (bad: kotlinx.serialization.SerializationException) {
+                    reporter.report("training reconcile decode: ${bad.message}", route = ROUTE)
+                    return null
+                }
+            var result: StoredTraining? = null
+            edits.withLock {
+                val current = store.trainings.value[trainingId] ?: return null
+                val next =
+                    when {
+                        current.isFinished -> current
+                        server.isFinished -> server.copy(creationOrder = current.creationOrder, openedAtMillis = now)
+                        else -> mergeServerAnswers(current, server, before, now)
+                    }
+                result = next
+                if (next != current) write(sessionId) { store.put(next) }
+            }
+            return result
+        }
+
+        private sealed interface Fetched {
+            data class Ok(
+                val session: dev.greprepapp.api.models.TrainingSession,
+            ) : Fetched
+
+            data object Missing : Fetched
+
+            data class Failed(
+                val problem: TrainingProblem,
+            ) : Fetched
+        }
+
+        /** Сессия с сервера для текущего входа. 404 и 409 — Missing; 401 — выход на вход; сбой сервера — в отчёт. */
+        private suspend fun fetch(
+            trainingId: String,
+            sessionId: Long,
+        ): Fetched {
+            val owner = session.ensureOwner(sessionId)
+            if (owner is ApiResult.Failed) {
+                return Fetched.Failed(if (owner.failure == ApiFailure.Offline) TrainingProblem.Offline else TrainingProblem.Failed)
+            }
+            val result = apiCall { api.getTraining(trainingId) }
+            if (!session.isCurrent(sessionId)) return Fetched.Failed(TrainingProblem.Failed)
+            return when (result) {
+                is ApiResult.Ok -> {
+                    Fetched.Ok(result.value)
+                }
+
+                is ApiResult.Failed -> {
+                    val failure = result.failure
+                    if (failure is ApiFailure.Server && failure.status in TRAINING_GONE) {
+                        Fetched.Missing
+                    } else {
+                        handle(failure, sessionId, "load")
+                        Fetched.Failed(if (failure == ApiFailure.Offline) TrainingProblem.Offline else TrainingProblem.Failed)
+                    }
+                }
+            }
+        }
+
+        private fun nextCreationOrder(): Long =
+            (
+                store.trainings.value.values
+                    .maxOfOrNull { it.creationOrder } ?: 0
+            ) + 1
+
         suspend fun options(exam: dev.greprepapp.api.models.Exam = dev.greprepapp.api.models.Exam.GRE): ApiResult<TrainingOptions> {
             val id = currentSession()
             val result = apiCall { api.getTrainingOptions(exam = exam, types = SUPPORTED) }
@@ -140,15 +311,7 @@ class TrainingRepository
                     val saved =
                         edits.withLock {
                             write(id) {
-                                store.put(
-                                    stored.copy(
-                                        creationOrder =
-                                            (
-                                                store.trainings.value.values
-                                                    .maxOfOrNull { it.creationOrder } ?: 0
-                                            ) + 1,
-                                    ),
-                                )
+                                store.put(stored.copy(creationOrder = nextCreationOrder()))
                                 prune()
                             }
                         }
@@ -293,11 +456,14 @@ class TrainingRepository
 
         /**
          * Уборка: старые законченные и отправленные — прочь, последние несколько остаются для разбора. Брошенные
-         * незаконченные (человек начал новую) — прочь, когда их ответы дошли до сервера: продолжить можно только
-         * самую свежую.
+         * незаконченные — прочь, когда их ответы дошли до сервера: продолжить на главной можно только ту, с которой
+         * работали последней (начали, взяли из истории или отвечали), а остальные открываются из истории снова — с
+         * сервера. Тренировки открытых экранов (hold) не трогаются.
          */
         private fun prune() {
-            val all = store.trainings.value.values
+            val all =
+                store.trainings.value.values
+                    .filterNot { held.containsKey(it.id) }
             all
                 .filter { it.isFinished && it.isSynced }
                 .sortedWith(compareByDescending<StoredTraining> { it.startedAtMillis }.thenByDescending { it.creationOrder })
@@ -305,10 +471,10 @@ class TrainingRepository
                 .forEach { store.remove(it.id) }
             // Порядок запуска хранится в файле: порядок карты после чтения файлов не гарантирован.
             val unfinished =
-                all
+                store.trainings.value.values
                     .filterNot { it.isFinished }
-                    .sortedWith(compareByDescending<StoredTraining> { it.startedAtMillis }.thenByDescending { it.creationOrder })
-            unfinished.drop(1).filter { it.unsent.isEmpty() }.forEach { store.remove(it.id) }
+                    .sortedWith(compareByDescending<StoredTraining> { it.lastActivityMillis() }.thenByDescending { it.creationOrder })
+            unfinished.drop(1).filter { it.unsent.isEmpty() && !held.containsKey(it.id) }.forEach { store.remove(it.id) }
         }
 
         fun requestSync() {

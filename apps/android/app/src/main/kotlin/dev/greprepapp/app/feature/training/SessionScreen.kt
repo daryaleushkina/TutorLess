@@ -150,6 +150,8 @@ class SessionActions(
     val onCalculatorMove: (IntOffset) -> Unit = {},
     val onCalculatorTransfer: (String) -> Unit = {},
     val onCalculatorTransferred: (Int) -> Unit = {},
+    /** Повтор после отказа взять тренировку с сервера (её открыли из истории, а на устройстве её нет). */
+    val onRetryOpen: () -> Unit = {},
 )
 
 /** Сессия тренировки: вопрос за вопросом, а в конце — итог (макеты R3–R6, R9, R14, R15). */
@@ -226,6 +228,7 @@ fun SessionScreen(
                 onCalculatorMove = viewModel::moveCalculator,
                 onCalculatorTransfer = viewModel::transferCalculator,
                 onCalculatorTransferred = viewModel::calculatorTransferred,
+                onRetryOpen = viewModel::retryOpen,
             ),
         modifier = modifier,
         theory = TheoryLinks(onOpen = onTheory),
@@ -287,6 +290,7 @@ fun SessionContent(
             onCalculatorMove = actions.onCalculatorMove,
             onCalculatorTransfer = actions.onCalculatorTransfer,
             onCalculatorTransferred = actions.onCalculatorTransferred,
+            onRetryOpen = actions.onRetryOpen,
         )
     BackHandler(enabled = screen != null && !screen.training.isFinished && !screen.overview) { close() }
     // «Назад» с открытым калькулятором закрывает его, а не тренировку (как кнопка «Назад» Telegram у веба): обработчик,
@@ -425,6 +429,23 @@ private fun SessionBody(
                     action = stringResource(R.string.summary_done),
                     onAction = actions.onClose,
                     modifier = Modifier.testTag("session.missing"),
+                )
+            }
+        }
+
+        // Тренировку из истории не удалось взять с сервера. Выход — системным «Назад» (экран не держит его), действие одно —
+        // повтор (DESIGN.md, «Правило одной задачи»).
+        is UiState.Failed -> {
+            val offline = state.problem == TrainingProblem.Offline
+            SectionBackground(modifier = modifier) {
+                EmptyState(
+                    title = stringResource(if (offline) R.string.home_offline_title else R.string.home_failed_title),
+                    message = stringResource(if (offline) R.string.home_offline_message else R.string.home_failed_message),
+                    icon = if (offline) R.drawable.ic_wifi_off else R.drawable.ic_error,
+                    action = stringResource(R.string.home_retry),
+                    actionBusy = state.retrying,
+                    onAction = actions.onRetryOpen,
+                    modifier = Modifier.testTag("session.failed"),
                 )
             }
         }

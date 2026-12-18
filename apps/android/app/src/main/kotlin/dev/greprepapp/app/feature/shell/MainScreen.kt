@@ -106,6 +106,38 @@ fun MainScreen(
         } else {
             null
         }
+    // «Прогресс» (G1, G7, G8): строки истории открывают сессию и разбор поверх вкладок, «Назад» оттуда — в историю.
+    val progress =
+        remember(stack) {
+            ProgressScreens(
+                tab = { navigation ->
+                    dev.greprepapp.app.feature.progress
+                        .ProgressTab(navigation)
+                },
+                history = {
+                    onBack,
+                    onTraining,
+                    ->
+                    dev.greprepapp.app.feature.progress
+                        .HistoryScreen(onBack = onBack, onTraining = onTraining)
+                },
+                training = { trainingId, onBack ->
+                    dev.greprepapp.app.feature.progress.HistoryTrainingScreen(
+                        trainingId = trainingId,
+                        onBack = onBack,
+                        // Не закончена и на сервере — её открывает сессия, а G8 уходит из стопки вкладки.
+                        onSession = {
+                            onBack()
+                            open(MainRoute.Session(it))
+                        },
+                        onQuestion = { position -> open(MainRoute.ReviewItem(trainingId, position)) },
+                        onRepeatStarted = { open(MainRoute.Session(it)) },
+                    )
+                },
+                openSession = { open(MainRoute.Session(it)) },
+                openBuilder = { open(MainRoute.Builder(it)) },
+            )
+        }
     if (picker) {
         ExamSheet(
             state = profile,
@@ -135,6 +167,7 @@ fun MainScreen(
                             onLargeText = shell::largeText,
                             onExam = { picker = true },
                             essays = essays,
+                            progress = progress,
                             training = {
                                 TrainingHome(
                                     state = profile,

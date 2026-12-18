@@ -349,12 +349,6 @@ class TabletSnapshotTest(
     fun examToeflLarge() = snap("tablet-examToefl-large", large = true) { Home(ShellFixtures.toefl, tab = AppTab.Exam) }
 
     @Test
-    fun progress() = snap("tablet-progress") { Home(tab = AppTab.Progress) }
-
-    @Test
-    fun progressLarge() = snap("tablet-progress-large", large = true) { Home(tab = AppTab.Progress) }
-
-    @Test
     fun settings() = snap("tablet-settings", beforeCapture = { compose.onNodeWithTag("shell.profile").performClick() }) { Settings() }
 
     @Test
