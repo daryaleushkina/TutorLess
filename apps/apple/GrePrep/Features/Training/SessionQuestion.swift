@@ -193,7 +193,7 @@ struct SessionQuestion: View {
             if question.questionType == .quantitativeComparison {
                 quantities
             } else if Math.hasMath(question.prompt), !hasBlanks {
-                MathAwareText(text: question.prompt, role: promptRole)
+                MathAwareText(text: question.prompt, role: promptRole, pretty: true)
                     .foregroundStyle(revealed ? Color(.text2) : Color(.text))
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("question.prompt")
             } else {
@@ -286,8 +286,10 @@ struct SessionQuestion: View {
     private var quantities: some View {
         VStack(spacing: GPSpace.s16) {
             if let condition = question.condition {
-                MathAwareText(text: condition, role: wide ? \.qTextWide : \.qText).multilineTextAlignment(.center)
-                    .accessibilityIdentifier("question.condition")
+                MathAwareText(text: condition, role: wide ? \.qTextWide : \.qText, pretty: true).multilineTextAlignment(
+                    .center
+                )
+                .accessibilityIdentifier("question.condition")
             }
             HStack(alignment: .top, spacing: GPSpace.s12) {
                 quantity("Quantity A", value: question.quantityA ?? "")
@@ -300,7 +302,8 @@ struct SessionQuestion: View {
     private func quantity(_ label: String, value: String) -> some View {
         VStack(spacing: GPSpace.s8) {
             Text(verbatim: label).gpText(\.meta).foregroundStyle(Color(.text3))
-            MathAwareText(text: value, role: \.h2, serif: true).fixedSize(horizontal: false, vertical: true)
+            MathAwareText(text: value, role: \.h2, serif: true, pretty: true).fixedSize(
+                horizontal: false, vertical: true)
         }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(GPSpace.s16)
             .background(Color(.surface), in: RoundedRectangle(cornerRadius: GPRadius.m))
             .overlay(RoundedRectangle(cornerRadius: GPRadius.m).stroke(Color(.line), lineWidth: GPSize.hairline))
@@ -429,7 +432,7 @@ struct SessionQuestion: View {
             }
         return HStack(spacing: GPSpace.s14) {
             ChoiceIndicator(many: !single, checked: checked, tint: tint)
-            MathAwareText(text: option.text, role: \.opt).frame(maxWidth: .infinity, alignment: .leading)
+            MathAwareText(text: option.text, role: \.opt, pretty: true).frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             if result != .none {
                 Text(result == .wrong ? "ваш ответ" : "верный").gpText(\.caption).fontWeight(.semibold)
@@ -506,7 +509,8 @@ struct SessionVerdict: View {
     var body: some View {
         let kind = kind
         let locale = Locale(identifier: english ? "en" : "ru")
-        HStack(spacing: GPSpace.s12) {
+        // Значок — у первой строки вердикта, а не по центру всего блока с пометкой (#134, решение Даши 15.12.2026).
+        HStack(alignment: .firstLineCenter, spacing: GPSpace.s12) {
             ZStack {
                 Circle().fill(
                     kind == .correct ? Color(.rightSoft) : kind == .wrong ? Color(.wrongSoft) : Color(.surface2))
@@ -517,13 +521,17 @@ struct SessionVerdict: View {
             .frame(width: GPSpace.s32, height: GPSpace.s32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: GPSpace.s2) {
                 // Вердикт — текст-заголовок со своим идентификатором: диктор и сценарии находят его как строку.
-                Text(verbatim: title(kind, locale: locale)).gpText(\.h3)
+                // «Красивый» перенос (#142): «удалось» не остаётся одно на строке.
+                MathAwareText(text: title(kind, locale: locale), role: \.h3, english: english, pretty: true)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(kind == .correct ? Color(.right) : kind == .wrong ? Color(.wrong) : Color(.text))
+                    .firstLineCenter(\.h3)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("explanation.verdict")
                     .optionalAccessibilityFocus(focus)
                 if kind == .dontKnow {
-                    Text(verbatim: String("Задание попадёт в\u{00A0}«Повторить мои ошибки»", locale: locale)).gpText(
-                        \.meta
+                    MathAwareText(
+                        text: String("Задание попадёт в\u{00A0}«Повторить мои ошибки»", locale: locale), role: \.meta,
+                        english: english, pretty: true
                     )
                     .foregroundStyle(Color(.text3)).fixedSize(horizontal: false, vertical: true)
                 }
@@ -590,7 +598,7 @@ struct SessionExplanation<Model: ExplanationControls>: View {
             }
             MathAwareText(
                 text: english ? q.explanation.solution.en : q.explanation.solution.ru, role: \.explainBody,
-                english: english, marks: true
+                english: english, marks: true, pretty: true
             ).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("explanation.solution")
             if !wrong.isEmpty {
@@ -615,7 +623,7 @@ struct SessionExplanation<Model: ExplanationControls>: View {
                         ForEach(wrong, id: \.optionId) { explanation in
                             MathAwareText(
                                 text: english ? explanation.text.en : explanation.text.ru, role: \.explainBody,
-                                english: english, marks: true
+                                english: english, marks: true, pretty: true
                             ).fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .accessibilityIdentifier("explanation.whyNot")

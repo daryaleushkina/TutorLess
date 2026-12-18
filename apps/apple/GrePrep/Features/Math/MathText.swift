@@ -345,19 +345,21 @@ private enum MathPictureCache {
 }
 
 /// Text поля задания или разбора: формулы \( … \) нарисованы (#23); без них — обычный Text роли. marks — разметка
-/// разборов и теории: *слово* маркером. serif — простой текст шрифтом формул (величины QC). Битая разметка — как есть.
+/// разборов и теории: *слово* маркером. serif — простой текст шрифтом формул (величины QC). pretty — «красивый» перенос
+/// тренировки (`PrettyWrap`, #142): тянется на ширину колонки, чтобы мерить её. Битая разметка — как есть.
 struct MathAwareText: View {
     let text: String
     let role: KeyPath<GPType, GPTextStyle>
     var english = true
     var marks = false
     var serif = false
+    var pretty = false
     @Environment(\.gpType) private var type
 
     var body: some View {
         MathTextBody(
             text: text, style: GPTextRoleModifier.style(type[keyPath: role], math: serif), english: english,
-            marks: marks)
+            marks: marks, pretty: pretty)
     }
 }
 
@@ -366,30 +368,71 @@ private struct MathTextBody: View {
     let style: GPTextStyle
     let english: Bool
     let marks: Bool
+    let pretty: Bool
     @Environment(\.textScale) private var textScale
     @Environment(\.displayScale) private var displayScale
     @Environment(\.multilineTextAlignment) private var textAlignment
     @ScaledMetric private var scale: CGFloat = 1
     /// Ширина колонки: раскладка делит формулу шире неё и уменьшает неделимую часть.
     @State private var width = CGFloat.infinity
+    /// Ширина двух последних слов, связанных неразрывным пробелом (`PrettyWrap`): связывать, только если пара входит.
+    @State private var pairWidth = CGFloat.infinity
 
-    init(text: String, style: GPTextStyle, english: Bool, marks: Bool) {
+    init(text: String, style: GPTextStyle, english: Bool, marks: Bool, pretty: Bool) {
         self.text = text
         self.style = style
         self.english = english
         self.marks = marks
+        self.pretty = pretty
         _scale = ScaledMetric(wrappedValue: 1, relativeTo: style.relativeTo)
     }
 
+    /// Текст «красивого» переноса: тире не начинает строку всегда, пара последних слов связана, пока входит в колонку.
+    private var source: String { pretty ? PrettyWrap.noBreakBeforeDash(text) : text }
+    private var pair: PrettyWrap.Pair? { pretty ? PrettyWrap.lastPair(source, marks: marks) : nil }
+    private var shown: String {
+        guard let pair, pairWidth <= width else { return source }
+        return pair.bound
+    }
+
     var body: some View {
+        if pretty {
+            content.frame(maxWidth: .infinity, alignment: frameAlignment)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.width
+                } action: {
+                    if $0 > 0 { width = $0 }
+                }
+                .background { pairProbe }
+        } else {
+            content
+        }
+    }
+
+    /// Невидимый замер пары тем же Text той же роли: шрифт, вес, трекинг и «Крупнее» — как у самого текста.
+    @ViewBuilder private var pairProbe: some View {
+        if let pair {
+            Text(verbatim: pair.words).modifier(GPTextModifier(style)).fixedSize().hidden().accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.width
+                } action: {
+                    pairWidth = $0
+                }
+        }
+    }
+
+    /// Неразрывные пробелы «красивого» переноса — дело вида: диктор и сценарии получают исходный текст.
+    @ViewBuilder private var content: some View {
+        let text = shown
         if Math.hasMath(text) {
             // Ширина меряется и у запасного текста: иначе формула, не собранная в переходе, так и осталась бы TeX.
             Group {
-                if let built = build() {
-                    built.text.accessibilityLabel(Text(verbatim: built.spoken)).textRenderer(MarkedTextRenderer())
+                if let built = build(text) {
+                    let spoken = text == self.text ? built.spoken : build(self.text)?.spoken ?? built.spoken
+                    built.text.accessibilityLabel(Text(verbatim: spoken)).textRenderer(MarkedTextRenderer())
                         .modifier(GPTextModifier(style))
                 } else {
-                    plain
+                    plain(text)
                 }
             }
             .frame(maxWidth: .infinity, alignment: frameAlignment)
@@ -398,12 +441,14 @@ private struct MathTextBody: View {
             } action: {
                 if $0 > 0 { width = $0 }
             }
+        } else if text == self.text {
+            plain(text)
         } else {
-            plain
+            plain(text).accessibilityLabel(marks ? Self.marked(self.text) : Text(verbatim: self.text))
         }
     }
 
-    @ViewBuilder private var plain: some View {
+    @ViewBuilder private func plain(_ text: String) -> some View {
         if marks {
             Self.marked(text).textRenderer(MarkedTextRenderer()).modifier(GPTextModifier(style))
         } else {
@@ -449,7 +494,7 @@ private struct MathTextBody: View {
         case math([MathPicture], marked: Bool)
     }
 
-    private func build() -> (text: Text, spoken: String)? {
+    private func build(_ text: String) -> (text: Text, spoken: String)? {
         let em = style.size * textScale * scale * mathSize
         var items: [Item] = []
         var spoken = ""

@@ -59,6 +59,41 @@ enum Fonts {
     }
 }
 
+extension Fonts {
+    /// Подъём шрифта в долях кегля: hhea.ascent / unitsPerEm тех же вшитых ttf, что и в naturalLineHeight.
+    static func ascent(for family: String) -> CGFloat {
+        switch family {
+        case GPType.monoFontFamily: 1.025
+        case GPType.mathFontFamily: 1.036
+        default: 0.970
+        }
+    }
+}
+
+extension VerticalAlignment {
+    private enum FirstLineCenter: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+
+    /// Центр первой строки текста (#134): значок рядом с текстом в несколько строк стоит у первой строки, а не по
+    /// центру всего блока. Вид без своей направляющей (значок) встаёт этой линией по своему центру.
+    static let firstLineCenter = VerticalAlignment(FirstLineCenter.self)
+}
+
+/// Текст роли сообщает центр своей первой строки. SwiftUI добавляет межстрочный только между строками, поэтому первая
+/// строка начинается у верха вида и высотой естественная (подъём + спуск), а базовая линия — на подъёме: центр строки —
+/// базовая линия × естественная высота / (2 × подъём); у Onest — 0,657 базовой линии.
+private struct FirstLineCenterModifier: ViewModifier {
+    let role: KeyPath<GPType, GPTextStyle>
+    @Environment(\.gpType) private var type
+
+    func body(content: Content) -> some View {
+        let family = type[keyPath: role].fontFamily
+        let ratio = Fonts.naturalLineHeight(for: family) / (2 * Fonts.ascent(for: family))
+        content.alignmentGuide(.firstLineCenter) { $0[.firstTextBaseline] * ratio }
+    }
+}
+
 extension Font {
     static var googleSignIn: Font {
         // Статический экземпляр веса 500 из Roboto; PostScript-имя, а не браузерный стек fallback.
@@ -119,5 +154,10 @@ extension EnvironmentValues {
 extension View {
     func gpText(_ role: KeyPath<GPType, GPTextStyle>) -> some View {
         modifier(GPTextRoleModifier(role: role))
+    }
+
+    /// Направляющая `.firstLineCenter` текста этой роли — для `HStack(alignment: .firstLineCenter)` со значком.
+    func firstLineCenter(_ role: KeyPath<GPType, GPTextStyle>) -> some View {
+        modifier(FirstLineCenterModifier(role: role))
     }
 }
