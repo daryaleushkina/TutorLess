@@ -204,17 +204,24 @@ export async function figureScreens(page: Page) {
       // к ближайшему началу. Снимаем крайнее положение заново, когда вёрстка устоялась: запас последнего столбца
       // выравнивает именно его.
       await page.locator('html').evaluate((el) => { el.setAttribute('data-text-size', 'large'); });
-      // Вёрстка устоялась — ширина прокрутки не меняется три кадра подряд: подгонку столбцов таблица делает в кадре после
-      // отклика ResizeObserver, а за ней перерисовка с новым окном (#133).
-      await scroll.evaluate(async (el) => {
-        await document.fonts.ready;
-        for (let last = -1, still = 0; still < 3;) {
+      await page.evaluate(() => document.fonts.ready);
+      // Крайнее положение — когда вёрстка устоялась (#147): подгонку столбцов таблица делает в кадре после отклика
+      // ResizeObserver, а окно (--figure-window) приходит следующей отрисовкой React, которая под нагрузкой CI отстаёт на
+      // кадры. Ширина содержимого к тому времени уже прежняя, а окно ещё нет — и крайнее положение сдвигалось после
+      // проверки («ещё 1 столбец» в кадре). Поэтому до конца листаем заново, пока содержимое, окно и положение не
+      // простоят пять кадров подряд у самого края.
+      await expect.poll(() => scroll.evaluate(async (el) => {
+        el.scrollLeft = el.scrollWidth;
+        const key = () => `${el.scrollWidth}×${el.clientWidth}×${el.scrollLeft}`;
+        let still = 0;
+        for (let last = key(), frames = 0; still < 5 && frames < 120; frames += 1) {
           await new Promise((resolve) => requestAnimationFrame(resolve));
-          if (el.scrollWidth === last) still += 1; else { still = 0; last = el.scrollWidth; }
+          const now = key();
+          if (now === last) still += 1; else { still = 0; last = now; }
         }
-      });
-      await scroll.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
-      await expect.poll(() => scroll.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft)).toBe(0);
+        // Не устоялась за 120 кадров — не край: опрос листает заново (внешнее ревью).
+        return still < 5 ? -1 : el.scrollWidth - el.clientWidth - el.scrollLeft;
+      })).toBe(0);
       await checkScreen(page, 'training-figure-table-wide-large');
       return;
     }
