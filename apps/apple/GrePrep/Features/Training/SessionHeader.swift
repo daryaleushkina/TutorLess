@@ -17,6 +17,10 @@ struct SessionHeader: View {
     var onClose: (() -> Void)?
     var onPrevious: (() -> Void)?
     var onNext: (() -> Void)?
+    /// Кнопка калькулятора — у вопроса Quant до проверки; nil — кнопки нет.
+    var calculatorOpen = false
+    var calculatorFocus: AccessibilityFocusState<Bool>.Binding?
+    var onCalculator: (() -> Void)?
     @State private var announcedThreshold: Int?
 
     private var studySection: StudySection { StudySection(section) }
@@ -55,6 +59,9 @@ struct SessionHeader: View {
                 }
                 if let onNext {
                     iconButton("chevron.forward", label: "Следующий вопрос", id: "session.next", action: onNext)
+                }
+                if let onCalculator {
+                    CalculatorButton(open: calculatorOpen, focus: calculatorFocus, action: onCalculator)
                 }
             }
             GeometryReader { geometry in

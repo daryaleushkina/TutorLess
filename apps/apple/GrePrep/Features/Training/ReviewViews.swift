@@ -83,7 +83,7 @@ private struct TrainingReviewContent: View {
                                             screen: screen, explanation: explanation.value, slow: model.isSlow(p),
                                             onReport: { reportPosition = p }
                                         )
-                                        .withPassage()
+                                        .withMaterial()
                                         .id(p).frame(maxWidth: GPLayout.contentMax)
                                     } else if model.filterIsEmpty {
                                         // Справа, где был бы вопрос, — причина и выход, а не пустые две трети окна.
@@ -219,6 +219,9 @@ private struct TrainingReviewContent: View {
                 let outcome = model.outcome(p) ?? .unanswered
                 let flagged = t.answers[p]?.flagged == true
                 let selected = wide && selectedPosition == p
+                // Рисунок задания — над его строкой, как у веба (`reviewMaterial`): номер и итог читаются вместе с данными.
+                // Широко рисунок стоит над выбранным вопросом справа — второй копии в списке нет (обзор интерфейса).
+                if !wide, let figure = q.figure { DataFigureView(figure: figure).padding(GPSpace.s16) }
                 Button {
                     model.selected = p
                     if !wide { opened = p }
@@ -411,6 +414,10 @@ extension ReviewModel.Outcome {
 /// Вопрос разбора своей страницей (R19): шапка «Разбор» со стрелками по вопросам фильтра, свайп на 60 pt и внизу
 /// «К итогу» / «Следующий». Вопрос меняется на месте, без новой страницы в стеке, как `replace` у веба.
 struct TrainingReviewItemView: View {
+    /// Рамки рисунков страницы: свайп, начатый по ним, вопрос не листает.
+    @State private var swipeExclusions = SwipeExclusions()
+    /// Рисунок в фокусе листается стрелками сам — команды страницы молчат.
+    @State private var figureFocus = FigureFocus()
     let model: ReviewModel
     @State private var position: Int
     let onClose: () -> Void
@@ -463,8 +470,15 @@ struct TrainingReviewItemView: View {
                     .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s8)
                     .frame(maxWidth: frame).frame(maxWidth: .infinity)
                     page(screen, wide: wide, frame: frame)
+                        .coordinateSpace(.named(SwipeExclusions.space))
+                        .environment(\.swipeExclusions, swipeExclusions)
+                        .environment(\.figureFocus, figureFocus)
                         .simultaneousGesture(
-                            DragGesture(minimumDistance: Self.swipeDistance).onEnded { value in
+                            DragGesture(
+                                minimumDistance: Self.swipeDistance, coordinateSpace: .named(SwipeExclusions.space)
+                            ).onEnded { value in
+                                // Жест по рисунку листает рисунок, а не вопросы.
+                                guard !swipeExclusions.contains(value.startLocation) else { return }
                                 let size = value.translation
                                 guard abs(size.height) <= Self.swipeDistance else { return }
                                 if size.width < -Self.swipeDistance, let next = neighbors.next { position = next }
@@ -520,7 +534,7 @@ struct TrainingReviewItemView: View {
             // На iPad фокус SwiftUI после перехода NavigationStack ненадёжен — стрелки через UIKeyCommand, как у списка.
             .background {
                 ArrowKeyCommands(
-                    enabled: hasKeyboard && reportPosition == nil && theory == nil,
+                    enabled: hasKeyboard && reportPosition == nil && theory == nil && !figureFocus.focused,
                     left: { if let previous = model.neighbors(of: position).previous { position = previous } },
                     right: { if let next = model.neighbors(of: position).next { position = next } }
                 ).frame(width: 0, height: 0).accessibilityHidden(true)
@@ -540,7 +554,20 @@ extension TrainingReviewItemView {
     /// Вопрос страницы. Задание к тексту — вкладки или две колонки, как в сессии, и сразу на вкладке «Вопрос» (`first`
     /// веба — false в разборе): вердикт и ответ важнее текста.
     @ViewBuilder fileprivate func page(_ screen: SessionModel.Screen, wide: Bool, frame: CGFloat) -> some View {
-        if let passage = screen.question.passage, screen.format != .passage {
+        if let figure = screen.question.figure {
+            // Рисунок слева, вопрос и разбор справа одной колонкой (`FigureQuestion` веба); узко — рисунок над вопросом.
+            ScrollView {
+                FigureQuestionLayout(figure: figure, wide: wide) {
+                    ReviewQuestionView(
+                        screen: screen, explanation: explanation.value, slow: model.isSlow(position),
+                        onReport: { reportPosition = position })
+                }
+                .id(position)
+                .padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s20)
+                .frame(maxWidth: wide ? frame : GPLayout.contentMax).frame(maxWidth: .infinity, alignment: .top)
+            }
+            .scrollBounceBehavior(.basedOnSize).id("review-\(position)")
+        } else if let passage = screen.question.passage, screen.format != .passage {
             PassageQuestionLayout(
                 question: screen.question, first: false, wide: wide, revealed: true, questionID: position
             ) {
@@ -591,13 +618,13 @@ struct ReviewQuestionView: View {
     var slow = false
     var wide = false
     var onReport: () -> Void
-    /// Текст задания над вопросом — справа от списка разбора, где вкладок нет.
-    private var showsPassage = false
+    /// Текст задания или рисунок над вопросом — справа от списка разбора, где вкладок и колонок нет.
+    private var showsMaterial = false
     @Environment(\.locale) private var locale
 
-    func withPassage() -> Self {
+    func withMaterial() -> Self {
         var copy = self
-        copy.showsPassage = true
+        copy.showsMaterial = true
         return copy
     }
     init(
@@ -652,7 +679,9 @@ struct ReviewQuestionView: View {
 
     private var question: some View {
         VStack(alignment: .leading, spacing: GPSpace.s20) {
-            if showsPassage, screen.question.passage != nil, screen.format != .passage {
+            if showsMaterial, let figure = screen.question.figure {
+                DataFigureView(figure: figure)
+            } else if showsMaterial, screen.question.passage != nil, screen.format != .passage {
                 PassageText(question: screen.question)
                 Rectangle().fill(Color(.line)).frame(height: GPSize.hairline).accessibilityHidden(true)
             }

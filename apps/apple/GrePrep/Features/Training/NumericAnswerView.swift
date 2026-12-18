@@ -13,14 +13,18 @@ struct NumericAnswerView: View {
     let onFocus: (Bool) -> Void
     /// Язык ошибок и записи числа: nil — язык интерфейса; в мини-проверке теории — язык статьи.
     let language: Locale?
+    /// Растёт, когда фокус нужно вернуть в поле: число перенесено из калькулятора (как `input.focus()` у веба).
+    let focusRequest: Int
     /// Строки полей как набраны: поле держит их само, чтобы отклонённый знак сразу исчезал с экрана.
     @State private var texts: [String]
     @FocusState private var focused: Int?
 
     init(
         question: Question, selection: [String], revealed: Bool, onChange: @escaping ([String]) -> Void,
-        onSubmit: @escaping () -> Void, onFocus: @escaping (Bool) -> Void = { _ in }, language: Locale? = nil
+        onSubmit: @escaping () -> Void, onFocus: @escaping (Bool) -> Void = { _ in }, language: Locale? = nil,
+        focusRequest: Int = 0
     ) {
+        self.focusRequest = focusRequest
         self.onFocus = onFocus
         self.language = language
         self.question = question
@@ -61,6 +65,7 @@ struct NumericAnswerView: View {
             if synced != texts { texts = synced }
         }
         .onChange(of: focused) { _, field in onFocus(field != nil) }
+        .onChange(of: focusRequest) { _, _ in focused = 0 }
         .onDisappear { onFocus(false) }
         .onChange(of: error) { _, error in
             // Ошибка появилась под полем — диктор её слышит, как `role="alert"` у веба.
@@ -170,6 +175,7 @@ struct NumericAnswerView: View {
                     lineWidth: GPSize.hairline * 2)
             }
             .contentShape(RoundedRectangle(cornerRadius: GPRadius.m))
+            .calculatorRegion(.field)
             .accessibilityLabel(Text(label))
             // Ошибка — у самого поля (как `aria-describedby` веба): вернувшись к полю, диктор слышит её снова.
             .accessibilityHint(

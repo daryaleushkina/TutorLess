@@ -23,11 +23,15 @@ final class TrainingModel {
     var reviewClosed = false
     var exam: Exam? = .gre
 
+    /// Калькуляторы сессий Quant (R13) — создаются при первом открытии и уходят вместе с тренировкой.
+    @ObservationIgnored private var calculators: [String: SessionCalculator] = [:]
+
     @ObservationIgnored lazy var repository = TrainingRepository(
         store: store, access: access, now: now, report: report,
         publish: { [weak self] all, epoch in
             guard let self, self.revision == epoch else { return }
             self.trainings = all
+            self.calculators = self.calculators.filter { all[$0.key] != nil }
         },
         unauthorized: { [weak self] epoch in
             guard let self, self.revision == epoch else { return }
@@ -69,6 +73,17 @@ final class TrainingModel {
         }
     }
 
+    /// Калькулятор сессии: тот же при каждом открытии, пока тренировка не закончена и есть на устройстве.
+    func calculator(_ id: String) -> SessionCalculator {
+        if let calculator = calculators[id] { return calculator }
+        let calculator = SessionCalculator()
+        calculators[id] = calculator
+        return calculator
+    }
+
+    /// Тренировка закончена — калькулятор ей больше не нужен.
+    func clearCalculator(_ id: String) { calculators[id] = nil }
+
     func disconnect(clear: Bool) {
         if clear { needsClear = true }
         revision = access.renew()
@@ -78,6 +93,7 @@ final class TrainingModel {
             }
         }
         trainings = [:]
+        calculators = [:]
         forgetTheory()
         let repository = repository
         let epoch = revision

@@ -743,6 +743,57 @@ final class AppFlowTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["explanation.verdict"].label, "Верно.")
     }
 
+    /// Рисунок Data Interpretation (R12) и калькулятор ETS (R13) через интерфейс, на задании из набора для разработки:
+    /// график заказов виден с описанием для диктора, калькулятор считает сумму, шторка сворачивается до дисплея и
+    /// разворачивается, «Перенести в ответ» ставит число в поле и закрывает калькулятор, ответ засчитан. После
+    /// «Проверить» калькулятора нет — как на экзамене и у веба.
+    func testTrainingFigureAndCalculatorTransfer() throws {
+        let app = launch(reset: true)
+        startSession(app, quantTopics: ["data-interpretation"], difficulty: "Трудная", type: "numeric_entry")
+        let figure = app.descendants(matching: .any)["figure.scroll"]
+        XCTAssertTrue(figure.waitForExistence(timeout: 5))
+        XCTAssertEqual(
+            figure.label, "On days 1, 2, 3, and 4 the shop received 6, 10, 14, and 18 orders, respectively.")
+        app.buttons["session.calculator"].tap()
+        let display = app.descendants(matching: .any)["calculator.display"]
+        XCTAssertTrue(display.waitForExistence(timeout: 5))
+        // Закрытый и открытый снова калькулятор помнит набранное: состояние — на всю сессию, как на экзамене.
+        app.buttons["calculator.key.6"].tap()
+        app.buttons["calculator.close"].tap()
+        XCTAssertTrue(display.waitForNonExistence(timeout: 5))
+        app.buttons["session.calculator"].tap()
+        XCTAssertTrue(display.waitForExistence(timeout: 5))
+        XCTAssertEqual(display.label, "6")
+        for key in ["+", "1", "0", "+", "1", "4", "+", "1", "8", "="] {
+            app.buttons["calculator.key.\(key)"].tap()
+        }
+        XCTAssertEqual(display.label, "48")
+        // Свёрнутая шторка оставляет дисплей и перенос, клавиши уходят (решение Даши 13.11.2026).
+        app.buttons["calculator.collapse"].tap()
+        XCTAssertTrue(app.buttons["calculator.key.7"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["calculator.transfer"].exists)
+        app.buttons["calculator.collapse"].tap()
+        XCTAssertTrue(app.buttons["calculator.key.7"].waitForExistence(timeout: 5))
+        app.buttons["calculator.transfer"].tap()
+        XCTAssertTrue(display.waitForNonExistence(timeout: 5), "перенос закрывает калькулятор")
+        XCTAssertEqual(app.textFields["numeric.field.0"].value as? String, "48")
+        app.buttons["question.check"].tap()
+        XCTAssertTrue(app.staticTexts["explanation.verdict"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["explanation.verdict"].label, "Верно.")
+        XCTAssertFalse(app.buttons["session.calculator"].exists, "после проверки калькулятора нет")
+        // Разбор: рисунок над строкой задания в списке и над вопросом на его странице, с тем же описанием.
+        app.buttons["question.next"].tap()
+        XCTAssertTrue(app.buttons["summary.review"].waitForExistence(timeout: 5))
+        app.buttons["summary.review"].tap()
+        XCTAssertTrue(app.buttons["review.item.0"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["figure.scroll"].waitForExistence(timeout: 5))
+        app.buttons["review.item.0"].tap()
+        let reviewFigure = app.descendants(matching: .any)["figure.scroll"]
+        XCTAssertTrue(reviewFigure.waitForExistence(timeout: 5))
+        XCTAssertEqual(
+            reviewFigure.label, "On days 1, 2, 3, and 4 the shop received 6, 10, 14, and 18 orders, respectively.")
+    }
+
     /// Задание к тексту (R7) и выбор предложения (R8) — одним запуском, как выше. Первый вопрос текста открывается на
     /// вкладке «Текст»; «Проверить» с неё переводит на «Вопрос» с вердиктом (решение Даши 15.12.2026; узкая раскладка —
     /// iPhone и iPad в книжной). Предложение выбирается касанием, после проверки — «Неверно.», верное отмечено.

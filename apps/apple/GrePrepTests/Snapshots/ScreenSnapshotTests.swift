@@ -326,10 +326,12 @@ struct ScreenSnapshotTests {
     }
 
     private func assertSession(
-        _ model: SessionModel, name: String, file: StaticString = #filePath, testName: String = #function,
-        line: UInt = #line
+        _ model: SessionModel, name: String, calculator: Bool = false, file: StaticString = #filePath,
+        testName: String = #function, line: UInt = #line
     ) async {
-        let view = NavigationStack { TrainingSessionView(model: model, keyboardAvailable: Self.snapshotHasKeyboard) }
+        let view = NavigationStack {
+            TrainingSessionView(model: model, keyboardAvailable: Self.snapshotHasKeyboard, calculator: calculator)
+        }
         await assertScreens(view, named: name, file: file, testName: testName, line: line)
         await assertScreens(
             view.environment(\.textScale, GPType.textScaleLarge), named: name + "-larger", file: file,
@@ -341,11 +343,13 @@ struct ScreenSnapshotTests {
                 [
                     "training-question-tc", "training-explanation", "training-past", "training-summary",
                     "training-summary-perfect",
-                    "training-summary-timed-out",
+                    "training-summary-timed-out", "training-calculator", "training-calculator-figure",
                 ].contains(name)
             {
                 await assertScreens(
-                    NavigationStack { TrainingSessionView(model: model, keyboardAvailable: true) },
+                    NavigationStack {
+                        TrainingSessionView(model: model, keyboardAvailable: true, calculator: calculator)
+                    },
                     named: name + "-regular", devices: [.phone], regularWidth: true,
                     file: file, testName: testName, line: line)
             }
@@ -355,7 +359,9 @@ struct ScreenSnapshotTests {
                     "training-question-tc", "training-explanation", "training-past", "training-summary",
                     "training-summary-perfect",
                     "training-summary-timed-out", "training-rc-text", "training-rc-checked",
-                    "training-sentence-checked",
+                    "training-sentence-checked", "training-check", "training-figure-bar", "training-figure-table-wide",
+                    "training-figure-check", "training-calculator", "training-calculator-error",
+                    "training-calculator-figure",
                 ].contains(name)
             {
                 for larger in [false, true] {
@@ -476,6 +482,47 @@ struct ScreenSnapshotTests {
         unchecked.change(["3.5"])
         unchecked.check()
         await assertSession(unchecked, name: "training-number-unchecked")
+    }
+
+    @Test("R12: рисунки Data Interpretation — столбцы, линии, таблица, широкая таблица, кривые данные")
+    func trainingFigures() async throws {
+        for (q, name) in [
+            (TrainingFixture.figureBar, "bar"), (TrainingFixture.figureLine, "line"),
+            (TrainingFixture.figureLineClose, "line-close"), (TrainingFixture.figureTable, "table"),
+            (TrainingFixture.figureWide, "table-wide"), (TrainingFixture.figureBroken, "broken"),
+        ] {
+            let model = try await sessionModel(q)
+            await assertSession(model, name: "training-figure-" + name)
+        }
+        // После «Проверить» рисунок остаётся на месте: узко разбор — под вопросом, широко — в той же правой колонке.
+        let checked = try await sessionModel(TrainingFixture.figureBar)
+        checked.select("A")
+        checked.check()
+        await assertSession(checked, name: "training-figure-checked")
+        // «Проверка» с рисунком: рисунок слева, вопрос справа, как в «Практике».
+        let check = try await sessionModel(TrainingFixture.figureLine, check: true)
+        await assertSession(check, name: "training-figure-check")
+    }
+
+    @Test("R13: калькулятор ETS — шторка, окно, перенос в ответ, ошибка, окно у рисунка с полем ответа")
+    func trainingCalculator() async throws {
+        var number = try TrainingFixture.newType("number_exact")
+        number.section = .quant
+        // У каждой модели снимка свои калькуляторы: состояние не переходит между кадрами.
+        let model = try await sessionModel(number)
+        for key in ["1", "2", "÷", "8", "="] { model.trainings.calculator(model.id).press(key) }
+        await assertSession(model, name: "training-calculator", calculator: true)
+        // Ошибку снимает только C — она выделена; у выбора ответа переноса нет. Места рядом с вопросом нет — окно в
+        // правом нижнем углу над кнопками (#141).
+        let failed = try await sessionModel(TrainingFixture.figureLine)
+        for key in ["1", "÷", "0", "="] { failed.trainings.calculator(failed.id).press(key) }
+        await assertSession(failed, name: "training-calculator-error", calculator: true)
+        // Рисунок и поле ответа: окно не прячет поле; на узком широком экране — слева от поля, на часть рисунка.
+        var figureNumber = number
+        figureNumber.id = "00000000-0000-4000-8000-000000000096"
+        figureNumber.figure = TrainingFixture.parcels
+        let figure = try await sessionModel(figureNumber)
+        await assertSession(figure, name: "training-calculator-figure", calculator: true)
     }
 
     @Test("Проверка: таймер и список вопросов")
@@ -643,6 +690,27 @@ struct ScreenSnapshotTests {
         await assertScreens(
             NavigationStack { TrainingReviewView(model: noMistakes, keyboardAvailable: Self.snapshotHasKeyboard) },
             named: "training-review-perfect")
+    }
+
+    @Test("R12 в разборе: рисунок над строкой списка, над вопросом и рядом с ним, широкая таблица")
+    func trainingReviewFigures() async throws {
+        let wide = TrainingFixture.figureWide
+        let line = TrainingFixture.figureLine
+        let session = try await sessionModel(wide, items: [wide, line], check: true)
+        session.select("A")
+        session.next()
+        session.select("D")
+        session.end()
+        await eventually { session.trainings.trainings[session.id]?.isFinished == true }
+        let review = ReviewModel(id: session.id, trainings: session.trainings)
+        // Узко рисунок стоит над строкой задания; широко — над выбранным вопросом справа, а в списке его нет.
+        await assertScreens(
+            NavigationStack { TrainingReviewView(model: review, keyboardAvailable: Self.snapshotHasKeyboard) },
+            named: "training-review-figures")
+        // Страница вопроса: узко — рисунок над вопросом, широко — рисунок слева, вопрос и разбор справа.
+        await assertScreens(
+            NavigationStack { TrainingReviewItemView(model: review, position: 0) },
+            named: "training-review-figure-question")
     }
 
     @Test("жалоба: выбор, лимит, подтверждение и крупный текст")

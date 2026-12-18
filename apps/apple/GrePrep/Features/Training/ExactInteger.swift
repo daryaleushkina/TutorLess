@@ -199,3 +199,38 @@ extension [UInt32] {
         return out
     }
 }
+
+// Действия шкалы рисунков (`FigureGeometry`) и калькулятора ETS (`CalculatorEngine`): веб считает их на BigInt.
+extension ExactInteger {
+    static func / (lhs: ExactInteger, rhs: ExactInteger) -> ExactInteger {
+        lhs.quotientAndRemainder(dividingBy: rhs).quotient
+    }
+
+    static func % (lhs: ExactInteger, rhs: ExactInteger) -> ExactInteger {
+        lhs.quotientAndRemainder(dividingBy: rhs).remainder
+    }
+
+    /// Число цифр модуля, как `toString().length` у неотрицательного BigInt: у нуля — одна.
+    var digitCount: Int { magnitude.description.count }
+
+    /// Наибольший общий делитель модулей (Евклид); у двух нулей — ноль.
+    static func gcd(_ a: ExactInteger, _ b: ExactInteger) -> ExactInteger {
+        var (x, y) = (a.magnitude, b.magnitude)
+        while !y.isZero { (x, y) = (y, x % y) }
+        return x
+    }
+
+    /// Целая часть квадратного корня неотрицательного числа. Ньютон сверху: начало 10^⌈цифр/2⌉ не меньше корня, и
+    /// последовательность убывает, пока не остановится на ответе.
+    var squareRootFloor: ExactInteger {
+        precondition(!isNegative, "square root of a negative number")
+        let two = ExactInteger(2)
+        if self < two { return self }
+        var root = ExactInteger.tenToThe((digitCount + 1) / 2)
+        while true {
+            let next = (root + self / root) / two
+            if !(next < root) { return root }
+            root = next
+        }
+    }
+}
