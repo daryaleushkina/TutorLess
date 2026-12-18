@@ -377,13 +377,14 @@ struct API: Sendable {
     }
 
     // Полный список клиента, а не allCases договора: тип появляется здесь, когда приложение его рисует (решение Даши
-    // 12.10.2026). Графики и калькулятор — часть 3б-2: форма `figure` в заголовок ещё не входит.
+    // 12.10.2026).
     static let trainingTypes: [Components.Schemas.QuestionType] = [
         .textCompletion, .sentenceEquivalence, .multipleChoice, .quantitativeComparison, .multipleChoiceMulti,
         .numericEntry, .selectInPassage,
     ]
-    /// Формы заданий сверх типов: `passage` — задания к тексту (Reading Comprehension).
-    static let trainingForms = ["passage"]
+    /// Формы заданий сверх типов: `passage` — задания к тексту (Reading Comprehension), `figure` — графики и таблицы
+    /// Data Interpretation (`DataFigureView`).
+    static let trainingForms = ["passage", "figure"]
 
     /// Ошибка на устройстве — в таблицу client_errors. Не бросает: отчёт об ошибке не должен сам стать ошибкой
     /// на экране; не дошёл — значит, нет сети, и сообщить всё равно некуда.

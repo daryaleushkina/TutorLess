@@ -173,6 +173,8 @@ struct SessionQuestion: View {
     /// Рамки предложений для прокрутки сессии к выбранному с клавиатуры.
     var sentenceFrames: SentenceFrames?
     var compact = false
+    /// Растёт, когда фокус нужно вернуть в поле числа (перенос из калькулятора).
+    var fieldFocusRequest = 0
     /// Язык подписей вокруг задания для диктора («верный», «ваш ответ», «пропуск (i)»): nil — язык интерфейса; в
     /// мини-проверке теории — язык статьи (видимые подписи там берут его из `locale` окружения).
     var language: Locale?
@@ -204,7 +206,7 @@ struct SessionQuestion: View {
             case .numeric:
                 NumericAnswerView(
                     question: question, selection: screen.selection, revealed: revealed, onChange: onChange,
-                    onSubmit: onSubmit, onFocus: onInputFocus, language: chrome
+                    onSubmit: onSubmit, onFocus: onInputFocus, language: chrome, focusRequest: fieldFocusRequest
                 ).id(question.id)
             case .passage:
                 PassageText(

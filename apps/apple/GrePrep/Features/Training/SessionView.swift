@@ -12,6 +12,7 @@ struct TrainingSessionView: View {
     private let trainings: TrainingModel
     private let runsClock: Bool
     private let keyboardAvailable: Bool?
+    private var calculatorAtStart = false
     let onClose: () -> Void
     let onRepeat: (String) -> Void
 
@@ -28,11 +29,12 @@ struct TrainingSessionView: View {
         _sentenceFrames = State(initialValue: SentenceFrames())
     }
 
-    /// Снимки получают уже подготовленную модель и не запускают часы.
+    /// Снимки получают уже подготовленную модель и не запускают часы; `calculator` — калькулятор открыт сразу.
     init(
         model: SessionModel, keyboardAvailable: Bool? = nil, sentenceFrames: SentenceFrames = SentenceFrames(),
-        onClose: @escaping () -> Void = {}, onRepeat: @escaping (String) -> Void = { _ in }
+        calculator: Bool = false, onClose: @escaping () -> Void = {}, onRepeat: @escaping (String) -> Void = { _ in }
     ) {
+        calculatorAtStart = calculator
         _model = State(initialValue: model)
         _sentenceFrames = State(initialValue: sentenceFrames)
         id = model.id
@@ -48,7 +50,7 @@ struct TrainingSessionView: View {
             if let model {
                 TrainingSessionContent(
                     model: model, sentenceFrames: sentenceFrames, runsClock: runsClock,
-                    keyboardAvailable: keyboardAvailable, onClose: onClose,
+                    keyboardAvailable: keyboardAvailable, calculatorAtStart: calculatorAtStart, onClose: onClose,
                     onRepeat: onRepeat)
             } else {
                 Color(.bg)
@@ -73,6 +75,7 @@ private struct TrainingSessionContent: View {
     let sentenceFrames: SentenceFrames
     let runsClock: Bool
     let keyboardAvailable: Bool?
+    let calculatorAtStart: Bool
     let onClose: () -> Void
     let onRepeat: (String) -> Void
     @Environment(\.scenePhase) private var scenePhase
@@ -92,13 +95,34 @@ private struct TrainingSessionContent: View {
     /// Выбранное стрелкой предложение докручивается, только если ушло за край (`SentenceFrames`).
     @State private var scroller = SessionScroller()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Калькулятор Quant (R13): открыт ли, свёрнута ли шторка iPhone; сцена — рамки, по которым окно iPad и Mac выбирает
+    /// место (#141). Состояние самого калькулятора — `SessionCalculator` сессии.
+    @State private var calculatorOpen = false
+    @State private var calculatorCollapsed = false
+    @FocusState private var calculatorFocused: Bool
+    @State private var calculatorFocusWithin = false
+    @AccessibilityFocusState private var calculatorTitleFocused: Bool
+    @AccessibilityFocusState private var calculatorButtonFocused: Bool
+    @State private var calculatorScene = CalculatorScene()
+    /// Высота шторки и низ прокрутки вопроса: внизу прокрутки — запас на перекрытие шторкой, чтобы любую строку можно
+    /// было поднять над ней. Считается в самом виде: растёт и панель кнопок, и шторка (обзор).
+    @State private var sheetHeight: CGFloat = 0
+    @State private var scrollBottom: CGFloat = 0
+    @State private var fieldFocusRequest = 0
 
     /// Клавиши — только у незаконченной сессии: на итоге и «Время вышло» Return не запускает «Повторить» сам (веб
     /// тоже их там не слушает). Пока фокус в поле числа, клавиши — его: буквы и стрелки идут в поле, Return — его
     /// «Готово»; вне поля ← → и Return по-прежнему листают и проверяют.
     private var keyboardEnabled: Bool {
         hasKeyboard && !review && reportPosition == nil && theory == nil && !confirmation && !model.overview
-            && !inputFocused && model.screen.map { !$0.training.isFinished } == true
+            && !inputFocused && !calculatorFocused && !calculatorFocusWithin
+            && model.screen.map { !$0.training.isFinished } == true
+    }
+
+    /// Калькулятор — у вопроса Quant до проверки, вне листов и итога, как у веба.
+    private func calculatorAvailable(_ s: SessionModel.Screen) -> Bool {
+        s.training.session.section == .quant && !s.revealed && !model.overview && !confirmation
+            && !s.training.isFinished
     }
     @AccessibilityFocusState private var headerFocused: Bool
     @AccessibilityFocusState private var verdictFocused: Bool
@@ -115,7 +139,7 @@ private struct TrainingSessionContent: View {
                             model: model, screen: s, result: result, wide: wide, onClose: onClose,
                             onReview: { review = true }, onRepeat: repeatMistakes)
                     } else {
-                        session(s, wide: wide)
+                        session(s, wide: wide, height: geometry.size.height)
                     }
                 } else {
                     // Своей шапки здесь нет, системная полоса скрыта — выход кнопкой на самом экране.
@@ -201,6 +225,8 @@ private struct TrainingSessionContent: View {
         .onChange(of: keyboardEnabled) { _, enabled in keyboardFocus = enabled }
         .onChange(of: model.screen?.position) { _, _ in
             pastExplanation = false
+            // Новая прокрутка начинается сверху; окно калькулятора выберет место по рамкам нового вопроса.
+            calculatorScene.offset = 0
             // Прокрутка нового вопроса — сверху: прежнее смещение не переносится в новую прокрутку.
             scroller.position = ScrollPosition(edge: .top)
             // Новый вопрос — фокус диктора на «Вопрос N из M», как фокус веба на заголовке вопроса.
@@ -208,7 +234,15 @@ private struct TrainingSessionContent: View {
         }
         // Время вышло, пока открыт лист «Выйти из проверки?», — лист уходит: «время продолжит идти» уже неправда.
         .onChange(of: model.screen?.training.isFinished) { _, finished in
-            if finished == true { confirmation = false }
+            if finished == true {
+                confirmation = false
+                // Калькулятор живёт до конца сессии: на итоге он больше не нужен.
+                model.trainings.clearCalculator(model.id)
+            }
+        }
+        .onChange(of: model.screen.map(calculatorAvailable) ?? false) { _, available in
+            // Закрылся сам (проверка, листы) — фокус диктора остаётся там, куда его ведёт новый экран.
+            if !available { closeCalculator(returnFocus: false) }
         }
         .onChange(of: model.screen?.revealed) { _, revealed in
             // «Проверить» сменилась на «Дальше» под пальцем: диктор переходит к вердикту.
@@ -233,6 +267,7 @@ private struct TrainingSessionContent: View {
             let scroller = scroller
             let reduceMotion = reduceMotion
             sentenceFrames.whenReady { offset in Self.scroll(scroller, to: offset, reduceMotion: reduceMotion) }
+            if calculatorAtStart, let s = model.screen, calculatorAvailable(s) { calculatorOpen = true }
         }
         .navigationDestination(isPresented: $review) {
             TrainingReviewView(
@@ -271,10 +306,17 @@ private struct TrainingSessionContent: View {
 
     // MARK: Вопрос.
 
-    private func session(_ s: SessionModel.Screen, wide: Bool) -> some View {
+    /// height — высота экрана сессии из раскладки: от неё зависит, сколько клавиш калькулятора помещается.
+    private func session(_ s: SessionModel.Screen, wide: Bool, height: CGFloat) -> some View {
         let frame = wide ? GPLayout.sessionMax : GPLayout.contentMax
         return VStack(spacing: 0) {
-            header(s).padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s8)
+            header(s)
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named(CalculatorScene.space))
+                } action: {
+                    calculatorScene.update(\.header, $0)
+                }
+                .padding(.horizontal, GPLayout.gutter).padding(.top, GPSpace.s8)
                 .frame(maxWidth: frame).frame(maxWidth: .infinity)
             if offline {
                 ShellNotice(symbol: "wifi.slash", message: "Нет сети — ответы сохранятся и уйдут сами.")
@@ -300,10 +342,23 @@ private struct TrainingSessionContent: View {
                 .padding(.top, GPSpace.s12)
                 .frame(maxWidth: frame).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
-                content(s, wide: wide, frame: frame)
+                content(s, wide: wide, frame: frame, cover: sheetCover(wide: wide, height: height))
             }
             footer(s, wide: wide, frame: frame)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.frame(in: .named(CalculatorScene.space)).minY
+                } action: {
+                    calculatorScene.update(\.bottom, $0)
+                }
         }
+        .coordinateSpace(.named(CalculatorScene.space))
+        .onGeometryChange(for: CGSize.self, of: \.size) { calculatorScene.update(\.size, $0) }
+        // Сцена — всегда: рамки пишутся и без калькулятора, а дерево вида не меняется при «Проверить».
+        .environment(\.calculatorScene, calculatorScene)
+        .overlay(alignment: wide ? .topLeading : .bottom) { calculatorLayer(s, wide: wide, height: height) }
+        // Поворот iPad с открытым калькулятором: шторка становится окном и обратно — запас под вопросом и окно не
+        // остаются от прежнего вида (обзор).
+        .onChange(of: wide) { _, wide in calculatorModeChanged(wide: wide) }
     }
 
     /// Первый вопрос этого текста в тренировке открывается на вкладке «Текст» (`first` веба).
@@ -314,37 +369,67 @@ private struct TrainingSessionContent: View {
     private func header(_ s: SessionModel.Screen) -> SessionHeader {
         let label = s.training.isCheck ? String(interface: "Проверка") : TrainingText.title(s.question)
         let previous: (() -> Void)? = !s.training.isCheck && s.position > 0 ? { model.previous() } : nil
+        let calculator: (() -> Void)? = calculatorAvailable(s) ? { toggleCalculator() } : nil
         return SessionHeader(
             section: s.training.session.section, label: label, position: s.position, total: s.training.total,
-            remaining: s.remaining, focus: $headerFocused, onClose: close, onPrevious: previous)
+            remaining: s.remaining, focus: $headerFocused, onClose: close, onPrevious: previous,
+            calculatorOpen: calculatorOpen, calculatorFocus: $calculatorButtonFocused, onCalculator: calculator)
     }
 
-    private func content(_ s: SessionModel.Screen, wide: Bool, frame: CGFloat) -> some View {
+    /// Сколько низа прокрутки закрывает шторка калькулятора (окно на широком экране ничего не закрывает).
+    private func sheetCover(wide: Bool, height: CGFloat) -> CGFloat {
+        guard calculatorOpen, !wide, sheetHeight > 0 else { return 0 }
+        return max(0, scrollBottom - (height - sheetHeight))
+    }
+
+    private func content(_ s: SessionModel.Screen, wide: Bool, frame: CGFloat, cover: CGFloat) -> some View {
         ScrollView {
             layout(s, wide: wide).padding(.horizontal, GPLayout.gutter).padding(.vertical, GPSpace.s20)
                 .frame(maxWidth: frame).frame(maxWidth: .infinity, alignment: .top)
                 .coordinateSpace(.named(SentenceFrames.space))
         }
         .scrollBounceBehavior(.basedOnSize).accessibilityIdentifier("session.content")
+        .contentMargins(.bottom, cover, for: .scrollContent)
         .scrollPosition($scroller.position)
-        .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { _, y in sentenceFrames.scroll(to: y) }
+        .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { _, y in
+            sentenceFrames.scroll(to: y)
+            calculatorScene.offset = y
+        }
+        .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .named(CalculatorScene.space))
+        } action: {
+            calculatorScene.update(\.scroll, $0)
+        }
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in sentenceFrames.resize(height) }
         // Новый вопрос начинается сверху; разбор добавляется рядом с условием без принудительной прокрутки.
         .id("question-\(s.position)")
     }
 
-    /// Узко — одна колонка: вопрос, разбор, жалоба. Широко (iPad, Mac): в «Практике» и разборе вопрос всегда в левой
-    /// колонке на одном месте, разбор появляется справа — раскладка не прыгает после «Проверить» (#94, решение Даши
-    /// 15.12.2026); «Проверка» разбора не показывает — одна колонка по центру.
+    /// Узко — одна колонка: вопрос, разбор, жалоба. Широко (iPad, Mac): вопрос всегда в левой колонке на одном месте,
+    /// разбор появляется справа — раскладка не прыгает после «Проверить» (#94, решение Даши 15.12.2026). «Проверка» —
+    /// тоже слева, правая колонка пуста: туда встаёт окно калькулятора в Quant, а вопрос стоит там же, где в «Практике»
+    /// (решение Даши 15.12.2026, `site-columns` п. 2). Задание с рисунком — рисунок слева, вопрос и разбор справа.
     @ViewBuilder private func layout(_ s: SessionModel.Screen, wide: Bool) -> some View {
-        if wide && !s.training.isCheck {
-            HStack(alignment: .top, spacing: GPSpace.s48) {
+        if let figure = s.question.figure {
+            // «Сообщить об ошибке» — под рисунком и вопросом, а не в колонке вопроса, как у веба.
+            VStack(alignment: .leading, spacing: GPSpace.s28) {
+                FigureQuestionLayout(figure: figure, wide: wide) {
+                    VStack(alignment: .leading, spacing: GPSpace.s28) {
+                        questionSection(s)
+                        explanation(s)
+                    }
+                }
+                reportLink(s)
+            }
+            .frame(maxWidth: wide ? .infinity : GPLayout.contentMax, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        } else if wide {
+            SplitColumns(spacing: GPSpace.s48) {
                 VStack(alignment: .leading, spacing: GPSpace.s28) {
                     questionSection(s)
                     reportLink(s)
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                }
                 VStack(alignment: .leading, spacing: GPSpace.s28) { explanation(s) }
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             VStack(alignment: .leading, spacing: GPSpace.s28) {
@@ -378,8 +463,10 @@ private struct TrainingSessionContent: View {
             }
             SessionQuestion(
                 screen: s, onSelect: model.select, onChange: model.change, onSubmit: primary,
-                onInputFocus: { inputFocused = $0 }, sentenceFrames: sentenceFrames, compact: s.browsingPast)
+                onInputFocus: { inputFocused = $0 }, sentenceFrames: sentenceFrames, compact: s.browsingPast,
+                fieldFocusRequest: fieldFocusRequest)
         }
+        .calculatorRegion()
     }
 
     @ViewBuilder private func explanation(_ s: SessionModel.Screen) -> some View {
@@ -425,6 +512,122 @@ private struct TrainingSessionContent: View {
             .accessibilityHint(s.flagged ? Text("Снять отметку") : Text("Отметить, чтобы вернуться"))
             .accessibilityIdentifier("question.flag")
         }
+    }
+
+    // MARK: Калькулятор.
+
+    /// Широкий экран сейчас — по замеру сцены (шапка вызывает открытие вне GeometryReader).
+    private var wideNow: Bool { calculatorScene.size.width >= GPLayout.breakpointWide }
+
+    private func toggleCalculator() {
+        if calculatorOpen { closeCalculator() } else { openCalculator(wide: wideNow) }
+    }
+
+    private func openCalculator(wide: Bool) {
+        calculatorCollapsed = false
+        calculatorScene.windowOpen = wide
+        withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) { calculatorOpen = true }
+        // Клавиатура — калькулятору: цифры и знаки считают, а не выбирают варианты.
+        calculatorFocused = true
+    }
+
+    private func calculatorModeChanged(wide: Bool) {
+        guard calculatorOpen else { return }
+        if wide {
+            sheetHeight = 0
+            calculatorScene.windowOpen = true
+            calculatorScene.placeWindow()
+        } else {
+            calculatorScene.close()
+        }
+    }
+
+    /// returnFocus — диктор возвращается на кнопку калькулятора (✕, Esc, кнопка в шапке).
+    private func closeCalculator(returnFocus: Bool = true) {
+        guard calculatorOpen else { return }
+        calculatorFocusWithin = false
+        if returnFocus { calculatorButtonFocused = true }
+        calculatorScene.close()
+        withAnimation(reduceMotion ? nil : GPMotion.easeOut(duration: GPMotion.reveal)) {
+            calculatorOpen = false
+            sheetHeight = 0
+        }
+        calculatorFocused = false
+        keyboardFocus = keyboardEnabled
+    }
+
+    /// Перенос — только у ввода числа (не дроби): число встаёт в поле, калькулятор закрывается, фокус — в поле.
+    private func transfer(_ s: SessionModel.Screen) -> ((String) -> Void)? {
+        guard s.question.questionType == .numericEntry, s.question.numericEntry?.format == .number else { return nil }
+        return { value in
+            model.change([value])
+            closeCalculator(returnFocus: false)
+            fieldFocusRequest += 1
+        }
+    }
+
+    /// Высота — из раскладки, а не из сцены: сцена — обычный класс, и её новый размер панель не перерисовал бы (обзор).
+    @ViewBuilder private func calculatorLayer(_ s: SessionModel.Screen, wide: Bool, height: CGFloat) -> some View {
+        if calculatorOpen && calculatorAvailable(s) {
+            let calculator = model.trainings.calculator(model.id)
+            let drag: ((CGSize?) -> Void)? = wide ? { calculatorScene.drag($0) } : nil
+            let collapsed: Binding<Bool>? = wide ? nil : $calculatorCollapsed
+            // Окно — не выше экрана сессии с отступами (`max-height` окна сайта); над шторкой — только шапка вопроса
+            // (`--space-72` сайта). Вычитаются и поля самой панели.
+            let room = height - (wide ? GPSpace.s16 * 2 : GPSpace.s72) - GPSpace.s10 - GPSpace.s16
+            let panel = CalculatorPanel(
+                calculator: calculator, mode: wide ? .window : .sheet, collapsed: collapsed, maxHeight: room,
+                onDrag: drag, onClose: { closeCalculator() },
+                onTransfer: transfer(s), focus: $calculatorFocused, focusWithin: $calculatorFocusWithin,
+                titleFocus: $calculatorTitleFocused)
+            if wide {
+                calculatorWindow(panel, origin: calculatorScene.origin)
+            } else {
+                calculatorSheet(panel)
+            }
+        }
+    }
+
+    /// Окно над вопросом (iPad, Mac): ширина колонки текста, тень и кромка, как у окна сайта; возникает лёгким
+    /// увеличением и до выбора места не видно.
+    private func calculatorWindow(_ panel: CalculatorPanel, origin: CGPoint?) -> some View {
+        panel
+            .padding(.top, GPSpace.s10).padding(.horizontal, GPSpace.s14).padding(.bottom, GPSpace.s16)
+            .frame(width: GPLayout.textMax)
+            .background { CalculatorSurface(shape: RoundedRectangle(cornerRadius: GPRadius.l)) }
+            .onGeometryChange(for: CGSize.self, of: \.size) { size in
+                calculatorScene.window = size
+                calculatorScene.windowOpen = true
+                calculatorScene.placeWindow()
+            }
+            .offset(x: origin?.x ?? 0, y: origin?.y ?? 0)
+            .opacity(origin == nil ? 0 : 1)
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: GPMotion.pressScale)))
+    }
+
+    /// Шторка снизу (iPhone и узкое окно): по ширине — колонкой по центру, въезжает снизу без прозрачности.
+    private func calculatorSheet(_ panel: CalculatorPanel) -> some View {
+        panel
+            .padding(.top, GPSpace.s10).padding(.horizontal, GPSpace.s16).padding(.bottom, GPSpace.s16)
+            .frame(maxWidth: GPLayout.authColumnMax).frame(maxWidth: .infinity)
+            .background {
+                CalculatorSurface(
+                    shape: UnevenRoundedRectangle(topLeadingRadius: GPRadius.l, topTrailingRadius: GPRadius.l)
+                )
+                .ignoresSafeArea(edges: .bottom)
+            }
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+                sheetHeight = height
+                let top = calculatorScene.size.height - height
+                guard calculatorCollapsed else { return }
+                // Шторку свернули ради поля ответа: поле поднимается над её осевшим верхом.
+                let bottom = calculatorScene.rects(.field).map(\.maxY).max()
+                if let bottom, bottom + GPSpace.s16 > top {
+                    let target = calculatorScene.offset + bottom + GPSpace.s16 - top
+                    Self.scroll(scroller, to: target, reduceMotion: reduceMotion)
+                }
+            }
+            .transition(.move(edge: .bottom))
     }
 
     // MARK: Низ.
@@ -836,5 +1039,22 @@ extension BuilderModel.Problem {
         case .offline: "Нет сети — тренировку не начать. Попробуйте, когда она появится."
         case .failed: "Не получилось начать тренировку. Попробуйте ещё раз."
         }
+    }
+}
+
+/// Подложка шторки и окна калькулятора: поверхность с кромкой и тенью только от неё — не от каждой клавиши (обзор).
+/// Тень — от фигуры, утопленной на `space-10`: как отрицательный разлёт `0 −10px 40px −10px` у веба, без тёмной полосы
+/// над шторкой. Тень — от тёмного `onAccent`: в тёмной теме она не светится.
+private struct CalculatorSurface<S: InsettableShape>: View {
+    let shape: S
+
+    var body: some View {
+        ZStack {
+            shape.fill(Color(.onAccent).opacity(GPOpacity.disabled)).padding(GPSpace.s10)
+                .blur(radius: GPSpace.s20).offset(y: -GPSpace.s10)
+            shape.fill(Color(.surface))
+            shape.strokeBorder(Color(.line), lineWidth: GPSize.hairline)
+        }
+        .accessibilityHidden(true)
     }
 }

@@ -3,6 +3,8 @@ import SwiftUI
 /// Капсулы переносятся по естественной ширине текста, без подмены ширины высотой варианта ответа.
 struct FlowLayout: Layout {
     var spacing = GPSpace.s8
+    /// Промежуток между строками; nil — тот же, что между капсулами (легенда рисунка: 8 между строками, 16 в строке).
+    var lineSpacing: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         measure(width: proposal.width ?? .infinity, subviews: subviews).size
@@ -28,7 +30,7 @@ struct FlowLayout: Layout {
             let size = subview.sizeThatFits(ProposedViewSize(width: min(ideal.width, width), height: nil))
             if x > 0, x + size.width > width {
                 x = 0
-                y += rowHeight + spacing
+                y += rowHeight + (lineSpacing ?? spacing)
                 rowHeight = 0
             }
             frames.append(CGRect(x: x, y: y, width: size.width, height: size.height))

@@ -23,11 +23,12 @@ struct ShellCapabilityTests {
                     "text_completion", "sentence_equivalence", "multiple_choice", "quantitative_comparison",
                     "multiple_choice_multi", "numeric_entry", "select_in_passage",
                 ]))
-        // Задания к тексту (passage) объявлены, графики (figure) — ещё нет: их рисует часть 3б-2.
+        // Формы сверх типов: задания к тексту (passage) и графики и таблицы Data Interpretation (figure, часть 3б-2) —
+        // без figure сервер не прислал бы заданий с рисунком.
         let capabilities = request.headers.first { $0.key.lowercased() == "x-training-capabilities" }?.value
         #expect(
             capabilities
                 == "text_completion,sentence_equivalence,multiple_choice,quantitative_comparison,multiple_choice_multi,"
-                + "numeric_entry,select_in_passage,passage")
+                + "numeric_entry,select_in_passage,passage,figure")
     }
 }
