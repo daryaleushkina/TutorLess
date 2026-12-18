@@ -38,15 +38,20 @@ struct PrettyWrapTests {
             PrettyWrap.lastPair("нужна полнота\u{00A0}— thorough.", marks: false)
                 == .init(bound: "нужна полнота\u{00A0}—\u{00A0}thorough.", words: "полнота\u{00A0}—\u{00A0}thorough."))
         #expect(PrettyWrap.lastPair("a b ", marks: false) == .init(bound: "a\u{00A0}b ", words: "a\u{00A0}b"))
+        // Пара — в пределах последнего абзаца: перевод строки перед ней остаётся.
+        #expect(
+            PrettyWrap.lastPair("Ответ:\n42 и", marks: false)
+                == .init(bound: "Ответ:\n42\u{00A0}и", words: "42\u{00A0}и"))
         // Разметка *…* в замер не идёт: её не видно.
         #expect(
             PrettyWrap.lastPair("*yet* спорит", marks: true)
                 == .init(bound: "*yet*\u{00A0}спорит", words: "yet\u{00A0}спорит"))
     }
 
+    /// Перевод строки автора не связывается, и пара не тянет слово из прошлого абзаца (внешнее ревью).
     @Test(
-        "без пары: одно слово или формула в паре",
-        arguments: ["one", "  ", #"равно \(x\)"#, #"\(x\) thorough."#, #"значит \(a + b\)"#])
+        "без пары: одно слово, формула в паре или перевод строки перед последним словом",
+        arguments: ["one", "  ", #"равно \(x\)"#, #"\(x\) thorough."#, #"значит \(a + b\)"#, "Ответ:\n42"])
     func noPair(text: String) {
         #expect(PrettyWrap.lastPair(text, marks: false) == nil)
     }

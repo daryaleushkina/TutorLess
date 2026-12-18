@@ -36,7 +36,8 @@ enum PrettyWrap {
     static func lastPair(_ text: String, marks: Bool) -> Pair? {
         guard let end = text.lastIndex(where: { !$0.isWhitespace }) else { return nil }
         let body = text[...end]
-        guard let space = body.lastIndex(where: breaks) else { return nil }
+        // Связывается только обычный пробел: перевод строки автора остаётся, и пара не берёт слово прошлого абзаца.
+        guard let space = body.lastIndex(where: breaks), body[space] == " " else { return nil }
         let start = body[..<space].lastIndex(where: breaks).map { body.index(after: $0) } ?? body.startIndex
         let words = body[start...]
         guard start < space, !words.contains(#"\("#), !words.contains(#"\)"#) else { return nil }

@@ -197,10 +197,13 @@ struct SessionQuestion: View {
                     .foregroundStyle(revealed ? Color(.text2) : Color(.text))
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("question.prompt")
             } else {
-                Text(prompt(scale: textScale)).gpText(promptRole)
-                    .foregroundStyle(revealed ? Color(.text2) : Color(.text))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(Text(verbatim: spokenPrompt)).accessibilityIdentifier("question.prompt")
+                // «Красивый» перенос и здесь (#142, внешнее ревью): условие без формул или с пропусками.
+                PrettyColumn(pair: promptPair?.words, style: type[keyPath: promptRole]) { bind in
+                    Text(prompt(scale: textScale, bind: bind)).gpText(promptRole)
+                        .foregroundStyle(revealed ? Color(.text2) : Color(.text))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(Text(verbatim: spokenPrompt)).accessibilityIdentifier("question.prompt")
+                }
             }
             switch screen.format {
             case .numeric:
@@ -236,13 +239,26 @@ struct SessionQuestion: View {
 
     /// Пропуск — подчёркнутое место с выбранным словом (после проверки — верным, цветом `right`); пустой — шириной в
     /// несколько знаков, как `min-width` у `.blank` веба. Знак препинания после пропуска не уходит на новую строку.
-    func prompt(scale: CGFloat) -> AttributedString {
+    /// Пара последних слов условия (`PrettyWrap`): только когда условие кончается текстом, а не пропуском.
+    private var promptPair: PrettyWrap.Pair? {
+        guard case let .text(literal) = TrainingText.promptParts(question).last else { return nil }
+        return PrettyWrap.lastPair(PrettyWrap.noBreakBeforeDash(Math.plainText(literal)), marks: false)
+    }
+
+    /// bind — связать два последних слова (пара входит в колонку, `PrettyColumn`); тире не начинает строку всегда.
+    func prompt(scale: CGFloat, bind: Bool = false) -> AttributedString {
         let chosen = revealed ? question.answer : screen.selection
         var text = AttributedString()
-        for part in TrainingText.promptParts(question) {
+        let parts = TrainingText.promptParts(question)
+        for (position, part) in parts.enumerated() {
             guard case let .blank(index) = part else {
                 // Формула в задании с пропусками — строкой без вёрстки, как на вебе и Android.
-                if case let .text(literal) = part { text.append(AttributedString(Math.plainText(literal))) }
+                if case let .text(literal) = part {
+                    let plain = PrettyWrap.noBreakBeforeDash(Math.plainText(literal))
+                    let last = bind && position == parts.count - 1
+                    text.append(
+                        AttributedString(last ? PrettyWrap.lastPair(plain, marks: false)?.bound ?? plain : plain))
+                }
                 continue
             }
             let options =

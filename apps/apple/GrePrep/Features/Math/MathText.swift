@@ -363,6 +363,42 @@ struct MathAwareText: View {
     }
 }
 
+/// Колонка «красивого» переноса (`PrettyWrap`): тянется на ширину колонки, меряет её и невидимым `Text` той же роли —
+/// пару последних слов (шрифт, вес, трекинг и «Крупнее» — как у самого текста). `content(true)` — пара входит и её
+/// можно связать неразрывным пробелом.
+struct PrettyColumn<Content: View>: View {
+    let pair: String?
+    let style: GPTextStyle
+    var alignment: Alignment = .leading
+    @ViewBuilder let content: (Bool) -> Content
+    @State private var width = CGFloat.infinity
+    // До замера пара связана: она почти всегда входит, и первый кадр сразу без висячего слова; не вошла — отпускается
+    // после замера. Обратный выбор показывал бы висячее слово в первом кадре каждого такого текста (обзор интерфейса).
+    @State private var pairWidth = CGFloat.infinity
+
+    var body: some View {
+        content(pair != nil && pairWidth <= width)
+            .frame(maxWidth: .infinity, alignment: alignment)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width
+            } action: {
+                if $0 > 0 { width = $0 }
+            }
+            .background { probe }
+    }
+
+    @ViewBuilder private var probe: some View {
+        if let pair {
+            Text(verbatim: pair).modifier(GPTextModifier(style)).fixedSize().hidden().accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.width
+                } action: {
+                    pairWidth = $0
+                }
+        }
+    }
+}
+
 private struct MathTextBody: View {
     let text: String
     let style: GPTextStyle
@@ -375,8 +411,6 @@ private struct MathTextBody: View {
     @ScaledMetric private var scale: CGFloat = 1
     /// Ширина колонки: раскладка делит формулу шире неё и уменьшает неделимую часть.
     @State private var width = CGFloat.infinity
-    /// Ширина двух последних слов, связанных неразрывным пробелом (`PrettyWrap`): связывать, только если пара входит.
-    @State private var pairWidth = CGFloat.infinity
 
     init(text: String, style: GPTextStyle, english: Bool, marks: Bool, pretty: Bool) {
         self.text = text
@@ -388,51 +422,28 @@ private struct MathTextBody: View {
     }
 
     /// Текст «красивого» переноса: тире не начинает строку всегда, пара последних слов связана, пока входит в колонку.
-    private var source: String { pretty ? PrettyWrap.noBreakBeforeDash(text) : text }
-    private var pair: PrettyWrap.Pair? { pretty ? PrettyWrap.lastPair(source, marks: marks) : nil }
-    private var shown: String {
-        guard let pair, pairWidth <= width else { return source }
-        return pair.bound
-    }
-
     var body: some View {
         if pretty {
-            content.frame(maxWidth: .infinity, alignment: frameAlignment)
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.width
-                } action: {
-                    if $0 > 0 { width = $0 }
-                }
-                .background { pairProbe }
+            let source = PrettyWrap.noBreakBeforeDash(text)
+            let pair = PrettyWrap.lastPair(source, marks: marks)
+            PrettyColumn(pair: pair?.words, style: style, alignment: frameAlignment) { bind in
+                content(bind ? pair?.bound ?? source : source)
+            }
         } else {
-            content
-        }
-    }
-
-    /// Невидимый замер пары тем же Text той же роли: шрифт, вес, трекинг и «Крупнее» — как у самого текста.
-    @ViewBuilder private var pairProbe: some View {
-        if let pair {
-            Text(verbatim: pair.words).modifier(GPTextModifier(style)).fixedSize().hidden().accessibilityHidden(true)
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.width
-                } action: {
-                    pairWidth = $0
-                }
+            content(text)
         }
     }
 
     /// Неразрывные пробелы «красивого» переноса — дело вида: диктор и сценарии получают исходный текст.
-    @ViewBuilder private var content: some View {
-        let text = shown
-        if Math.hasMath(text) {
+    @ViewBuilder private func content(_ shown: String) -> some View {
+        if Math.hasMath(shown) {
             // Ширина меряется и у запасного текста: иначе формула, не собранная в переходе, так и осталась бы TeX.
             Group {
-                if let built = build(text) {
-                    let spoken = text == self.text ? built.spoken : build(self.text)?.spoken ?? built.spoken
-                    built.text.accessibilityLabel(Text(verbatim: spoken)).textRenderer(MarkedTextRenderer())
-                        .modifier(GPTextModifier(style))
+                if let built = build(shown) {
+                    built.accessibilityLabel(Text(verbatim: speech(text) ?? Math.plainText(text)))
+                        .textRenderer(MarkedTextRenderer()).modifier(GPTextModifier(style))
                 } else {
-                    plain(text)
+                    plain(shown)
                 }
             }
             .frame(maxWidth: .infinity, alignment: frameAlignment)
@@ -441,10 +452,10 @@ private struct MathTextBody: View {
             } action: {
                 if $0 > 0 { width = $0 }
             }
-        } else if text == self.text {
-            plain(text)
+        } else if shown == text {
+            plain(shown)
         } else {
-            plain(text).accessibilityLabel(marks ? Self.marked(self.text) : Text(verbatim: self.text))
+            plain(shown).accessibilityLabel(marks ? Self.marked(text) : Text(verbatim: text))
         }
     }
 
@@ -494,10 +505,27 @@ private struct MathTextBody: View {
         case math([MathPicture], marked: Bool)
     }
 
-    private func build(_ text: String) -> (text: Text, spoken: String)? {
+    /// Подпись словами: формулы — речью, разметка *…* не читается. Без раскладки формул — только разбор.
+    private func speech(_ text: String) -> String? {
+        do {
+            var spoken = ""
+            for (piece, _) in marks ? TrainingText.emphasisPieces(text) : [(text, false)] {
+                for segment in try Math.segments(piece) {
+                    switch segment {
+                    case let .text(value): spoken += value
+                    case let .math(source): spoken += Math.treeSpeech(try Math.parse(source), english: english)
+                    }
+                }
+            }
+            return spoken
+        } catch {
+            return nil
+        }
+    }
+
+    private func build(_ text: String) -> Text? {
         let em = style.size * textScale * scale * mathSize
         var items: [Item] = []
-        var spoken = ""
         do {
             // Выделение *…* разбирается раньше формул: оно может обнимать формулу, как на вебе и Android.
             for (piece, marked) in marks ? TrainingText.emphasisPieces(text) : [(text, false)] {
@@ -505,10 +533,8 @@ private struct MathTextBody: View {
                     switch segment {
                     case let .text(value):
                         items.append(.text(value, marked: marked))
-                        spoken += value
                     case let .math(source):
                         let tree = try Math.parse(source)
-                        spoken += Math.treeSpeech(tree, english: english)
                         guard
                             let pictures = MathPictureCache.pictures(
                                 source, tree: tree, em: em, scale: displayScale, align: lineAlign, width: width)
@@ -562,7 +588,7 @@ private struct MathTextBody: View {
             }
         }
         // Склейка без литерала: ключ «%@%@…» не попадает в каталог строк, а Text + Text в SDK 26 устарел.
-        return (Text(LocalizedStringKey(stringInterpolation: interpolation)), spoken)
+        return Text(LocalizedStringKey(stringInterpolation: interpolation))
     }
 
     /// Текст вплотную к формуле (перед ней — before) или другая формула: перенос между ними запрещён.

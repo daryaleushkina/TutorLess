@@ -43,6 +43,22 @@ struct TrainingTextTests {
                 .count == 3)
     }
 
+    /// «Красивый» перенос условия с пропусками (#142, внешнее ревью): тире не начинает строку всегда, пара последних
+    /// слов связывается, когда входит в колонку; подпись для диктора — исходный текст.
+    @Test("условие с пропусками: тире и последняя пара — неразрывным пробелом, подпись без них")
+    func blankPromptWrapsPretty() {
+        var t = TrainingFixture.stored()
+        var q = TrainingFixture.sample(.textCompletion, blanks: 1)
+        q.prompt = "The plan was ___ — at least on paper, said the report"
+        t.session.items[0].question = q
+        let screen = SessionModel.Screen(training: t, position: 0, selection: [], remaining: nil)
+        let view = SessionQuestion(screen: screen, onSelect: { _ in })
+        let loose = String(view.prompt(scale: 1).characters)
+        #expect(loose.hasSuffix("\u{2060}\u{00A0}— at least on paper, said the report"))
+        #expect(String(view.prompt(scale: 1, bind: true).characters).hasSuffix("said the\u{00A0}report"))
+        #expect(!view.spokenPrompt.contains("\u{00A0}"))
+    }
+
     @Test("выделение — куски *…* вокруг слов; остальная разметка и математика — буквально")
     func emphasisKeepsLiteralContent() {
         let plain = "20% of 60\nx_1 … x_2; _literal_; 2 * 3 * 4; 2*3*4; **literal**; [x](y)"
