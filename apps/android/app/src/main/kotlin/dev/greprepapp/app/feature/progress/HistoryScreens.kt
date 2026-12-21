@@ -54,6 +54,7 @@ import dev.greprepapp.app.feature.training.TrainingProblem
 import dev.greprepapp.app.feature.training.TrainingRules
 import dev.greprepapp.app.feature.training.startProblemText
 import dev.greprepapp.app.ui.EmptyState
+import dev.greprepapp.app.ui.LoadingState
 import dev.greprepapp.app.ui.NestedScreen
 import dev.greprepapp.app.ui.label
 import dev.greprepapp.design.Gp
@@ -122,11 +123,13 @@ fun HistoryContent(
             if (state.section != null || state.filters.size > 1) {
                 item(key = "filter") {
                     val options = listOf<Section?>(null) + state.filters
+                    val filterLabel = stringResource(R.string.progress_filter)
                     SegmentedChoice(
                         options = options.map { it?.label() ?: stringResource(R.string.progress_filter_all) },
                         selected = options.indexOf(state.section).coerceAtLeast(0),
                         onSelect = { onSelect(options[it]) },
-                        modifier = Modifier.widthIn(max = GpLayout.contentMax),
+                        // Группа с названием, как aria-label="Раздел" у веба: TalkBack называет, что выбирают.
+                        modifier = Modifier.widthIn(max = GpLayout.contentMax).semantics { contentDescription = filterLabel },
                         tags = options.map { "history.filter.${it?.value ?: "all"}" },
                     )
                 }
@@ -159,13 +162,11 @@ fun HistoryContent(
             // Новый фильтр грузится: прежние строки остаются приглушёнными и не открываются, диктор слышит загрузку.
             if (state.placeholder) {
                 item(key = "placeholder") {
-                    val loading = stringResource(R.string.progress_history_loading)
-                    Box(
-                        Modifier
-                            .semantics {
-                                liveRegion = LiveRegionMode.Polite
-                                contentDescription = loading
-                            }.testTag("history.updating"),
+                    Text(
+                        stringResource(R.string.progress_history_loading),
+                        style = Gp.type.meta,
+                        color = Gp.colors.text2,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("history.updating"),
                     )
                 }
             }
@@ -265,7 +266,10 @@ private fun HistorySkeleton() {
     val alpha = skeletonAlpha()
     val loading = stringResource(R.string.progress_history_loading)
     Column(
-        Modifier.widthIn(max = GpLayout.contentMax).testTag("history.loading").clearAndSetSemantics { contentDescription = loading },
+        Modifier.widthIn(max = GpLayout.contentMax).testTag("history.loading").clearAndSetSemantics {
+            contentDescription = loading
+            liveRegion = LiveRegionMode.Polite
+        },
         verticalArrangement = Arrangement.spacedBy(GpSpace.s20),
     ) {
         listOf(2, 3).forEach { rows ->
@@ -336,8 +340,15 @@ fun HistoryTrainingContent(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (state) {
+                // Тренировку могут тянуть с сервера: строка и объявление, как t.home.loading у веба.
                 HistoryTrainingViewModel.UiState.Loading, HistoryTrainingViewModel.UiState.Unfinished -> {
-                    Box(Modifier.fillMaxSize().testTag("historyTraining.loading"))
+                    LoadingState(
+                        stringResource(R.string.progress_more_loading),
+                        Modifier.testTag("historyTraining.loading").semantics {
+                            liveRegion =
+                                LiveRegionMode.Polite
+                        },
+                    )
                 }
 
                 HistoryTrainingViewModel.UiState.Missing -> {
@@ -357,6 +368,7 @@ fun HistoryTrainingContent(
                         action = stringResource(R.string.home_retry),
                         actionBusy = state.retrying,
                         onAction = onRetry,
+                        live = true,
                         modifier = Modifier.testTag("historyTraining.failed"),
                     )
                 }

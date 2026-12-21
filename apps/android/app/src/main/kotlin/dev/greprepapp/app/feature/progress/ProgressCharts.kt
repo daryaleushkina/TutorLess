@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import dev.greprepapp.api.models.ProgressCalendar
@@ -154,22 +156,30 @@ fun AccuracyTrend(
     val type = Gp.type
     val locale = interfaceLocale()
     val ticks = ProgressRules.sectionTicks(sections)
-    val weeks = sections.first().weeks
+    // Недели — по самому длинному разделу, как trendLayout: подписи и таблица для TalkBack не теряют последних недель.
+    val weeks = sections.maxBy { it.weeks.size }.weeks
     val resources = LocalResources.current
     val percent = { value: Int -> resources.getString(R.string.progress_percent, value) }
     val noAnswers = stringResource(R.string.progress_no_answers)
     val sectionNames = sections.associate { it.section to it.section.label() }
-    val rows =
-        weeks.mapIndexed { index, week ->
-            stringResource(R.string.progress_trend_week, ProgressRules.weekDate(week.start, locale)) + ": " +
-                sections.joinToString(", ") { section ->
+    val weekOf = weeks.map { stringResource(R.string.progress_trend_week, ProgressRules.weekDate(it.start, locale)) }
+    val caption = stringResource(R.string.progress_trend_caption)
+    // Та же таблица, что глаз видит рисунком: неделя и точность каждого раздела; названия разделов — английским голосом.
+    val description =
+        androidx.compose.ui.text.buildAnnotatedString {
+            append(caption)
+            weeks.forEachIndexed { index, _ ->
+                append(". ${weekOf[index]}: ")
+                sections.forEachIndexed { i, section ->
+                    if (i > 0) append(", ")
+                    append(spoken(sectionNames[section.section] to section.section.englishName()))
                     val value = ProgressRules.weekPoints(section.weeks).getOrNull(index)
-                    "${sectionNames[section.section]} ${value?.let(percent) ?: noAnswers}"
+                    append(" ${value?.let(percent) ?: noAnswers}")
                 }
+            }
         }
-    val description = (listOf(stringResource(R.string.progress_trend_caption)) + rows).joinToString(". ")
     val lineHeight = with(LocalDensity.current) { type.caption.lineHeight.toDp() }
-    Column(modifier.fillMaxWidth().testTag("progress.trend").clearAndSetSemantics { contentDescription = description }) {
+    Column(modifier.fillMaxWidth().testTag("progress.trend").clearAndSetSemantics { text = description }) {
         Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
             // Подписи делений по центру линий: колонка выше рисунка на строку и поднята на полстроки.
             Column(
@@ -179,45 +189,45 @@ fun AccuracyTrend(
             ) {
                 ticks.forEach { Text(percent(it), style = type.caption, color = colors.text3, textAlign = TextAlign.End) }
             }
-            Canvas(Modifier.weight(1f).height(PLOT_HEIGHT).padding(horizontal = GpSpace.s6)) {
-                val layout = ProgressRules.trendLayout(sections, size.width, size.height) ?: return@Canvas
-                val hairline = GpSize.hairline.toPx()
-                layout.ticks.forEach { (_, y) -> drawLine(colors.line, Offset(0f, y), Offset(size.width, y), strokeWidth = hairline) }
-                val dash = GpSpace.s6.toPx()
-                layout.series.forEachIndexed { series, line ->
-                    val color = line.section.color(colors)
-                    line.runs.forEach { run ->
-                        val path =
-                            Path().apply {
-                                moveTo(run.first().x, run.first().y)
-                                run.drop(1).forEach { lineTo(it.x, it.y) }
-                            }
-                        drawPath(
-                            path,
-                            color,
-                            style =
-                                Stroke(
-                                    width = hairline * STROKE_HAIRLINES,
-                                    cap = if (series == 1) StrokeCap.Butt else StrokeCap.Round,
-                                    join = StrokeJoin.Round,
-                                    pathEffect = pathEffect(series, dash),
-                                ),
-                        )
-                    }
-                    // Последняя точка линии — всегда с маркером: так видно, где «сейчас».
-                    (line.markers + listOfNotNull(line.last)).distinct().forEach { point ->
-                        marker(series, Offset(point.x, point.y), GpSize.sectionMark.toPx(), color, colors.surface, hairline * 2)
+            // Рисунок и ось недель — в одной колонке: подписи недель стоят под первой и последней точкой (как у веба).
+            Column(Modifier.weight(1f)) {
+                Canvas(Modifier.fillMaxWidth().height(PLOT_HEIGHT).padding(horizontal = GpSpace.s6)) {
+                    val layout = ProgressRules.trendLayout(sections, size.width, size.height) ?: return@Canvas
+                    val hairline = GpSize.hairline.toPx()
+                    layout.ticks.forEach { (_, y) -> drawLine(colors.line, Offset(0f, y), Offset(size.width, y), strokeWidth = hairline) }
+                    val dash = GpSpace.s6.toPx()
+                    layout.series.forEachIndexed { series, line ->
+                        val color = line.section.color(colors)
+                        line.runs.forEach { run ->
+                            val path =
+                                Path().apply {
+                                    moveTo(run.first().x, run.first().y)
+                                    run.drop(1).forEach { lineTo(it.x, it.y) }
+                                }
+                            drawPath(
+                                path,
+                                color,
+                                style =
+                                    Stroke(
+                                        width = hairline * STROKE_HAIRLINES,
+                                        cap = if (series == 1) StrokeCap.Butt else StrokeCap.Round,
+                                        join = StrokeJoin.Round,
+                                        pathEffect = pathEffect(series, dash),
+                                    ),
+                            )
+                        }
+                        // Последняя точка линии — всегда с маркером: так видно, где «сейчас».
+                        (line.markers + listOfNotNull(line.last)).distinct().forEach { point ->
+                            marker(series, Offset(point.x, point.y), GpSize.sectionMark.toPx(), color, colors.surface, hairline * 2)
+                        }
                     }
                 }
+
+                Row(Modifier.fillMaxWidth().padding(top = GpSpace.s8), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(ProgressRules.weekDate(weeks.first().start, locale), style = type.caption, color = colors.text3)
+                    Text(ProgressRules.weekDate(weeks.last().start, locale), style = type.caption, color = colors.text3)
+                }
             }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(top = GpSpace.s8),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // Ось недель — под рисунком, без колонки делений слева.
-            Text(ProgressRules.weekDate(weeks.first().start, locale), style = type.caption, color = colors.text3)
-            Text(ProgressRules.weekDate(weeks.last().start, locale), style = type.caption, color = colors.text3)
         }
     }
 }
@@ -260,6 +270,16 @@ fun MonthCalendar(
             }.orEmpty()
     // TalkBack слышит и дни, и длительность — то же, что глаз видит по размеру и оттенку клетки (как у веба).
     val levels = listOf(R.string.progress_level_1, R.string.progress_level_2, R.string.progress_level_3).map { stringResource(it) }
+    val noPractice = stringResource(R.string.progress_no_practice_days)
+    // «Сегодня — 17 декабря»: глаз видит кольцо у клетки, TalkBack — эту часть фразы (как aria-current у веба).
+    val todayNote =
+        if (month ==
+            current
+        ) {
+            "${stringResource(R.string.progress_today)} — ${ProgressRules.practiceDates(month, listOf(today.dayOfMonth), locale)}"
+        } else {
+            null
+        }
     val days =
         when {
             calendar == null -> {
@@ -267,7 +287,7 @@ fun MonthCalendar(
             }
 
             calendar.days.isEmpty() -> {
-                stringResource(R.string.progress_no_practice_days)
+                listOfNotNull(noPractice, todayNote).joinToString(". ")
             }
 
             else -> {
@@ -278,19 +298,25 @@ fun MonthCalendar(
                         .map { (level, entries) ->
                             "${levels[level - 1]} — ${ProgressRules.practiceDates(month, entries.map { it.day }, locale)}"
                         }
-                stringResource(R.string.progress_practice_days, byLevel.joinToString("; "))
+                listOfNotNull(stringResource(R.string.progress_practice_days, byLevel.joinToString("; ")), todayNote).joinToString(". ")
             }
         }
     ProgressCard(modifier.testTag("progress.calendar")) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.widthIn(max = GpLayout.textMax)) {
+            // Смена месяца объявляется одной фразой — и месяц без занятий тоже («Ноябрь: Занятий в этом месяце не было»);
+            // первый показ — нет: заголовок и так прочитан.
+            val spoken = if (calendar != null) "$title: ${summary.ifEmpty { noPractice }}" else title
             Column(
                 Modifier
                     .weight(1f)
-                    // Смена месяца объявляется одной фразой; первый показ — нет: заголовок и так прочитан.
-                    .semantics(mergeDescendants = true) { if (moved && calendar != null) liveRegion = LiveRegionMode.Polite },
+                    .clearAndSetSemantics {
+                        heading()
+                        contentDescription = spoken
+                        if (moved && calendar != null) liveRegion = LiveRegionMode.Polite
+                    },
                 verticalArrangement = Arrangement.spacedBy(GpSpace.s2),
             ) {
-                Text(title, style = type.h3, color = colors.text, modifier = Modifier.semantics { heading() }.testTag("progress.month"))
+                Text(title, style = type.h3, color = colors.text, modifier = Modifier.testTag("progress.month"))
                 Text(summary, style = type.caption, color = colors.text3, minLines = 1)
             }
             MonthButton(
@@ -306,8 +332,36 @@ fun MonthCalendar(
                 onMonth,
             )
         }
+        // Отказ месяца — сразу под шапкой: иначе он терялся под сеткой, а пустая сетка выглядела месяцем без занятий.
+        if (problem != null && calendar == null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(GpSpace.s12),
+                modifier = Modifier.semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite },
+            ) {
+                val offline = problem == dev.greprepapp.app.feature.training.TrainingProblem.Offline
+                Text(
+                    stringResource(if (offline) R.string.progress_month_offline else R.string.progress_month_failed),
+                    style = type.meta,
+                    color = colors.text2,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (!offline) {
+                    PillButton(
+                        stringResource(R.string.home_retry),
+                        onRetry,
+                        busy = retrying,
+                        modifier = Modifier.testTag("progress.month.retry"),
+                    )
+                }
+            }
+        }
         // Подпись оттенков (решение Даши 06.12.2026) — под итогом месяца; для TalkBack — фраза о днях ниже.
-        Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s12), modifier = Modifier.clearAndSetSemantics { }) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(GpSpace.s12),
+            verticalArrangement = Arrangement.spacedBy(GpSpace.s4),
+            modifier = Modifier.clearAndSetSemantics { },
+        ) {
             listOf(R.string.progress_legend_1, R.string.progress_legend_2, R.string.progress_legend_3).forEachIndexed { index, label ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GpSpace.s6)) {
                     DayMark(index + 1, corner = GpRadius.s / 6, modifier = Modifier.size(GpSpace.s12))
@@ -338,32 +392,19 @@ fun MonthCalendar(
                 Row(horizontalArrangement = Arrangement.spacedBy(GpSpace.s6)) {
                     week.forEach { cell ->
                         Box(Modifier.weight(1f).aspectRatio(1f)) {
-                            if (cell != null) DayCell(cell, Modifier.fillMaxSize().alpha(if (cell.future) 1f else pulse))
+                            // Месяц не загрузился — прошедшие дни контуром, как будущие: «неизвестно», а не «не занимались».
+                            if (cell !=
+                                null
+                            ) {
+                                DayCell(
+                                    cell,
+                                    Modifier.fillMaxSize().alpha(if (cell.future) 1f else pulse),
+                                    unknown =
+                                        calendar == null && problem != null,
+                                )
+                            }
                         }
                     }
-                }
-            }
-        }
-        if (problem != null && calendar == null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(GpSpace.s12),
-                modifier = Modifier.semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite },
-            ) {
-                val offline = problem == dev.greprepapp.app.feature.training.TrainingProblem.Offline
-                Text(
-                    stringResource(if (offline) R.string.progress_month_offline else R.string.progress_month_failed),
-                    style = type.meta,
-                    color = colors.text2,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (!offline) {
-                    PillButton(
-                        stringResource(R.string.home_retry),
-                        onRetry,
-                        busy = retrying,
-                        modifier = Modifier.testTag("progress.month.retry"),
-                    )
                 }
             }
         }
@@ -401,6 +442,7 @@ private const val HALF_TURN = 180f
 private fun DayCell(
     cell: ProgressRules.MonthCell,
     modifier: Modifier = Modifier,
+    unknown: Boolean = false,
 ) {
     val colors = Gp.colors
     val corner = GpRadius.s / 2
@@ -414,7 +456,7 @@ private fun DayCell(
             modifier
         }
     when {
-        cell.future -> Box(marked.border(GpSize.hairline, colors.line, shape))
+        cell.future || unknown -> Box(marked.border(GpSize.hairline, colors.line, shape))
         else -> DayMark(cell.level, corner, marked)
     }
 }
@@ -450,6 +492,8 @@ fun PillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     busy: Boolean = false,
+    /** Что услышит TalkBack вместо видимой надписи (надпись первой, затем пояснение); null — надпись. */
+    spokenText: String? = null,
 ) {
     androidx.compose.material3.Surface(
         onClick = onClick,
@@ -465,7 +509,13 @@ fun PillButton(
                 .height(GpSize.tapTarget),
             contentAlignment = Alignment.Center,
         ) {
-            Text(if (busy) stringResource(R.string.progress_more_loading) else text, style = Gp.type.action, color = Gp.colors.text)
+            val label = if (busy) stringResource(R.string.progress_more_loading) else text
+            Text(
+                label,
+                style = Gp.type.action,
+                color = Gp.colors.text,
+                modifier = if (spokenText != null && !busy) Modifier.clearAndSetSemantics { contentDescription = spokenText } else Modifier,
+            )
         }
     }
 }

@@ -540,7 +540,8 @@ class ProgressViewModelsTest {
             advanceUntilIdle()
             assertEquals(java.time.YearMonth.of(2026, 11), vm.state.value.currentMonth)
             assertNull(vm.state.value.calendar)
-            assertFalse(vm.state.value.ready)
+            // Точность и история уже показаны — экран остаётся, отказ только у календаря.
+            assertTrue(vm.state.value.ready)
             assertEquals(TrainingProblem.Offline, vm.state.value.problem)
             done()
         }
@@ -668,6 +669,28 @@ class ProgressViewModelsTest {
             advanceUntilIdle()
             // Текущий месяц и пролистанный — заново, оба (порядок двух запросов не задан).
             assertEquals(listOf("2026-09", "2026-09", "2026-10", "2026-10"), graph.trainingsApi.calendarCalls.sorted())
+            done()
+        }
+
+    @Test
+    fun retryIsNotSwallowedWhileShowMoreIsLoading() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = history()
+            advanceUntilIdle()
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            graph.trainingsApi.historyGate = gate
+            vm.loadMore()
+            advanceUntilIdle()
+            assertTrue(vm.state.value.loadingMore)
+            vm.retry()
+            assertTrue(vm.state.value.retrying)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(vm.state.value.loadingMore)
+            assertFalse(vm.state.value.retrying)
+            // Повтор ушёл с первой страницы, а не утонул в догрузке.
+            assertEquals(listOf(null, "cursor-2", null), graph.trainingsApi.historyCalls.map { it.third })
             done()
         }
 }

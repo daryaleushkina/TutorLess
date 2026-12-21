@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,6 +115,8 @@ private fun ProgressState(
                     right = {
                         state.progress?.weakTopic?.let { WeakTopicCard(it, navigation) }
                         val month = state.month
+                        // Свой месяц, которого нет (сменились сутки, отказ), — отказ в карточке и повтор всего экрана.
+                        val ownMonthProblem = if (month == null && state.calendar == null) state.problem else null
                         MonthCalendar(
                             month = month?.month ?: state.currentMonth,
                             current = state.currentMonth,
@@ -121,10 +124,10 @@ private fun ProgressState(
                             calendar = if (month != null) month.calendar else state.calendar,
                             firstMonth = ProgressRules.parseMonth(month?.calendar?.firstMonth ?: state.calendar?.firstMonth),
                             moved = state.moved,
-                            problem = month?.problem,
-                            retrying = month?.retrying == true,
+                            problem = month?.problem ?: ownMonthProblem,
+                            retrying = month?.retrying == true || (ownMonthProblem != null && (state.retrying || state.loading)),
                             onMonth = onMonth,
-                            onRetry = onRetryMonth,
+                            onRetry = if (month != null) onRetryMonth else onRetry,
                         )
                         val history = state.history.orEmpty()
                         if (history.isNotEmpty()) HistoryCard(history, state, navigation)
@@ -260,7 +263,7 @@ private fun SectionMetric(
     Column(
         modifier
             .testTag("progress.section.${section.section.value}")
-            .clearAndSetSemantics { contentDescription = listOfNotNull(name, percent, deltaText).joinToString(", ") },
+            .clearAndSetSemantics { text = spoken(name to section.section.englishName(), percent to false, deltaText to false) },
         verticalArrangement = Arrangement.spacedBy(GpSpace.s2),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
@@ -311,10 +314,13 @@ private fun WeakTopicCard(
                     color = colors.text3,
                 )
             }
+            // TalkBack — «Потренировать, Причина и следствие»: видимое слово первым, тема — как aria-describedby у веба.
+            val practice = stringResource(R.string.progress_practice)
             PillButton(
-                stringResource(R.string.progress_practice),
+                practice,
                 { navigation.onPractice(topic) },
                 modifier = Modifier.testTag("progress.practice"),
+                spokenText = "$practice, $title",
             )
         }
     }

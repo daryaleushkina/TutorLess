@@ -106,6 +106,7 @@ fun ReviewScreen(
         onTopic = viewModel::startTopic,
         topicStart = topicStart,
         theory = TheoryLinks(onOpen = onTheory),
+        onRetry = viewModel::retry,
     )
 }
 
@@ -120,6 +121,7 @@ fun ReviewContent(
     onTopic: (String) -> Unit = {},
     topicStart: SessionViewModel.RepeatState = SessionViewModel.RepeatState(),
     theory: TheoryLinks? = null,
+    onRetry: () -> Unit = {},
 ) {
     val ready = state as? ReviewViewModel.UiState.Ready
     val title =
@@ -132,6 +134,7 @@ fun ReviewContent(
         when (state) {
             ReviewViewModel.UiState.Loading -> Box(Modifier.fillMaxSize())
             ReviewViewModel.UiState.Missing -> MissingTraining(padding, onBack)
+            is ReviewViewModel.UiState.Failed -> FailedTraining(state, padding, onBack, onRetry)
             is ReviewViewModel.UiState.Ready -> ReviewPanes(state, padding, onOpen, onReport, onOpenPositions, onTopic, topicStart, theory)
         }
     }
@@ -148,6 +151,29 @@ private fun MissingTraining(
         action = stringResource(R.string.summary_done),
         onAction = onBack,
         modifier = Modifier.padding(padding).testTag("review.missing"),
+    )
+}
+
+/** Тренировку не удалось взять с сервера (разбор восстановили без копии на устройстве): повтор и выход. */
+@Composable
+private fun FailedTraining(
+    state: ReviewViewModel.UiState.Failed,
+    padding: PaddingValues,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val offline = state.problem == TrainingProblem.Offline
+    EmptyState(
+        title = stringResource(if (offline) R.string.home_offline_title else R.string.home_failed_title),
+        message = stringResource(if (offline) R.string.home_offline_message else R.string.home_failed_message),
+        icon = if (offline) R.drawable.ic_wifi_off else R.drawable.ic_error,
+        action = stringResource(R.string.home_retry),
+        actionBusy = state.retrying,
+        onAction = onRetry,
+        live = true,
+        secondary = stringResource(R.string.summary_done),
+        onSecondary = onBack,
+        modifier = Modifier.padding(padding).testTag("review.failed"),
     )
 }
 
@@ -511,6 +537,7 @@ fun ReviewItemScreen(
         onSummary = onSummary,
         modifier = modifier,
         theory = TheoryLinks(onOpen = onTheory),
+        onRetry = viewModel::retry,
     )
 }
 
@@ -527,6 +554,7 @@ fun ReviewItemContent(
     onTopic: (String) -> Unit = {},
     topicStart: SessionViewModel.RepeatState = SessionViewModel.RepeatState(),
     theory: TheoryLinks? = null,
+    onRetry: () -> Unit = {},
 ) {
     val training = (state as? ReviewViewModel.UiState.Ready)?.training
     val order =
@@ -619,7 +647,14 @@ fun ReviewItemContent(
         },
     ) { padding ->
         if (training == null) {
-            MissingTraining(padding, onBack)
+            when (state) {
+                // Пока тренировку берут с сервера — пусто, а не «тренировки нет».
+                ReviewViewModel.UiState.Loading -> Box(Modifier.fillMaxSize().padding(padding))
+
+                is ReviewViewModel.UiState.Failed -> FailedTraining(state, padding, onBack, onRetry)
+
+                else -> MissingTraining(padding, onBack)
+            }
             return@Scaffold
         }
         val question = training.question(current)

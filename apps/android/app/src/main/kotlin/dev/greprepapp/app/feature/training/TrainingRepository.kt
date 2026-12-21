@@ -108,6 +108,12 @@ class TrainingRepository
          */
         val serverChanges: SharedFlow<Unit> = sentChanges.asSharedFlow()
 
+        /** Только что начатые здесь: первое открытие их сессии не сверяется с сервером — там ещё ничего нет. */
+        private val justStarted = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+        /** Первое открытие тренировки сразу после «Начать» на этом устройстве (одноразово): сверка (#50) не нужна. */
+        fun takeJustStarted(trainingId: String): Boolean = justStarted.remove(trainingId)
+
         /** Тренировки открытых экранов (сколько экранов держат): уборка их не стирает, пока экран не закрыт. */
         private val held = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
@@ -192,7 +198,7 @@ class TrainingRepository
 
                     // Своя копия есть, а сервер её не знает или не показывает — остаётся своя.
                     Fetched.Missing -> {
-                        return local?.let(OpenResult::Ready) ?: OpenResult.Missing
+                        return if (local != null && !(finished && local.unconfirmed())) OpenResult.Ready(local) else OpenResult.Missing
                     }
 
                     // Без сети своя копия лучше, чем ничего, если её можно показать этому экрану.
@@ -370,6 +376,7 @@ class TrainingRepository
                                 prune()
                             }
                         }
+                    if (saved) justStarted += stored.id
                     if (saved) StartResult.Started(stored.id) else StartResult.Failed(TrainingProblem.Failed)
                 }
 

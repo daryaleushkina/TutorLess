@@ -102,6 +102,7 @@ import dev.greprepapp.app.feature.training.calculator.CalculatorPanel
 import dev.greprepapp.app.feature.training.calculator.CalculatorUi
 import dev.greprepapp.app.feature.training.calculator.CalculatorWindowHost
 import dev.greprepapp.app.ui.EmptyState
+import dev.greprepapp.app.ui.LoadingState
 import dev.greprepapp.app.ui.StatusLine
 import dev.greprepapp.app.ui.label
 import dev.greprepapp.design.Gp
@@ -421,6 +422,16 @@ private fun SessionBody(
             SectionBackground(modifier = modifier.testTag("session.loading")) {}
         }
 
+        // Тренировку из истории тянут с сервера — это заметно дольше: строка загрузки и объявление.
+        UiState.Fetching -> {
+            SectionBackground(modifier = modifier) {
+                LoadingState(
+                    stringResource(R.string.progress_more_loading),
+                    Modifier.testTag("session.fetching").semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+
         UiState.Missing -> {
             SectionBackground(modifier = modifier) {
                 EmptyState(
@@ -433,8 +444,8 @@ private fun SessionBody(
             }
         }
 
-        // Тренировку из истории не удалось взять с сервера. Выход — системным «Назад» (экран не держит его), действие одно —
-        // повтор (DESIGN.md, «Правило одной задачи»).
+        // Тренировку из истории не удалось взять с сервера: главное действие — повтор (DESIGN.md, «Правило одной задачи»),
+        // тихое второе — «Готово», выход, как у соседнего «Тренировки нет».
         is UiState.Failed -> {
             val offline = state.problem == TrainingProblem.Offline
             SectionBackground(modifier = modifier) {
@@ -445,6 +456,9 @@ private fun SessionBody(
                     action = stringResource(R.string.home_retry),
                     actionBusy = state.retrying,
                     onAction = actions.onRetryOpen,
+                    live = true,
+                    secondary = stringResource(R.string.summary_done),
+                    onSecondary = actions.onClose,
                     modifier = Modifier.testTag("session.failed"),
                 )
             }

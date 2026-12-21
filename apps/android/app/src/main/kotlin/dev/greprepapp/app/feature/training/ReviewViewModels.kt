@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -23,8 +24,9 @@ import kotlinx.coroutines.launch
 class ReviewViewModel
     @AssistedInject
     constructor(
-        @Assisted trainingId: String,
+        @Assisted private val trainingId: String,
         private val repository: TrainingRepository,
+        network: dev.greprepapp.app.core.NetworkStatus,
     ) : ViewModel() {
         @AssistedFactory
         interface Factory {
@@ -36,6 +38,12 @@ class ReviewViewModel
 
             data object Missing : UiState
 
+            /** Тренировки нет на устройстве, а взять её с сервера не вышло: нет сети или сбой — с повтором. */
+            data class Failed(
+                val problem: TrainingProblem,
+                val retrying: Boolean = false,
+            ) : UiState
+
             data class Ready(
                 val training: StoredTraining,
                 val result: TrainingResult,
@@ -45,23 +53,58 @@ class ReviewViewModel
         /** Пока экран открыт, уборка не стирает тренировку (разбор тренировки из истории тоже). */
         private val release = repository.hold(trainingId)
 
-        /** Тренировки нет на устройстве (восстановили экран после выгрузки процесса) — берём с сервера, как G8. */
-        private val opening = MutableStateFlow(true)
+        /** Как открылась тренировка, которой нет на устройстве (экран восстановили после выгрузки процесса). */
+        private sealed interface Opening {
+            data object Pending : Opening
+
+            data object Done : Opening
+
+            data class Failed(
+                val problem: TrainingProblem,
+                val retrying: Boolean = false,
+            ) : Opening
+        }
+
+        private val opening = MutableStateFlow<Opening>(Opening.Pending)
 
         val state: StateFlow<UiState> =
-            combine(repository.training(trainingId), opening) { t, pending ->
+            combine(repository.training(trainingId), opening) { t, o ->
                 when {
                     t != null -> UiState.Ready(t, TrainingRules.result(t))
-                    pending -> UiState.Loading
+                    o is Opening.Failed -> UiState.Failed(o.problem, o.retrying)
+                    o == Opening.Pending -> UiState.Loading
                     else -> UiState.Missing
                 }
             }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Loading)
 
         init {
+            viewModelScope.launch { open() }
+            // Без сети не вышло — повтор сам, когда она вернулась.
             viewModelScope.launch {
-                if (repository.training(trainingId).first() == null) repository.open(trainingId, finished = true)
-                opening.value = false
+                network.isOnline.filter { it }.collect {
+                    if ((opening.value as? Opening.Failed)?.problem == TrainingProblem.Offline) retry()
+                }
             }
+        }
+
+        /** Тренировки нет на устройстве (восстановили экран после выгрузки процесса) — берём с сервера, как G8. */
+        private suspend fun open() {
+            if (repository.training(trainingId).first() != null) {
+                opening.value = Opening.Done
+                return
+            }
+            opening.value =
+                when (val result = repository.open(trainingId, finished = true)) {
+                    is OpenResult.Failed -> Opening.Failed(result.problem)
+                    else -> Opening.Done
+                }
+        }
+
+        fun retry() {
+            val failed = opening.value as? Opening.Failed ?: return
+            if (failed.retrying) return
+            opening.value = failed.copy(retrying = true)
+            viewModelScope.launch { open() }
         }
 
         override fun onCleared() {

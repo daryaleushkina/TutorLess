@@ -37,11 +37,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -92,7 +95,46 @@ fun Section.ink(colors: GpColors): Color =
         Section.SPEAKING -> colors.speakingInk
     }
 
-/** Язык интерфейса — для дат и списков ICU (как locale у веба). */
+/** Названия разделов экзамена — английские и в русском интерфейсе (как sectionNameLang у веба); эссе и слова — нет. */
+fun Section.englishName(): Boolean = this != Section.WORDS && this != Section.ESSAY
+
+/** Типы с английским названием на экране (строки без перевода); «Ввод числа» и подобные — по-русски. */
+fun dev.greprepapp.api.models.QuestionType.englishName(): Boolean = this in ENGLISH_TYPES
+
+private val ENGLISH_TYPES =
+    setOf(
+        dev.greprepapp.api.models.QuestionType.TEXT_COMPLETION,
+        dev.greprepapp.api.models.QuestionType.SENTENCE_EQUIVALENCE,
+        dev.greprepapp.api.models.QuestionType.QUANTITATIVE_COMPARISON,
+        dev.greprepapp.api.models.QuestionType.MULTIPLE_CHOICE,
+    )
+
+/**
+ * Фраза для TalkBack из частей через запятую; английские — с языком в самом тексте (LocaleSpan, как english() разбора):
+ * «Text Completion» звучит английским голосом и в русском интерфейсе, как lang="en" у веба.
+ */
+fun spoken(vararg parts: Pair<String?, Boolean>): androidx.compose.ui.text.AnnotatedString =
+    androidx.compose.ui.text.buildAnnotatedString {
+        parts.filter { !it.first.isNullOrEmpty() }.forEachIndexed { index, (text, english) ->
+            if (index > 0) append(", ")
+            if (english) {
+                pushStyle(
+                    androidx.compose.ui.text
+                        .SpanStyle(
+                            localeList =
+                                androidx.compose.ui.text.intl
+                                    .LocaleList("en"),
+                        ),
+                )
+                append(text)
+                pop()
+            } else {
+                append(text)
+            }
+        }
+    }
+
+/** Язык интерфейса — для дат (как locale у веба). */
 @Composable
 @ReadOnlyComposable
 fun interfaceLocale(): Locale = LocalConfiguration.current.locales[0]
@@ -257,8 +299,14 @@ fun HistoryRow(
                     .fillMaxWidth()
                     .heightIn(min = GpSize.sectionRow)
                     .clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
-                    .clearAndSetSemantics { contentDescription = listOfNotNull(title, meta, result).joinToString(", ") }
-                    .padding(start = GpSpace.s20, end = GpSpace.s16, top = GpSpace.s12, bottom = GpSpace.s12),
+                    .clearAndSetSemantics {
+                        text =
+                            spoken(
+                                title to (item.questionTypes.singleOrNull()?.englishName() ?: item.section.englishName()),
+                                meta to false,
+                                result to false,
+                            )
+                    }.padding(start = GpSpace.s20, end = GpSpace.s16, top = GpSpace.s12, bottom = GpSpace.s12),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(GpSpace.s12),
         ) {
@@ -296,20 +344,27 @@ fun ProblemState(
             tint = Gp.colors.text2,
             modifier = Modifier.size(GpSpace.s40).padding(bottom = GpSpace.s4),
         )
-        Text(
-            if (offline) stringResource(R.string.home_offline_title) else title,
-            style = Gp.type.h2,
-            color = Gp.colors.text,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(
-            message,
-            style = Gp.type.lead,
-            color = Gp.colors.text2,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = GpSpace.s16),
-        )
+        // Отказ сменил скелет — TalkBack объявляет заголовок и фразу (как role="status" у веба); кнопка — отдельно.
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(GpSpace.s8),
+            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Text(
+                if (offline) stringResource(R.string.home_offline_title) else title,
+                style = Gp.type.h2,
+                color = Gp.colors.text,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                message,
+                style = Gp.type.lead,
+                color = Gp.colors.text2,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = GpSpace.s16),
+            )
+        }
         GpPrimaryButton(
             text = stringResource(R.string.home_retry),
             onClick = onRetry,

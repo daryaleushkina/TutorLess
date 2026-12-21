@@ -342,6 +342,7 @@ class FakeTrainingsApi : TrainingsApi {
     /** Тренировка с сервера по id (история «Прогресса»); нет в карте — 404 not_found, как у сервера. */
     val stored = mutableMapOf<String, Reply<TrainingSession>>()
     var progressGate: CompletableDeferred<Unit>? = null
+    var historyGate: CompletableDeferred<Unit>? = null
     var trainingGate: CompletableDeferred<Unit>? = null
 
     val progressCalls = mutableListOf<Triple<dev.greprepapp.api.models.Exam, String, List<QuestionType>>>()
@@ -375,6 +376,7 @@ class FakeTrainingsApi : TrainingsApi {
         cursor: String?,
     ): Response<TrainingHistory> {
         historyCalls += Triple(section, limit, cursor)
+        historyGate?.await()
         return history(section, cursor).toResponse()
     }
 

@@ -70,6 +70,9 @@ class HistoryViewModel
         private val mutableState = MutableStateFlow(initial(null, savedState.get<String>(SECTION)?.let(Section::decode)))
         val state: StateFlow<UiState> = mutableState.asStateFlow()
         private var loading: Job? = null
+
+        /** «Показать ещё» — своё задание: повтор первой страницы не ждёт его и не глотается им. */
+        private var more: Job? = null
         private var away = false
 
         /** Пока экран скрыт, ответы дошли до сервера или приложение вернулось из фона — обновить при возвращении. */
@@ -87,6 +90,7 @@ class HistoryViewModel
             viewModelScope.launch {
                 shell.state.map { it.exam }.distinctUntilChanged().collect { exam ->
                     loading?.cancel()
+                    more?.cancel()
                     // Другой экзамен — другие разделы: фильтр прежнего экзамена не переносится.
                     val previous = mutableState.value.exam
                     val section = if (previous != null && previous != exam) null else mutableState.value.section
@@ -136,6 +140,8 @@ class HistoryViewModel
             val section = mutableState.value.section
             val pages = mutableState.value.pages.coerceAtLeast(1)
             loading?.cancel()
+            // Обновление заменяет весь загруженный диапазон — догрузка поверх прежнего списка больше не нужна.
+            more?.cancel()
             val zone = ZoneId.systemDefault()
             mutableState.update {
                 it.copy(loading = true, loadingMore = false, moreProblem = null, today = LocalDate.now(clock.withZone(zone)), zone = zone)
@@ -225,7 +231,7 @@ class HistoryViewModel
             val cursor = s.next ?: return
             if (s.loadingMore || s.loading || s.placeholder) return
             mutableState.update { it.copy(loadingMore = true, moreProblem = null) }
-            loading =
+            more =
                 viewModelScope.launch {
                     val result = repository.history(exam, s.section, PAGE, cursor)
                     mutableState.update {

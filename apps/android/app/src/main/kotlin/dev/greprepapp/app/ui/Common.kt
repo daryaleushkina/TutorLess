@@ -12,13 +12,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import dev.greprepapp.api.models.Section
@@ -96,6 +99,11 @@ fun EmptyState(
     action: String? = null,
     actionBusy: Boolean = false,
     onAction: () -> Unit = {},
+    /** Состояние сменило загрузку (отказ, «Нет сети»): TalkBack объявляет заголовок и фразу сам. */
+    live: Boolean = false,
+    /** Тихое второе действие под главным (выход) — главное по-прежнему одно. */
+    secondary: String? = null,
+    onSecondary: () -> Unit = {},
 ) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -111,19 +119,25 @@ fun EmptyState(
                     modifier = Modifier.size(GpSpace.s40).padding(bottom = GpSpace.s4),
                 )
             }
-            Text(
-                text = title,
-                style = Gp.type.h2,
-                color = Gp.colors.text,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = message,
-                style = Gp.type.lead,
-                color = Gp.colors.text2,
-                textAlign = TextAlign.Center,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(GpSpace.s8),
+                modifier = if (live) Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite } else Modifier,
+            ) {
+                Text(
+                    text = title,
+                    style = Gp.type.h2,
+                    color = Gp.colors.text,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    text = message,
+                    style = Gp.type.lead,
+                    color = Gp.colors.text2,
+                    textAlign = TextAlign.Center,
+                )
+            }
             if (action != null) {
                 GpPrimaryButton(
                     text = action,
@@ -131,6 +145,9 @@ fun EmptyState(
                     busy = actionBusy,
                     modifier = Modifier.padding(top = GpSpace.s12),
                 )
+            }
+            if (secondary != null) {
+                TextButton(onClick = onSecondary) { Text(secondary, style = Gp.type.action, color = Gp.colors.text2) }
             }
         }
     }

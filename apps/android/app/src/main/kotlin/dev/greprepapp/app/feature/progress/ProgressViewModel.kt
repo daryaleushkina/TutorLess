@@ -71,7 +71,12 @@ class ProgressViewModel
         ) {
             /** Ответов ещё нет (G6): заголовок и одна строка. */
             val empty: Boolean get() = progress != null && ProgressRules.answeredSections(progress.sections).isEmpty()
-            val ready: Boolean get() = empty || (progress != null && calendar != null && history != null)
+
+            /**
+             * Точность и история пришли — экран показывается; календарь, которого нет (новый месяц, отказ), показывает своё
+             * состояние в своей карточке, а не прячет уже показанное.
+             */
+            val ready: Boolean get() = empty || (progress != null && history != null)
             val currentMonth: YearMonth get() = YearMonth.from(today)
         }
 

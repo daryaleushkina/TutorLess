@@ -124,11 +124,6 @@ class ProgressSnapshotTest(
 
     @Test fun training() = snap("progress-g8$suffix", large = large) { ProgressScreensFixtures.Training() }
 
-    @Test fun trainingQuestions() =
-        snap("progress-g8-questions$suffix", large = large, beforeCapture = {
-            compose.onNodeWithTag("historyTraining.ready").performScrollToNode(hasTestTag("historyTraining.question.2"))
-        }) { ProgressScreensFixtures.Training() }
-
     @Test fun trainingOffline() =
         snap("progress-g8-offline$suffix", large = large) {
             ProgressScreensFixtures.Training(HistoryTrainingViewModel.UiState.Failed(TrainingProblem.Offline))

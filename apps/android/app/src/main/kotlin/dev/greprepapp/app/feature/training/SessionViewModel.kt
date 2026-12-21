@@ -103,6 +103,9 @@ class SessionViewModel
         sealed interface UiState {
             data object Loading : UiState
 
+            /** Тренировки нет на устройстве — её тянут с сервера (история «Прогресса»): экран говорит, что грузит. */
+            data object Fetching : UiState
+
             /** Тренировки нет ни на устройстве, ни на сервере (стёрта при выходе, устарела, чужая). */
             data object Missing : UiState
 
@@ -151,6 +154,8 @@ class SessionViewModel
         private sealed interface Opening {
             data object Pending : Opening
 
+            data object Fetching : Opening
+
             data object Done : Opening
 
             data class Failed(
@@ -178,6 +183,7 @@ class SessionViewModel
                     training != null -> UiState.Active(build(training, l))
                     o is Opening.Failed -> UiState.Failed(o.problem, o.retrying)
                     o == Opening.Pending -> UiState.Loading
+                    o == Opening.Fetching -> UiState.Fetching
                     else -> UiState.Missing
                 }
             }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Loading)
@@ -273,10 +279,13 @@ class SessionViewModel
          */
         private suspend fun open() {
             val wasHere = repository.training(trainingId).first() != null
+            if (!wasHere && opening.value !is Opening.Failed) opening.value = Opening.Fetching
             when (val result = repository.open(trainingId)) {
                 is OpenResult.Ready -> {
                     opening.value = Opening.Done
-                    if (!wasHere || result.training.isFinished || !network.isOnline.value) return
+                    // Только что начата здесь — на сервере ещё ничего нет: сверять нечего (лишний запрос на каждый старт).
+                    val fresh = repository.takeJustStarted(trainingId)
+                    if (!wasHere || fresh || result.training.isFinished || !network.isOnline.value) return
                     val before = result.training
                     val merged = repository.reconcile(trainingId) ?: return
                     if (merged.isFinished) return
@@ -296,7 +305,11 @@ class SessionViewModel
                             )
                         }
                         if (!touched) opened = local.value
-                        visitBaseMs = merged.answer(position)?.elapsedMs ?: local.value.visits[position] ?: 0
+                        // Другой вопрос — новое посещение с этой минуты; тот же — посещение продолжается, время не сбрасывается.
+                        if (position != current) {
+                            shownAt = clock.millis()
+                            visitBaseMs = merged.answer(position)?.elapsedMs ?: local.value.visits[position] ?: 0
+                        }
                     }
                 }
 
