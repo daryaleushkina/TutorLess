@@ -2,6 +2,7 @@ package dev.greprepapp.app.feature.training
 
 import dev.greprepapp.api.models.TrainingFinish
 import dev.greprepapp.api.models.TrainingSession
+import kotlinx.serialization.SerializationException
 import java.time.Instant
 import java.time.format.DateTimeParseException
 
@@ -18,14 +19,33 @@ import java.time.format.DateTimeParseException
 fun storedTraining(
     session: TrainingSession,
     startedAtMillis: Long,
-): StoredTraining =
-    StoredTraining(
+): StoredTraining {
+    checkContract(session)
+    return StoredTraining(
         session = session,
         startedAtMillis = startedAtMillis,
         answers = session.items.mapNotNull { item -> item.answer?.toRecordedAnswer() }.associateBy { it.position },
         finish = session.finishedAt?.let { TrainingFinish(finishedAt = it, timedOut = session.timedOut ?: false) },
         finishSent = session.finishedAt != null,
     )
+}
+
+/**
+ * Состав сессии по договору: задания есть, позиции — по порядку с нуля, ответ — на позицию своего задания. Генератор
+ * этого не проверяет, а экран сессии и разбор держатся на позиции как на индексе.
+ */
+private fun checkContract(session: TrainingSession) {
+    if (session.items.isEmpty()) throw SerializationException("training without items")
+    session.items.forEachIndexed { index, item ->
+        if (item.position != index) throw SerializationException("training item position ${item.position} at $index")
+        val answer = item.answer
+        if (answer != null &&
+            answer.position != item.position
+        ) {
+            throw SerializationException("answer position ${answer.position} at ${item.position}")
+        }
+    }
+}
 
 /**
  * Начало сессии по часам устройства: startedAt сервера с поправкой serverNow − время получения ответа (договор,

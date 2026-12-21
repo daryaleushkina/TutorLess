@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -41,11 +42,32 @@ class ReviewViewModel
             ) : UiState
         }
 
+        /** Пока экран открыт, уборка не стирает тренировку (разбор тренировки из истории тоже). */
+        private val release = repository.hold(trainingId)
+
+        /** Тренировки нет на устройстве (восстановили экран после выгрузки процесса) — берём с сервера, как G8. */
+        private val opening = MutableStateFlow(true)
+
         val state: StateFlow<UiState> =
-            repository
-                .training(trainingId)
-                .map { t -> if (t == null) UiState.Missing else UiState.Ready(t, TrainingRules.result(t)) }
-                .stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Loading)
+            combine(repository.training(trainingId), opening) { t, pending ->
+                when {
+                    t != null -> UiState.Ready(t, TrainingRules.result(t))
+                    pending -> UiState.Loading
+                    else -> UiState.Missing
+                }
+            }.stateIn(viewModelScope, SharingStarted.Eagerly, UiState.Loading)
+
+        init {
+            viewModelScope.launch {
+                if (repository.training(trainingId).first() == null) repository.open(trainingId, finished = true)
+                opening.value = false
+            }
+        }
+
+        override fun onCleared() {
+            release()
+        }
+
         private val mutableStart = MutableStateFlow(SessionViewModel.RepeatState())
         val topicStart: StateFlow<SessionViewModel.RepeatState> = mutableStart.asStateFlow()
 

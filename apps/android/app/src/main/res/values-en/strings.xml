@@ -516,6 +516,9 @@
     <string name="progress_next_month">Next month, %1$s</string>
     <string name="progress_practice_days">Practice days: %1$s</string>
     <string name="progress_no_practice_days">No practice this month</string>
+    <string name="progress_level_1">under 15\u00A0min</string>
+    <string name="progress_level_2">15–45\u00A0min</string>
+    <string name="progress_level_3">over 45\u00A0min</string>
     <string name="progress_legend_1">under 15</string>
     <string name="progress_legend_2">15–45</string>
     <string name="progress_legend_3">over 45 min</string>

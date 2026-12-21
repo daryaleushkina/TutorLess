@@ -38,6 +38,11 @@ data class StoredTraining(
      * сервера сюда не идёт — его часы не сравнить с часами устройства. 0 — после начала ничего не было.
      */
     val activeAtMillis: Long = 0,
+    /**
+     * Закончена здесь по сроку «Проверки», без экрана (finishExpired, открытие после срока): тренировку могли закончить на
+     * другом устройстве по-другому, поэтому итог для истории (G8) берётся у сервера, когда он есть.
+     */
+    val closedByDeadline: Boolean = false,
 ) {
     val id: String get() = session.id
     val total: Int get() = session.items.size

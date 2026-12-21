@@ -81,6 +81,9 @@ class ProgressViewModel
         private var monthLoading: Job? = null
         private var away = false
 
+        /** Пока экран скрыт, ответы дошли до сервера или приложение вернулось из фона — обновить при возвращении. */
+        private var stale = false
+
         /** Месяцы, уже взятые по стрелке за этот показ экрана: листание туда-обратно не ждёт сеть. */
         private val months = mutableMapOf<YearMonth, ProgressCalendar>()
 
@@ -107,10 +110,26 @@ class ProgressViewModel
                     if (s.month?.problem == TrainingProblem.Offline) loadMonth(s.month.month)
                 }
             }
-            // Ответы из очереди дошли до сервера: цифры уже другие, а запрос мог уйти раньше них — заново.
-            viewModelScope.launch { trainings.serverChanges.collect { load(restart = true) } }
+            // Ответы из очереди дошли до сервера: цифры уже другие, а запрос мог уйти раньше них — заново. Скрытый экран
+            // (тренировка поверх него) только помечается: десятки запросов за тренировку ему не нужны.
+            viewModelScope.launch {
+                trainings.serverChanges.collect {
+                    months.clear()
+                    if (away) {
+                        stale = true
+                    } else {
+                        load(restart = true)
+                        reloadShownMonth()
+                    }
+                }
+            }
             // Приложение вернулось из фона: могли смениться сутки и прийти ответы с других устройств.
-            viewModelScope.launch { foreground.events.collect { load() } }
+            viewModelScope.launch {
+                foreground.events.collect {
+                    months.clear()
+                    if (away) stale = true else load()
+                }
+            }
         }
 
         /** restart — заново, даже если запрос уже идёт: его ответ мог устареть (очередь ответов, полночь). */
@@ -122,6 +141,8 @@ class ProgressViewModel
             }
             val zone = ZoneId.systemDefault()
             val today = LocalDate.now(clock.withZone(zone))
+            // Другая зона — другие границы дней: взятые месяцы больше не верны.
+            if (zone != mutableState.value.zone) months.clear()
             mutableState.update {
                 // Сутки сменились — календарь заново с текущего месяца, а не с пролистанного. Сменился месяц или зона —
                 // прежний календарь не показывается под новым заголовком, даже если новый не придёт.
@@ -170,8 +191,17 @@ class ProgressViewModel
 
         /** Вкладка снова на экране после экрана поверх неё или другой вкладки; первый показ — не возврат. */
         fun shown() {
-            if (away) load()
+            if (away || stale) {
+                load(restart = stale)
+                if (stale) reloadShownMonth()
+            }
             away = false
+            stale = false
+        }
+
+        /** Пролистанный месяц заново: в него могли попасть ответы, ушедшие из очереди позже. */
+        private fun reloadShownMonth() {
+            mutableState.value.month?.let { loadMonth(it.month) }
         }
 
         fun left() {

@@ -244,7 +244,18 @@ class SessionViewModel
                 opened = local.value
                 shownAt = clock.millis()
                 visitBaseMs = training.answer(position)?.elapsedMs ?: local.value.visits[position] ?: 0
-                if (training.isCheck && !training.isFinished) startTimer()
+                when {
+                    !training.isCheck || training.isFinished -> Unit
+
+                    // Открыли после срока: отвечать уже нельзя — закрыть по сроку без посещения, которое записало бы ответ
+                    // сегодняшним временем; итог подтвердит сервер (closedByDeadline).
+                    TrainingRules.remainingSeconds(
+                        training,
+                        clock.millis(),
+                    ) == 0 -> repository.recordFinish(trainingId, timedOut = true, unattended = true)
+
+                    else -> startTimer()
+                }
             }
             viewModelScope.launch { open() }
             // Сеть вернулась, а тренировку взять с сервера не вышло — повтор сам, как обещает экран «Нет сети».
@@ -266,13 +277,25 @@ class SessionViewModel
                 is OpenResult.Ready -> {
                     opening.value = Opening.Done
                     if (!wasHere || result.training.isFinished || !network.isOnline.value) return
+                    val before = result.training
                     val merged = repository.reconcile(trainingId) ?: return
-                    // Нетронутый экран встаёт на копию после сверки целиком — позиция, ответ и время посещения: иначе
-                    // прежний выбор на экране при уходе записался бы поверх ответа другого устройства. Тронутый — нет.
-                    if (!touched && !merged.isFinished) {
-                        val position = merged.position.coerceIn(0, merged.total - 1)
-                        local.update { it.copy(position = position, response = initialResponse(merged, position), frontier = null) }
-                        opened = local.value
+                    if (merged.isFinished) return
+                    // Позиция — к копии после сверки, только пока человек ничего не трогал. Ответ текущего вопроса — пока
+                    // его не правили (листать список вопросов можно): иначе уход записал бы прежний выбор поверх ответа
+                    // другого устройства.
+                    val shown = local.value
+                    val current = (shown.position ?: before.position).coerceIn(0, merged.total - 1)
+                    val unedited = shown.position == null || shown.response == initialResponse(before, current)
+                    val position = if (!touched) merged.position.coerceIn(0, merged.total - 1) else current
+                    if (!touched || unedited) {
+                        local.update {
+                            it.copy(
+                                position = position,
+                                response = initialResponse(merged, position),
+                                frontier = if (!touched) null else it.frontier,
+                            )
+                        }
+                        if (!touched) opened = local.value
                         visitBaseMs = merged.answer(position)?.elapsedMs ?: local.value.visits[position] ?: 0
                     }
                 }

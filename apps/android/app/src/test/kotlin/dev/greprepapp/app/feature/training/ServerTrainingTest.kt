@@ -190,4 +190,13 @@ class ServerTrainingTest {
         assertEquals(startedMillis, t.lastActivityMillis())
         assertEquals(startedMillis + 3_600_000, t.copy(activeAtMillis = startedMillis + 3_600_000).lastActivityMillis())
     }
+
+    @Test
+    fun `a session out of contract is refused before it reaches the device`() {
+        assertThrows(SerializationException::class.java) { storedTraining(session().copy(items = emptyList()), startedMillis) }
+        val shuffled = session().let { it.copy(items = it.items.reversed()) }
+        assertThrows(SerializationException::class.java) { storedTraining(shuffled, startedMillis) }
+        val misplaced = session(answers = mapOf(0 to given(2, "A")))
+        assertThrows(SerializationException::class.java) { storedTraining(misplaced, startedMillis) }
+    }
 }

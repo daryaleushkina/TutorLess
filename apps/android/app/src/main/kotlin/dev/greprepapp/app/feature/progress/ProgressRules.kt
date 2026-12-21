@@ -1,22 +1,17 @@
 package dev.greprepapp.app.feature.progress
 
-import android.icu.text.DateFormat
-import android.icu.text.ListFormatter
-import android.icu.util.TimeZone
-import android.icu.util.ULocale
 import dev.greprepapp.api.models.CalendarDay
 import dev.greprepapp.api.models.ProgressSection
 import dev.greprepapp.api.models.ProgressWeek
 import dev.greprepapp.api.models.Section
 import dev.greprepapp.api.models.TrainingHistoryItem
-import java.text.FieldPosition
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -204,35 +199,33 @@ object ProgressRules {
         locale: Locale,
     ) = text.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
 
-    private fun utcDate(
-        month: YearMonth,
-        day: Int = 1,
-    ): Date = Date.from(month.atDay(day).atTime(NOON, 0).toInstant(java.time.ZoneOffset.UTC))
+    /*
+     * Даты — java.time с шаблонами двух языков приложения, а не скелеты ICU: в тестах на Robolectric статическая
+     * инициализация DateTimePatternGenerator роняла JVM (SIGSEGV в полном прогоне гейта 21.12.2026). Тексты — как Intl у
+     * веба, это проверяет ProgressRulesTest. «г.» отделено неразрывным пробелом, как у Intl.
+     */
+    private fun english(locale: Locale) = locale.language == ENGLISH
 
     private fun format(
-        skeleton: String,
+        pattern: String,
         locale: Locale,
-        date: Date,
-    ): String =
-        readable(
-            DateFormat
-                .getInstanceForSkeleton(skeleton, locale)
-                .apply { timeZone = TimeZone.GMT_ZONE }
-                .format(date),
-        )
-
-    /**
-     * ICU ставит узкий неразрывный пробел («2025 г.», “9:05 AM”), а в Onest он почти не виден — «2025г.». Обычный
-     * неразрывный пробел так же не даёт разорвать строку.
-     */
-    private fun readable(text: String): String = text.replace(NARROW_NO_BREAK_SPACE, NO_BREAK_SPACE)
+        date: LocalDate,
+    ): String = DateTimeFormatter.ofPattern(pattern, locale).format(date)
 
     /** «Декабрь», а за другой год — «Декабрь 2025 г.»: месяц в именительном падеже, как заголовок (как Intl у веба). */
     fun monthTitle(
         month: YearMonth,
         current: YearMonth,
         locale: Locale,
-    ): String = capitalize(format(if (month.year == current.year) "LLLL" else "yMMMM", locale, utcDate(month)), locale)
+    ): String {
+        val pattern =
+            when {
+                month.year == current.year -> "LLLL"
+                english(locale) -> "LLLL y"
+                else -> "LLLL y'\u00A0г.'"
+            }
+        return capitalize(format(pattern, locale, month.atDay(1)), locale)
+    }
 
     /** День недели с понедельника: короткий — в шапку сетки, полный — диктору. */
     data class Weekday(
@@ -248,17 +241,29 @@ object ProgressRules {
             )
         }
 
-    /** Дни с занятиями одной фразой: «1, 3 и 4 декабря», “December 1, 3, and 4” — порядок дня и месяца берётся из ICU. */
+    /** «1, 3 и 4», “1, 3, and 4” — перечисление, как Intl.ListFormat (conjunction) у веба. */
+    private fun conjunction(
+        items: List<String>,
+        locale: Locale,
+    ): String {
+        val and = if (english(locale)) "and" else "и"
+        return when (items.size) {
+            0 -> ""
+            1 -> items.single()
+            2 -> "${items[0]} $and ${items[1]}"
+            else -> items.dropLast(1).joinToString(", ") + (if (english(locale)) ", " else " ") + "$and ${items.last()}"
+        }
+    }
+
+    /** Дни с занятиями одной фразой: «1, 3 и 4 декабря», “December 1, 3, and 4” (месяц — в родительном, как у Intl). */
     fun practiceDates(
         month: YearMonth,
         days: List<Int>,
         locale: Locale,
     ): String {
-        val list = ListFormatter.getInstance(ULocale.forLocale(locale)).format(days.map(Int::toString))
-        val formatter = DateFormat.getInstanceForSkeleton("MMMMd", locale).apply { timeZone = TimeZone.GMT_ZONE }
-        val position = FieldPosition(DateFormat.DATE_FIELD)
-        val text = formatter.format(utcDate(month), StringBuffer(), position).toString()
-        return readable(text.replaceRange(position.beginIndex, position.endIndex, list))
+        val list = conjunction(days.map(Int::toString), locale)
+        val name = format("MMMM", locale, month.atDay(1))
+        return if (english(locale)) "$name $list" else "$list $name"
     }
 
     /** Понедельник недели из договора (местная дата) — короткой датой: «31 авг.», “Aug 31”; не по договору — как есть. */
@@ -272,7 +277,7 @@ object ProgressRules {
             } catch (_: java.time.format.DateTimeParseException) {
                 return date
             }
-        return format("MMMd", locale, utcDate(YearMonth.from(day), day.dayOfMonth))
+        return format(if (english(locale)) "MMM d" else "d MMM", locale, day)
     }
 
     /** Когда началась тренировка: местный день устройства (историю делят по нему, а не по UTC). */
@@ -304,9 +309,17 @@ object ProgressRules {
         date: LocalDate,
         today: LocalDate,
         locale: Locale,
-    ): String = format(if (date.year == today.year) "MMMMd" else "yMMMMd", locale, utcDate(YearMonth.from(date), date.dayOfMonth))
+    ): String {
+        val sameYear = date.year == today.year
+        val pattern =
+            when {
+                english(locale) -> if (sameYear) "MMMM d" else "MMMM d, y"
+                else -> if (sameYear) "d MMMM" else "d MMMM y'\u00A0г.'"
+            }
+        return format(pattern, locale, date)
+    }
 
-    /** Время начала по часам устройства: «14:20», “2:20 PM” — 12 или 24 часа по языку, как у веба. */
+    /** Время начала по часам устройства: «14:20», “2:20 PM” — 24 или 12 часов по языку, как Intl у веба. */
     fun historyTime(
         iso: String,
         zone: ZoneId,
@@ -318,12 +331,7 @@ object ProgressRules {
             } catch (_: java.time.format.DateTimeParseException) {
                 return ""
             }
-        return readable(
-            DateFormat
-                .getInstanceForSkeleton("jmm", locale)
-                .apply { timeZone = TimeZone.getTimeZone(zone.id) }
-                .format(Date.from(instant)),
-        )
+        return DateTimeFormatter.ofPattern(if (english(locale)) "h:mm a" else "HH:mm", locale).format(instant.atZone(zone))
     }
 
     /** Строки истории по местным дням; порядок сервера (новые сверху) сохраняется, день, разорванный страницами, — один. */
@@ -360,7 +368,5 @@ object ProgressRules {
     private const val LEVEL_LONG = 45
     private const val WEEKS = 6
     private const val DAYS_IN_WEEK = 7
-    private const val NOON = 12
-    private const val NARROW_NO_BREAK_SPACE = '\u202F'
-    private const val NO_BREAK_SPACE = '\u00A0'
+    private const val ENGLISH = "en"
 }

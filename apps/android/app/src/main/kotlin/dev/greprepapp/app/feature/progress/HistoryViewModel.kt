@@ -72,6 +72,9 @@ class HistoryViewModel
         private var loading: Job? = null
         private var away = false
 
+        /** Пока экран скрыт, ответы дошли до сервера или приложение вернулось из фона — обновить при возвращении. */
+        private var stale = false
+
         private fun initial(
             exam: Exam?,
             section: Section?,
@@ -84,7 +87,11 @@ class HistoryViewModel
             viewModelScope.launch {
                 shell.state.map { it.exam }.distinctUntilChanged().collect { exam ->
                     loading?.cancel()
-                    mutableState.value = initial(exam, mutableState.value.section).copy(filters = filters(mutableState.value.section))
+                    // Другой экзамен — другие разделы: фильтр прежнего экзамена не переносится.
+                    val previous = mutableState.value.exam
+                    val section = if (previous != null && previous != exam) null else mutableState.value.section
+                    if (section == null) savedState[SECTION] = null
+                    mutableState.value = initial(exam, section).copy(filters = filters(section))
                     load()
                 }
             }
@@ -104,8 +111,9 @@ class HistoryViewModel
                     }
                 }
             }
-            viewModelScope.launch { trainings.serverChanges.collect { load() } }
-            viewModelScope.launch { foreground.events.collect { load() } }
+            // Скрытый экран (тренировка поверх него) после каждого ответа только помечается: обновится при возвращении.
+            viewModelScope.launch { trainings.serverChanges.collect { if (away) stale = true else load() } }
+            viewModelScope.launch { foreground.events.collect { if (away) stale = true else load() } }
         }
 
         private fun filters(section: Section?): List<Section> {
@@ -246,8 +254,9 @@ class HistoryViewModel
         }
 
         fun shown() {
-            if (away) load()
+            if (away || stale) load()
             away = false
+            stale = false
         }
 
         fun left() {

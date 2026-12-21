@@ -119,6 +119,16 @@ fun MainScaffold(
     val wordsStack = rememberNavBackStack(TabRoute.Root(AppTab.Words))
     val examStack = rememberNavBackStack(TabRoute.Root(AppTab.Exam))
     val progressStack = rememberNavBackStack(TabRoute.Root(AppTab.Progress))
+    // Другой экзамен — другой прогресс: вся история и тренировка из истории прежнего экзамена со стопки вкладки уходят.
+    // Прежний экзамен помнится и через выгрузку процесса, иначе восстановление сняло бы открытые экраны.
+    var progressExam by rememberSaveable { mutableStateOf(profile.exam?.value) }
+    LaunchedEffect(profile.exam) {
+        val exam = profile.exam?.value ?: return@LaunchedEffect
+        if (progressExam != null && progressExam != exam) {
+            progressStack.removeAll { it is TabRoute.History || it is TabRoute.HistoryTraining }
+        }
+        progressExam = exam
+    }
     val saveable = rememberSaveableStateHolderNavEntryDecorator<NavKey>()
     val models = rememberViewModelStoreNavEntryDecorator<NavKey>()
 

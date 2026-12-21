@@ -181,8 +181,9 @@ class TrainingRepository
             val owner = session.ensureOwner(sessionId)
             if (owner is ApiResult.Failed) return OpenResult.Failed(owner.failure.problem())
             val local = trainings.value[trainingId]
-            // Отклонённая сервером копия (409 training_finished — закончили на другом устройстве) итогом не считается.
-            if (local != null && !local.rejected && (!finished || local.isFinished)) return OpenResult.Ready(local)
+            // Отклонённая сервером копия (409 training_finished) и закрытая здесь по сроку без экрана итогом не считаются:
+            // тренировку могли закончить на другом устройстве по-другому — итог у сервера.
+            if (local != null && !local.unconfirmed() && (!finished || local.isFinished)) return OpenResult.Ready(local)
             val fetched =
                 when (val result = fetch(trainingId, sessionId)) {
                     is Fetched.Ok -> {
@@ -222,6 +223,8 @@ class TrainingRepository
 
                         current.rejected -> closedIfExpired(server.copy(creationOrder = current.creationOrder))
 
+                        current.closedByDeadline && server.isFinished -> server.copy(creationOrder = current.creationOrder)
+
                         // Пока шёл запрос, тренировка закончилась здесь, или не закончена и там: её локальные ответы главнее.
                         current.isFinished || !server.isFinished -> current
 
@@ -243,8 +246,10 @@ class TrainingRepository
             if (t.isFinished || TrainingRules.remainingSeconds(t, clock.millis()) != 0) return t
             val limit = t.session.timeLimitSeconds ?: return t
             val end = Instant.ofEpochMilli(t.startedAtMillis).plusSeconds(limit.toLong()).toString()
-            return t.copy(finish = TrainingFinish(end, timedOut = true), finishSent = false)
+            return t.copy(finish = TrainingFinish(end, timedOut = true), finishSent = false, closedByDeadline = true)
         }
+
+        private fun StoredTraining.unconfirmed(): Boolean = rejected || closedByDeadline
 
         private fun ApiFailure.problem(): TrainingProblem =
             if (this ==
@@ -277,6 +282,11 @@ class TrainingRepository
                     reporter.report("training reconcile decode: ${bad.message}", route = ROUTE)
                     return null
                 }
+            if (server.total != before.total) {
+                // Та же тренировка с другим числом заданий — ответ не по договору; сливать по позициям нельзя.
+                reporter.report("training reconcile: ${server.total} items on server, ${before.total} here", route = ROUTE)
+                return null
+            }
             var result: StoredTraining? = null
             edits.withLock {
                 val current = trainings.value[trainingId] ?: return null
@@ -401,7 +411,8 @@ class TrainingRepository
         fun recordFinish(
             trainingId: String,
             timedOut: Boolean,
-        ) = durable { finish(trainingId, timedOut) }
+            unattended: Boolean = false,
+        ) = durable { finish(trainingId, timedOut, unattended) }
 
         fun recordReport(
             questionId: String,
@@ -448,12 +459,35 @@ class TrainingRepository
             edit(trainingId) { t -> if (position in 0 until t.total) t.copy(position = position) else t }
         }
 
+        /**
+         * Конец тренировки. Время «Проверки» вышло — конец в её срок, а не сейчас, как у веба: длительность не растёт от
+         * того, когда открыли экран. unattended — закрыта по сроку без того, чтобы на неё смотрели (открыли после срока):
+         * итог тогда подтверждает сервер (closedByDeadline).
+         */
         suspend fun finish(
             trainingId: String,
             timedOut: Boolean,
+            unattended: Boolean = false,
         ) {
-            val finish = TrainingFinish(finishedAt = clock.instant().toString(), timedOut = timedOut)
-            edit(trainingId) { t -> if (t.isFinished) t else t.copy(finish = finish, finishSent = t.rejected) }
+            val now = clock.millis()
+            edit(trainingId) { t ->
+                if (t.isFinished) {
+                    t
+                } else {
+                    // Срок — только у «Проверки» с лимитом; вышел он (или сессия сама кончилась по времени) — конец в срок.
+                    val deadline =
+                        t.session.timeLimitSeconds
+                            ?.takeIf { t.isCheck && (timedOut || TrainingRules.remainingSeconds(t, now) == 0) }
+                            ?.let { Instant.ofEpochMilli(t.startedAtMillis).plusSeconds(it.toLong()) }
+                    val expired = deadline != null
+                    val end = deadline ?: Instant.ofEpochMilli(now)
+                    t.copy(
+                        finish = TrainingFinish(finishedAt = end.toString(), timedOut = expired || timedOut),
+                        finishSent = t.rejected,
+                        closedByDeadline = unattended,
+                    )
+                }
+            }
             requestSync()
         }
 
@@ -589,7 +623,9 @@ class TrainingRepository
             store.trainings.value.values.filter { !it.isFinished && isExpired(it) }.forEach { t ->
                 val limit = t.session.timeLimitSeconds ?: return@forEach
                 val end = Instant.ofEpochMilli(t.startedAtMillis).plusSeconds(limit.toLong()).toString()
-                edit(t.id) { cur -> if (cur.isFinished) cur else cur.copy(finish = TrainingFinish(end, timedOut = true)) }
+                edit(
+                    t.id,
+                ) { cur -> if (cur.isFinished) cur else cur.copy(finish = TrainingFinish(end, timedOut = true), closedByDeadline = true) }
             }
         }
 

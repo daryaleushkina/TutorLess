@@ -258,6 +258,8 @@ fun MonthCalendar(
                     it.minutes.takeIf { minutes -> minutes > 0 }?.let { minutes -> durationText(minutes) },
                 ).joinToString(" · ")
             }.orEmpty()
+    // TalkBack слышит и дни, и длительность — то же, что глаз видит по размеру и оттенку клетки (как у веба).
+    val levels = listOf(R.string.progress_level_1, R.string.progress_level_2, R.string.progress_level_3).map { stringResource(it) }
     val days =
         when {
             calendar == null -> {
@@ -269,10 +271,14 @@ fun MonthCalendar(
             }
 
             else -> {
-                stringResource(
-                    R.string.progress_practice_days,
-                    ProgressRules.practiceDates(month, calendar.days.map { it.day }, locale),
-                )
+                val byLevel =
+                    calendar.days
+                        .groupBy { ProgressRules.practiceLevel(it.minutes) }
+                        .toSortedMap()
+                        .map { (level, entries) ->
+                            "${levels[level - 1]} — ${ProgressRules.practiceDates(month, entries.map { it.day }, locale)}"
+                        }
+                stringResource(R.string.progress_practice_days, byLevel.joinToString("; "))
             }
         }
     ProgressCard(modifier.testTag("progress.calendar")) {

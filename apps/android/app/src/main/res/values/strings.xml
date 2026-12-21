@@ -623,6 +623,9 @@
     <string name="progress_next_month">Следующий месяц, %1$s</string>
     <string name="progress_practice_days">Дни с занятиями: %1$s</string>
     <string name="progress_no_practice_days">Занятий в этом месяце не было</string>
+    <string name="progress_level_1">меньше 15\u00A0мин</string>
+    <string name="progress_level_2">15–45\u00A0мин</string>
+    <string name="progress_level_3">больше 45\u00A0мин</string>
     <string name="progress_legend_1">меньше 15</string>
     <string name="progress_legend_2">15–45</string>
     <string name="progress_legend_3">больше 45 мин</string>

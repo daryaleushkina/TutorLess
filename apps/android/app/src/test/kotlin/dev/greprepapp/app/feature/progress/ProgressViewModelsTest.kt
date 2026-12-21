@@ -612,4 +612,62 @@ class ProgressViewModelsTest {
             assertNull(vm.state.value.moreProblem)
             done()
         }
+
+    @Test
+    fun aHiddenScreenIsOnlyMarkedStaleAndRefreshedOnReturn() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = progress()
+            val list = history()
+            advanceUntilIdle()
+            vm.left()
+            list.left()
+            graph.trainingsApi.start = Reply.Ok(Fixtures.session(Fixtures.tc1, Fixtures.se, id = "fresh"))
+            graph.trainings.start(Fixtures.timedPreset.request)
+            graph.trainings.answer(
+                "fresh",
+                0,
+                dev.greprepapp.app.feature.training.Response
+                    .Options(listOf("A")),
+            )
+            graph.trainings.answer(
+                "fresh",
+                1,
+                dev.greprepapp.app.feature.training.Response
+                    .Options(listOf("A", "C")),
+            )
+            advanceUntilIdle()
+            // Историю спрашивают оба экрана (короткую G1 и страницу G7) — по разу при входе, пока скрыты — ни разу.
+            assertEquals(1, graph.trainingsApi.progressCalls.size)
+            assertEquals(2, graph.trainingsApi.historyCalls.size)
+            vm.shown()
+            list.shown()
+            advanceUntilIdle()
+            assertEquals(2, graph.trainingsApi.progressCalls.size)
+            assertEquals(4, graph.trainingsApi.historyCalls.size)
+            done()
+        }
+
+    @Test
+    fun aShownPastMonthIsReloadedWhenAnswersReachTheServer() =
+        runTest(main.dispatcher) {
+            setup()
+            graph.trainingsApi.calendar = { month -> Reply.Ok(ProgressFixtures.calendar.copy(month = month, firstMonth = "2026-08")) }
+            val vm = progress()
+            advanceUntilIdle()
+            vm.showMonth(-1)
+            advanceUntilIdle()
+            graph.trainingsApi.start = Reply.Ok(Fixtures.session(Fixtures.tc1, id = "fresh"))
+            graph.trainings.start(Fixtures.timedPreset.request)
+            graph.trainings.answer(
+                "fresh",
+                0,
+                dev.greprepapp.app.feature.training.Response
+                    .Options(listOf("A")),
+            )
+            advanceUntilIdle()
+            // Текущий месяц и пролистанный — заново, оба (порядок двух запросов не задан).
+            assertEquals(listOf("2026-09", "2026-09", "2026-10", "2026-10"), graph.trainingsApi.calendarCalls.sorted())
+            done()
+        }
 }
