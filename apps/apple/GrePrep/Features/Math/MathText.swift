@@ -363,39 +363,41 @@ struct MathAwareText: View {
     }
 }
 
-/// Колонка «красивого» переноса (`PrettyWrap`): тянется на ширину колонки, меряет её и невидимым `Text` той же роли —
-/// пару последних слов (шрифт, вес, трекинг и «Крупнее» — как у самого текста). `content(true)` — пара входит и её
-/// можно связать неразрывным пробелом.
+/// Колонка «красивого» переноса (`PrettyWrap`): тянется на ширину колонки и меряет её; ширину пары последних слов
+/// считает CoreText шрифтом роли (`PrettyWrap.width`). Невидимый `Text`-замер попадал в дерево доступности с
+/// идентификатором текста, и сценарии находили два элемента (гейт 21.12.2026). `content(true)` — пара входит и её можно
+/// связать неразрывным пробелом.
 struct PrettyColumn<Content: View>: View {
     let pair: String?
     let style: GPTextStyle
-    var alignment: Alignment = .leading
-    @ViewBuilder let content: (Bool) -> Content
+    let alignment: Alignment
+    let content: (Bool) -> Content
+    @Environment(\.textScale) private var textScale
+    @ScaledMetric private var scale: CGFloat = 1
+    // До замера колонки пара связана: она почти всегда входит, и первый кадр сразу без висячего слова; не вошла —
+    // отпускается после замера. Обратный выбор показывал бы висячее слово в первом кадре каждого такого текста.
     @State private var width = CGFloat.infinity
-    // До замера пара связана: она почти всегда входит, и первый кадр сразу без висячего слова; не вошла — отпускается
-    // после замера. Обратный выбор показывал бы висячее слово в первом кадре каждого такого текста (обзор интерфейса).
-    @State private var pairWidth = CGFloat.infinity
+
+    init(
+        pair: String?, style: GPTextStyle, alignment: Alignment = .leading,
+        @ViewBuilder content: @escaping (Bool) -> Content
+    ) {
+        self.pair = pair
+        self.style = style
+        self.alignment = alignment
+        self.content = content
+        _scale = ScaledMetric(wrappedValue: 1, relativeTo: style.relativeTo)
+    }
 
     var body: some View {
-        content(pair != nil && pairWidth <= width)
+        let fits = pair.map { PrettyWrap.width($0, style: style, size: style.size * scale * textScale) <= width }
+        content(fits ?? false)
             .frame(maxWidth: .infinity, alignment: alignment)
             .onGeometryChange(for: CGFloat.self) {
                 $0.size.width
             } action: {
                 if $0 > 0 { width = $0 }
             }
-            .background { probe }
-    }
-
-    @ViewBuilder private var probe: some View {
-        if let pair {
-            Text(verbatim: pair).modifier(GPTextModifier(style)).fixedSize().hidden().accessibilityHidden(true)
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.width
-                } action: {
-                    pairWidth = $0
-                }
-        }
     }
 }
 

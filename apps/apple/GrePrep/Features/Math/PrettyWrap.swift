@@ -1,4 +1,6 @@
+import CoreText
 import Foundation
+import SwiftUI
 
 /// «Красивый» перенос текста тренировки (#142, как `text-wrap: pretty` у веба и `PrettyText` у Android): последняя
 /// строка — не одно слово, тире не начинает строку. SwiftUI сам так не переносит (стиль абзаца pushOut он не берёт),
@@ -46,6 +48,32 @@ enum PrettyWrap {
         // Разметка *…* в тексте не видна и места не занимает.
         return Pair(bound: bound, words: marks ? pair.replacingOccurrences(of: "*", with: "") : pair)
     }
+
+    /// Ширина строки шрифтом роли в кегле size (с «Крупнее» и Dynamic Type) — как её наберёт `Text` с `GPTextModifier`:
+    /// переменный шрифт с осью насыщенности по весу роли, трекинг роли. Запас — на округление раскладки SwiftUI.
+    static func width(_ text: String, style: GPTextStyle, size: CGFloat) -> CGFloat {
+        let attributes: [CFString: Any] = [
+            kCTFontFamilyNameAttribute: style.fontFamily,
+            kCTFontVariationAttribute: [weightAxis: weights.first { $0.0 == style.weight }?.1 ?? 400],
+        ]
+        let font = CTFontCreateWithFontDescriptor(
+            CTFontDescriptorCreateWithAttributes(attributes as CFDictionary), size, nil)
+        let string = NSAttributedString(
+            string: text,
+            attributes: [
+                .init(kCTFontAttributeName as String): font,
+                .init(kCTKernAttributeName as String): style.tracking * size,
+            ])
+        let line = CTLineCreateWithAttributedString(string)
+        return CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) + slack
+    }
+
+    /// Ось насыщенности переменных шрифтов — 'wght'; веса ролей — как в `NativeAppearance`.
+    private static let weightAxis = 0x7767_6874
+    private static let weights: [(Font.Weight, CGFloat)] = [
+        (.regular, 400), (.medium, 500), (.semibold, 600), (.bold, 700), (.heavy, 800),
+    ]
+    private static let slack: CGFloat = 2
 
     /// Разрывный пробел: перенос строки возможен только на нём (неразрывный — не он).
     private static func breaks(_ character: Character) -> Bool {

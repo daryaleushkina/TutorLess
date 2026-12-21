@@ -56,6 +56,22 @@ struct PrettyWrapTests {
         #expect(PrettyWrap.lastPair(text, marks: false) == nil)
     }
 
+    /// Ширина пары считается CoreText без вида-замера (он попадал в дерево доступности): она должна совпадать с тем, как
+    /// пару наберёт сам `Text` роли — тем же шрифтом, весом и трекингом. Запас `slack` — 2 pt.
+    @MainActor @Test("ширина пары по CoreText — как у Text той же роли")
+    func pairWidth() throws {
+        let roles: [KeyPath<GPType, GPTextStyle>] = [\.opt, \.explainBody, \.h3, \.meta, \.qText]
+        let words = "information\u{00A0}given."
+        for role in roles {
+            let style = GPType.dark[keyPath: role]
+            let image = try #require(
+                ImageRenderer(content: Text(verbatim: words).modifier(GPTextModifier(style)).fixedSize()).cgImage)
+            let measured = PrettyWrap.width(words, style: style, size: style.size)
+            #expect(measured >= CGFloat(image.width) - 1, "\(role): CoreText \(measured), Text \(image.width)")
+            #expect(measured <= CGFloat(image.width) + 3, "\(role): CoreText \(measured), Text \(image.width)")
+        }
+    }
+
     /// Значок рядом с текстом в несколько строк — у центра первой строки, а не по центру всего блока: разница была бы
     /// в половину строки (≈ 13 pt у h3), допуск — 2 pt на разницу центра строки и середины её букв.
     @MainActor @Test("значок стоит у центра первой строки текста")
