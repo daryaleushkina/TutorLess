@@ -87,8 +87,9 @@ tools/dev/backlog.sh           # пересобрать это зеркало
 - [#128](https://github.com/daryaleushkina/TutorLess/issues/128) Веб и Android: при отказе лишнего выбора коротко подсвечивать строку задания (R6)
 - [#129](https://github.com/daryaleushkina/TutorLess/issues/129) Apple: английский текст задания VoiceOver читает русским голосом
 - [#132](https://github.com/daryaleushkina/TutorLess/issues/132) Apple iPad: клавиши сессии тренировки не доходят до неё — буквы, ← →, Return, ↑ ↓
-- [#133](https://github.com/daryaleushkina/TutorLess/issues/133) Таблица DI: у частично видимого столбца заголовок на месте, а числа за краем — столбец читается пустым
 - [#134](https://github.com/daryaleushkina/TutorLess/issues/134) Вердикт в несколько строк: значок стоит по центру блока, а не у первой строки
 - [#140](https://github.com/daryaleushkina/TutorLess/issues/140) Android планшет: «Выбор предложения» одной колонкой по центру, а на сайте и Apple — вопрос с текстом слева, разбор справа
 - [#142](https://github.com/daryaleushkina/TutorLess/issues/142) Условие задания: висячие последние слова — у .prompt нет text-wrap: pretty, как у текста Reading
-- [#145](https://github.com/daryaleushkina/TutorLess/issues/145) Калькулятор на сайте: диктор не узнаёт, куда ушло окно по «Переставить окно к другому краю», а подпись не всегда правда
+- [#145](https://github.com/daryaleushkina/TutorLess/issues/145) Калькулятор: убрать кнопку «Переставить окно к другому краю» — окно только перетаскивается (решение Даши 17.12.2026)
+- [#146](https://github.com/daryaleushkina/TutorLess/issues/146) Apple: недопустимый знак в поле числа иногда остаётся (нестабильный сценарий testTrainingNumberFractionAndSeveralAnswers)
+- [#149](https://github.com/daryaleushkina/TutorLess/issues/149) Веб «Прогресс»: месяц, который не загрузился, выглядит как месяц без занятий
