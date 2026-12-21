@@ -54,7 +54,7 @@ fun loadedTraining(
     val started = if (finished) parseMillis(session.startedAt) ?: nowMillis else deviceStartedAt(session, nowMillis)
     val loaded = storedTraining(session, started)
     val next = session.items.indexOfFirst { it.answer == null }
-    return loaded.copy(position = if (next == -1) session.items.lastIndex.coerceAtLeast(0) else next, openedAtMillis = nowMillis)
+    return loaded.copy(position = if (next == -1) session.items.lastIndex.coerceAtLeast(0) else next, activeAtMillis = nowMillis)
 }
 
 /**
@@ -106,7 +106,7 @@ fun mergeServerAnswers(
         } else {
             next
         }
-    return local.copy(answers = answers, unsent = unsent, position = position, openedAtMillis = nowMillis)
+    return local.copy(answers = answers, unsent = unsent, position = position, activeAtMillis = nowMillis)
 }
 
 /**
@@ -121,9 +121,8 @@ private fun RecordedAnswer.meaning(): Any {
 /** Время ответа с точностью, с какой его отдаёт сервер, — до целых секунд. Нечитаемое — самое раннее. */
 private fun RecordedAnswer.second(): Long = parseMillis(answeredAt)?.let { Math.floorDiv(it, MILLIS_PER_SECOND) } ?: Long.MIN_VALUE
 
-/** Когда с тренировкой работали последний раз: начало, взятие с сервера или последний ответ. */
-fun StoredTraining.lastActivityMillis(): Long =
-    maxOf(startedAtMillis, openedAtMillis, answers.values.maxOfOrNull { parseMillis(it.answeredAt) ?: 0L } ?: 0L)
+/** Когда с тренировкой работали последний раз — по часам устройства: начало или своя работа (activeAtMillis). */
+fun StoredTraining.lastActivityMillis(): Long = maxOf(startedAtMillis, activeAtMillis)
 
 private fun parseMillis(iso: String): Long? =
     try {

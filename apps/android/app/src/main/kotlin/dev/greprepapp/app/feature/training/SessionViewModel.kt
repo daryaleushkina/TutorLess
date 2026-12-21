@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -246,6 +247,12 @@ class SessionViewModel
                 if (training.isCheck && !training.isFinished) startTimer()
             }
             viewModelScope.launch { open() }
+            // Сеть вернулась, а тренировку взять с сервера не вышло — повтор сам, как обещает экран «Нет сети».
+            viewModelScope.launch {
+                network.isOnline.filter { it }.collect {
+                    if ((opening.value as? Opening.Failed)?.problem == TrainingProblem.Offline) retryOpen()
+                }
+            }
         }
 
         /**
@@ -260,7 +267,9 @@ class SessionViewModel
                     opening.value = Opening.Done
                     if (!wasHere || result.training.isFinished || !network.isOnline.value) return
                     val merged = repository.reconcile(trainingId) ?: return
-                    if (!touched && !merged.isFinished && merged.position != local.value.position) {
+                    // Нетронутый экран встаёт на копию после сверки целиком — позиция, ответ и время посещения: иначе
+                    // прежний выбор на экране при уходе записался бы поверх ответа другого устройства. Тронутый — нет.
+                    if (!touched && !merged.isFinished) {
                         val position = merged.position.coerceIn(0, merged.total - 1)
                         local.update { it.copy(position = position, response = initialResponse(merged, position), frontier = null) }
                         opened = local.value

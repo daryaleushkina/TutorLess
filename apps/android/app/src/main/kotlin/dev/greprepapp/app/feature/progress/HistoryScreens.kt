@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -58,6 +59,7 @@ import dev.greprepapp.app.ui.label
 import dev.greprepapp.design.Gp
 import dev.greprepapp.design.GpPrimaryButton
 import greprep.design.GpLayout
+import greprep.design.GpOpacity
 import greprep.design.GpSize
 import greprep.design.GpSpace
 import java.time.LocalDate
@@ -77,6 +79,7 @@ fun HistoryScreen(
         viewModel.shown()
         onDispose { viewModel.left() }
     }
+    OnMidnight(state.today, state.zone, viewModel::dayChanged)
     HistoryContent(
         state,
         onBack,
@@ -153,7 +156,20 @@ fun HistoryContent(
                     item(key = "loading") { HistorySkeleton() }
                 }
             }
-            if (items != null && items.isEmpty()) {
+            // Новый фильтр грузится: прежние строки остаются приглушёнными и не открываются, диктор слышит загрузку.
+            if (state.placeholder) {
+                item(key = "placeholder") {
+                    val loading = stringResource(R.string.progress_history_loading)
+                    Box(
+                        Modifier
+                            .semantics {
+                                liveRegion = LiveRegionMode.Polite
+                                contentDescription = loading
+                            }.testTag("history.updating"),
+                    )
+                }
+            }
+            if (items != null && items.isEmpty() && !state.placeholder) {
                 item(key = "empty") {
                     Text(
                         if (state.section != null) {
@@ -169,7 +185,16 @@ fun HistoryContent(
             }
             if (!items.isNullOrEmpty()) {
                 ProgressRules.historyDays(items, state.zone).forEach { day ->
-                    item(key = "day.${day.date}") { HistoryDay(day, state.today, state.zone, onTraining) }
+                    item(key = "day.${day.date}") {
+                        HistoryDay(
+                            day,
+                            state.today,
+                            state.zone,
+                            onTraining,
+                            enabled = !state.placeholder,
+                            modifier = if (state.placeholder) Modifier.alpha(GpOpacity.DISABLED) else Modifier,
+                        )
+                    }
                 }
                 if (state.next != null) item(key = "more") { MoreButton(state, onMore) }
             }
@@ -183,6 +208,8 @@ private fun HistoryDay(
     today: LocalDate,
     zone: java.time.ZoneId,
     onTraining: (TrainingHistoryItem) -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val locale = interfaceLocale()
     val title =
@@ -194,7 +221,7 @@ private fun HistoryDay(
                     null -> ProgressRules.longDate(it, today, locale)
                 }
             }.orEmpty()
-    Column(Modifier.widthIn(max = GpLayout.contentMax), verticalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
+    Column(modifier.widthIn(max = GpLayout.contentMax), verticalArrangement = Arrangement.spacedBy(GpSpace.s8)) {
         Text(
             title,
             style = Gp.type.meta.copy(fontWeight = FontWeight.SemiBold),
@@ -203,7 +230,7 @@ private fun HistoryDay(
         )
         ProgressCard(padded = false) {
             day.items.forEachIndexed { index, item ->
-                HistoryRow(item, historyRowMeta(item, zone), { onTraining(item) }, divider = index > 0)
+                HistoryRow(item, historyRowMeta(item, zone), { onTraining(item) }, divider = index > 0, enabled = enabled)
             }
         }
     }

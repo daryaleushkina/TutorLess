@@ -158,6 +158,11 @@ class ProgressTabletSnapshotTest(
 
     @Test fun history() = snap("tablet-progress-g7") { ProgressScreensFixtures.History(ProgressScreensFixtures.history) }
 
+    @Test fun historyLarge() =
+        snap("tablet-progress-g7-large", large = true) {
+            ProgressScreensFixtures.History(ProgressScreensFixtures.history)
+        }
+
     @Test fun training() = snap("tablet-progress-g8") { ProgressScreensFixtures.Training() }
 
     @Test fun trainingLarge() = snap("tablet-progress-g8-large", large = true) { ProgressScreensFixtures.Training() }

@@ -13,6 +13,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import dev.greprepapp.api.models.GivenAnswer
+import dev.greprepapp.api.models.TrainingMode
 import dev.greprepapp.app.MainActivity
 import dev.greprepapp.app.testing.Fixtures
 import dev.greprepapp.app.testing.NightModeResetRule
@@ -101,23 +102,20 @@ class ProgressFlowTest {
                     },
             ),
         )
-        val unfinished = Fixtures.session(Fixtures.qc, Fixtures.qc.copy(id = "00000000-0000-4000-8000-000000000096"), id = unfinishedId)
+        // «Проверка» на 20 минут, начата на другом устройстве в 08:55 по часам сервера; у сервера и устройства сейчас 09:00.
+        val unfinished =
+            Fixtures.session(
+                Fixtures.qc,
+                Fixtures.qc.copy(id = "00000000-0000-4000-8000-000000000096"),
+                id = unfinishedId,
+                mode = TrainingMode.CHECK,
+                timeLimitSeconds = 1_200,
+            )
         server.putTraining(
             unfinished.copy(
-                startedAt = "2026-10-06T08:30:00Z",
-                items =
-                    unfinished.items.map {
-                        it.copy(
-                            answer =
-                                if (it.position ==
-                                    0
-                                ) {
-                                    given(0, listOf("A"))
-                                } else {
-                                    null
-                                },
-                        )
-                    },
+                startedAt = "2026-10-06T08:55:00Z",
+                serverNow = "2026-10-06T09:00:00Z",
+                items = unfinished.items.map { it.copy(answer = if (it.position == 0) given(0, listOf("A")) else null) },
             ),
         )
     }
@@ -164,8 +162,9 @@ class ProgressFlowTest {
         compose.onNodeWithTag("shell.scroll").performScrollToNode(hasTestTag("progress.allHistory"))
         click("history.row.$unfinishedId")
         // Ждём экран, а не запрос: переход между экранами идёт по кадрам Compose, их двигает ожидание узла.
-        // Продолжение — со второго вопроса: на первый ответили на другом устройстве.
-        compose.waitUntilAtLeastOneExists(hasTestTag("session.progress") and hasContentDescription("Вопрос 2 из 2"), TIMEOUT)
+        // Продолжение — со второго вопроса (на первый ответили на другом устройстве), и таймер идёт от начала там:
+        // прошло 5 минут из 20.
+        compose.waitUntilAtLeastOneExists(hasTestTag("session.timer") and hasContentDescription("Осталось 15 мин, вопрос 2 из 2"), TIMEOUT)
         assertTrue(server.requests.any { it.method == "GET" && it.target == "/api/trainings/$unfinishedId" })
     }
 

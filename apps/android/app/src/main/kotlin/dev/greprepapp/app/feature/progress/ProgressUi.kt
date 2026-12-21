@@ -97,6 +97,30 @@ fun Section.ink(colors: GpColors): Color =
 @ReadOnlyComposable
 fun interfaceLocale(): Locale = LocalConfiguration.current.locales[0]
 
+/**
+ * Экран открыт через местную полночь: «сегодня» календаря и истории — уже новый день (как useToday веба). Ждёт экран, а
+ * не модель: таймер живёт, пока экран на месте, и не мешает тестам с виртуальным временем.
+ */
+@Composable
+fun OnMidnight(
+    today: LocalDate,
+    zone: ZoneId,
+    onDayChanged: () -> Unit,
+) {
+    val latest by androidx.compose.runtime.rememberUpdatedState(onDayChanged)
+    androidx.compose.runtime.LaunchedEffect(today, zone) {
+        val now = java.time.ZonedDateTime.now(zone)
+        val midnight = today.plusDays(1).atStartOfDay(zone)
+        kotlinx.coroutines.delay(
+            java.time.Duration
+                .between(now, midnight)
+                .toMillis()
+                .coerceAtLeast(1),
+        )
+        latest()
+    }
+}
+
 /** Карточка «Прогресса»: surface с тонкой рамкой (как .progressCard у веба). */
 @Composable
 fun ProgressCard(
@@ -212,6 +236,7 @@ fun HistoryRow(
     onOpen: () -> Unit,
     divider: Boolean,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val colors = Gp.colors
     val title = historyTitle(item.section, item.questionTypes)
@@ -231,7 +256,7 @@ fun HistoryRow(
                     .testTag("history.row.${item.id}")
                     .fillMaxWidth()
                     .heightIn(min = GpSize.sectionRow)
-                    .clickable(role = Role.Button, onClick = onOpen)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
                     .clearAndSetSemantics { contentDescription = listOfNotNull(title, meta, result).joinToString(", ") }
                     .padding(start = GpSpace.s20, end = GpSpace.s16, top = GpSpace.s12, bottom = GpSpace.s12),
             verticalAlignment = Alignment.CenterVertically,

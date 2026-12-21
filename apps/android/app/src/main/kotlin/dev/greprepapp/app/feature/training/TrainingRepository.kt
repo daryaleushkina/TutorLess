@@ -24,8 +24,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
@@ -96,6 +100,14 @@ class TrainingRepository
         private val edits = Mutex()
         private val syncing = Mutex()
 
+        private val sentChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+        /**
+         * Ответы или конец тренировки дошли до сервера: его статистика и история уже другие («Прогресс» перезапрашивает
+         * их, как веб помечает устаревшими после очереди ответов).
+         */
+        val serverChanges: SharedFlow<Unit> = sentChanges.asSharedFlow()
+
         /** Тренировки открытых экранов (сколько экранов держат): уборка их не стирает, пока экран не закрыт. */
         private val held = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
@@ -109,7 +121,8 @@ class TrainingRepository
                 .map { all ->
                     all.values
                         .filterNot { it.isFinished || isExpired(it) }
-                        .maxWithOrNull(compareBy<StoredTraining> { it.startedAtMillis }.thenBy { it.creationOrder })
+                        // Тот же порядок, что у уборки: «Продолжить» — та, с которой работали последней.
+                        .maxWithOrNull(compareBy<StoredTraining> { it.lastActivityMillis() }.thenBy { it.creationOrder })
                 }.distinctUntilChanged()
 
         /** «Проверка», у которой вышло время, пока экрана не было: её закончит ближайшая отправка. */
@@ -162,10 +175,14 @@ class TrainingRepository
             trainingId: String,
             finished: Boolean = false,
         ): OpenResult {
-            withContext(io) { load() }
-            val local = store.trainings.value[trainingId]
-            if (local != null && (!finished || local.isFinished)) return OpenResult.Ready(local)
             val sessionId = currentSession() ?: return OpenResult.Failed(TrainingProblem.Failed)
+            withContext(io) { load() }
+            // Копия на устройстве — только для подтверждённого владельца: до этого хранилище прячет тренировки (#25).
+            val owner = session.ensureOwner(sessionId)
+            if (owner is ApiResult.Failed) return OpenResult.Failed(owner.failure.problem())
+            val local = trainings.value[trainingId]
+            // Отклонённая сервером копия (409 training_finished — закончили на другом устройстве) итогом не считается.
+            if (local != null && !local.rejected && (!finished || local.isFinished)) return OpenResult.Ready(local)
             val fetched =
                 when (val result = fetch(trainingId, sessionId)) {
                     is Fetched.Ok -> {
@@ -177,8 +194,15 @@ class TrainingRepository
                         return local?.let(OpenResult::Ready) ?: OpenResult.Missing
                     }
 
+                    // Без сети своя копия лучше, чем ничего, если её можно показать этому экрану.
                     is Fetched.Failed -> {
-                        return OpenResult.Failed(result.problem)
+                        return if (local != null &&
+                            (!finished || local.isFinished)
+                        ) {
+                            OpenResult.Ready(local)
+                        } else {
+                            OpenResult.Failed(result.problem)
+                        }
                     }
                 }
             val now = clock.millis()
@@ -191,23 +215,45 @@ class TrainingRepository
                 }
             var result: StoredTraining? = null
             edits.withLock {
-                val current = store.trainings.value[trainingId]
+                val current = trainings.value[trainingId]
                 val next =
                     when {
-                        // Пока шёл запрос, тренировка появилась или закончилась здесь: её локальные ответы главнее.
-                        current?.isFinished == true -> current
+                        current == null -> closedIfExpired(server.copy(creationOrder = nextCreationOrder()))
 
-                        current != null && !server.isFinished -> current
+                        current.rejected -> closedIfExpired(server.copy(creationOrder = current.creationOrder))
 
-                        current != null -> server.copy(creationOrder = current.creationOrder, openedAtMillis = now)
+                        // Пока шёл запрос, тренировка закончилась здесь, или не закончена и там: её локальные ответы главнее.
+                        current.isFinished || !server.isFinished -> current
 
-                        else -> server.copy(creationOrder = nextCreationOrder())
+                        else -> server.copy(creationOrder = current.creationOrder)
                     }
                 result = next
                 if (next != current) write(sessionId) { store.put(next) }
             }
-            return OpenResult.Ready(checkNotNull(result))
+            val opened = checkNotNull(result)
+            if (opened.finish != null && !opened.finishSent) requestSync()
+            return OpenResult.Ready(opened)
         }
+
+        /**
+         * «Проверка» из истории, у которой время уже вышло: закрывается по своему сроку, как finishExpired, — без
+         * посещения экрана, которое записало бы ответ сегодняшним временем. Конец уйдёт на сервер очередью.
+         */
+        private fun closedIfExpired(t: StoredTraining): StoredTraining {
+            if (t.isFinished || TrainingRules.remainingSeconds(t, clock.millis()) != 0) return t
+            val limit = t.session.timeLimitSeconds ?: return t
+            val end = Instant.ofEpochMilli(t.startedAtMillis).plusSeconds(limit.toLong()).toString()
+            return t.copy(finish = TrainingFinish(end, timedOut = true), finishSent = false)
+        }
+
+        private fun ApiFailure.problem(): TrainingProblem =
+            if (this ==
+                ApiFailure.Offline
+            ) {
+                TrainingProblem.Offline
+            } else {
+                TrainingProblem.Failed
+            }
 
         /**
          * #50: незаконченную копию на устройстве открыли снова, а тренировку могли продолжить на другом устройстве из
@@ -217,9 +263,10 @@ class TrainingRepository
          * после сверки или null.
          */
         suspend fun reconcile(trainingId: String): StoredTraining? {
-            withContext(io) { load() }
-            val before = store.trainings.value[trainingId]?.takeUnless { it.isFinished } ?: return null
             val sessionId = currentSession() ?: return null
+            withContext(io) { load() }
+            if (session.ensureOwner(sessionId) is ApiResult.Failed) return null
+            val before = trainings.value[trainingId]?.takeUnless { it.isFinished } ?: return null
             val fetched = (fetch(trainingId, sessionId) as? Fetched.Ok)?.session ?: return null
             val now = clock.millis()
             val server =
@@ -232,11 +279,11 @@ class TrainingRepository
                 }
             var result: StoredTraining? = null
             edits.withLock {
-                val current = store.trainings.value[trainingId] ?: return null
+                val current = trainings.value[trainingId] ?: return null
                 val next =
                     when {
                         current.isFinished -> current
-                        server.isFinished -> server.copy(creationOrder = current.creationOrder, openedAtMillis = now)
+                        server.isFinished -> server.copy(creationOrder = current.creationOrder)
                         else -> mergeServerAnswers(current, server, before, now)
                     }
                 result = next
@@ -263,9 +310,7 @@ class TrainingRepository
             sessionId: Long,
         ): Fetched {
             val owner = session.ensureOwner(sessionId)
-            if (owner is ApiResult.Failed) {
-                return Fetched.Failed(if (owner.failure == ApiFailure.Offline) TrainingProblem.Offline else TrainingProblem.Failed)
-            }
+            if (owner is ApiResult.Failed) return Fetched.Failed(owner.failure.problem())
             val result = apiCall { api.getTraining(trainingId) }
             if (!session.isCurrent(sessionId)) return Fetched.Failed(TrainingProblem.Failed)
             return when (result) {
@@ -279,7 +324,7 @@ class TrainingRepository
                         Fetched.Missing
                     } else {
                         handle(failure, sessionId, "load")
-                        Fetched.Failed(if (failure == ApiFailure.Offline) TrainingProblem.Offline else TrainingProblem.Failed)
+                        Fetched.Failed(failure.problem())
                     }
                 }
             }
@@ -385,7 +430,11 @@ class TrainingRepository
                 if (t.isFinished || position !in 0 until t.total) {
                     t
                 } else {
-                    t.copy(answers = t.answers + (position to given), unsent = if (t.rejected) emptySet() else t.unsent + position)
+                    t.copy(
+                        answers = t.answers + (position to given),
+                        unsent = if (t.rejected) emptySet() else t.unsent + position,
+                        activeAtMillis = clock.millis(),
+                    )
                 }
             }
             requestSync()
@@ -509,18 +558,30 @@ class TrainingRepository
             withContext(io) { load() }
             if (session.ensureOwner(id) is ApiResult.Failed) return
             finishExpired()
-            for (t in store.trainings.value.values
-                .sortedBy { it.startedAtMillis }) {
-                when (sendAnswers(t, id)) {
-                    Sent.Stop -> return
-                    Sent.Later -> continue
-                    Sent.Done -> Unit
+            var changed = false
+            try {
+                for (t in store.trainings.value.values
+                    .sortedBy { it.startedAtMillis }) {
+                    val sending = !t.rejected && t.unsent.isNotEmpty()
+                    when (sendAnswers(t, id)) {
+                        Sent.Stop -> return
+                        Sent.Later -> continue
+                        Sent.Done -> if (sending) changed = true
+                    }
+                    val fresh = store.trainings.value[t.id] ?: continue
+                    if (fresh.finish != null && !fresh.finishSent && fresh.unsent.isEmpty()) {
+                        when (sendFinish(fresh, id)) {
+                            Sent.Stop -> return
+                            Sent.Done -> changed = true
+                            Sent.Later -> Unit
+                        }
+                    }
                 }
-                val fresh = store.trainings.value[t.id] ?: continue
-                if (fresh.finish != null && !fresh.finishSent && fresh.unsent.isEmpty() && sendFinish(fresh, id) == Sent.Stop) return
+                sendReports(id)
+                edits.withLock { write(id) { prune() } }
+            } finally {
+                if (changed && session.isCurrent(id)) sentChanges.tryEmit(Unit)
             }
-            sendReports(id)
-            edits.withLock { write(id) { prune() } }
         }
 
         /** «Проверка», у которой вышло время без экрана (приложение закрыли), заканчивается на её же сроке. */

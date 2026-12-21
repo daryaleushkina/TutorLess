@@ -89,7 +89,7 @@ class ServerTrainingTest {
         val now = Instant.parse("2026-12-17T11:00:00Z").toEpochMilli()
         val unfinished = loadedTraining(session(answers = mapOf(0 to given(0, "A"))), now)
         assertEquals(1, unfinished.position)
-        assertEquals(now, unfinished.openedAtMillis)
+        assertEquals(now, unfinished.activeAtMillis)
         val all = loadedTraining(session(answers = (0..2).associateWith { given(it, "A") }), now)
         assertEquals(2, all.position)
         val finished = loadedTraining(session(finishedAt = "2026-12-17T10:12:00Z", serverNow = "2026-12-17T10:30:00Z"), now)
@@ -106,7 +106,7 @@ class ServerTrainingTest {
         assertEquals(setOf(2), merged.unsent)
         // Сервер принёс новое, копию не трогали — позиция на первом вопросе без ответа; ответы есть на все — последний.
         assertEquals(2, merged.position)
-        assertEquals(99, merged.openedAtMillis)
+        assertEquals(99, merged.activeAtMillis)
     }
 
     @Test
@@ -183,11 +183,11 @@ class ServerTrainingTest {
     }
 
     @Test
-    fun `last activity is the latest of start, taking from the server and answers`() {
+    fun `last activity counts only device clock - start and own work, not server answer times`() {
         val s = session()
-        val t = local(s, mapOf(0 to given(0, "A", at = "2026-12-17T10:30:00Z").toRecordedAnswer()))
-        assertEquals(Instant.parse("2026-12-17T10:30:00Z").toEpochMilli(), t.lastActivityMillis())
-        assertEquals(startedMillis + 3_600_000, t.copy(openedAtMillis = startedMillis + 3_600_000).lastActivityMillis())
-        assertEquals(startedMillis, local(s).lastActivityMillis())
+        // Ответ другого устройства по часам сервера «в будущем» для отстающих часов устройства — не в счёт.
+        val t = local(s, mapOf(0 to given(0, "A", at = "2026-12-17T23:30:00Z").toRecordedAnswer()))
+        assertEquals(startedMillis, t.lastActivityMillis())
+        assertEquals(startedMillis + 3_600_000, t.copy(activeAtMillis = startedMillis + 3_600_000).lastActivityMillis())
     }
 }

@@ -7,9 +7,11 @@ import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.Progress
 import dev.greprepapp.api.models.ProgressCalendar
 import dev.greprepapp.api.models.TrainingHistoryItem
+import dev.greprepapp.app.core.AppForeground
 import dev.greprepapp.app.core.NetworkStatus
 import dev.greprepapp.app.feature.shell.ShellRepository
 import dev.greprepapp.app.feature.training.TrainingProblem
+import dev.greprepapp.app.feature.training.TrainingRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -41,6 +43,8 @@ class ProgressViewModel
         private val shell: ShellRepository,
         private val clock: Clock,
         network: NetworkStatus,
+        trainings: TrainingRepository,
+        foreground: AppForeground,
     ) : ViewModel() {
         /** Календарь пролистанного месяца (не текущего): грузится по стрелке. */
         data class Month(
@@ -103,17 +107,32 @@ class ProgressViewModel
                     if (s.month?.problem == TrainingProblem.Offline) loadMonth(s.month.month)
                 }
             }
+            // Ответы из очереди дошли до сервера: цифры уже другие, а запрос мог уйти раньше них — заново.
+            viewModelScope.launch { trainings.serverChanges.collect { load(restart = true) } }
+            // Приложение вернулось из фона: могли смениться сутки и прийти ответы с других устройств.
+            viewModelScope.launch { foreground.events.collect { load() } }
         }
 
-        fun load() {
+        /** restart — заново, даже если запрос уже идёт: его ответ мог устареть (очередь ответов, полночь). */
+        fun load(restart: Boolean = false) {
             val exam = mutableState.value.exam ?: return
-            if (loading?.isActive == true) return
+            if (loading?.isActive == true) {
+                if (!restart) return
+                loading?.cancel()
+            }
             val zone = ZoneId.systemDefault()
             val today = LocalDate.now(clock.withZone(zone))
             mutableState.update {
-                // Сутки сменились — календарь заново с текущего месяца, а не с пролистанного.
-                val month = if (today == it.today) it.month else null
-                it.copy(loading = true, today = today, zone = zone, month = month)
+                // Сутки сменились — календарь заново с текущего месяца, а не с пролистанного. Сменился месяц или зона —
+                // прежний календарь не показывается под новым заголовком, даже если новый не придёт.
+                val sameMonth = YearMonth.from(today) == YearMonth.from(it.today) && zone == it.zone
+                it.copy(
+                    loading = true,
+                    today = today,
+                    zone = zone,
+                    month = if (today == it.today && zone == it.zone) it.month else null,
+                    calendar = if (sameMonth) it.calendar else null,
+                )
             }
             loading =
                 viewModelScope.launch {

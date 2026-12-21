@@ -70,10 +70,10 @@ class ProgressViewModelsTest {
 
     private fun repository() = ProgressRepository(graph.trainingsApi, graph.session, graph.reporter)
 
-    private fun progress() = ProgressViewModel(repository(), shell, graph.clock, graph.network)
+    private fun progress() = ProgressViewModel(repository(), shell, graph.clock, graph.network, graph.trainings, graph.foreground)
 
     private fun history(saved: SavedStateHandle = SavedStateHandle()) =
-        HistoryViewModel(repository(), shell, graph.clock, saved, graph.network)
+        HistoryViewModel(repository(), shell, graph.clock, saved, graph.network, graph.trainings, graph.foreground)
 
     @Test
     fun progressLoadsThreeRequestsForTheActiveExam() =
@@ -471,6 +471,145 @@ class ProgressViewModelsTest {
             assertEquals(HistoryTrainingViewModel.UiState.Failed(TrainingProblem.Failed, retrying = true), gone.state.value)
             advanceUntilIdle()
             assertTrue(gone.state.value is HistoryTrainingViewModel.UiState.Ready)
+            done()
+        }
+
+    @Test
+    fun answersReachingTheServerAndTheReturnFromBackgroundReloadProgress() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = progress()
+            advanceUntilIdle()
+            assertEquals(1, graph.trainingsApi.progressCalls.size)
+            graph.trainingsApi.start = Reply.Ok(Fixtures.session(Fixtures.tc1, id = "fresh"))
+            graph.trainings.start(Fixtures.timedPreset.request)
+            graph.trainings.answer(
+                "fresh",
+                0,
+                dev.greprepapp.app.feature.training.Response
+                    .Options(listOf("A")),
+            )
+            advanceUntilIdle()
+            assertEquals(2, graph.trainingsApi.progressCalls.size)
+            graph.foreground.events.tryEmit(Unit)
+            advanceUntilIdle()
+            assertEquals(3, graph.trainingsApi.progressCalls.size)
+            assertTrue(vm.state.value.ready)
+            done()
+        }
+
+    @Test
+    fun aRequestInFlightIsRestartedWhenAnswersReachTheServer() =
+        runTest(main.dispatcher) {
+            setup()
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            graph.trainingsApi.progressGate = gate
+            val vm = progress()
+            advanceUntilIdle()
+            graph.trainingsApi.progressGate = null
+            graph.trainingsApi.start = Reply.Ok(Fixtures.session(Fixtures.tc1, id = "fresh"))
+            graph.trainings.start(Fixtures.timedPreset.request)
+            graph.trainings.answer(
+                "fresh",
+                0,
+                dev.greprepapp.app.feature.training.Response
+                    .Options(listOf("A")),
+            )
+            advanceUntilIdle()
+            // Первый запрос ещё висит — его отменили и спросили заново, уже после ответов.
+            assertEquals(2, graph.trainingsApi.progressCalls.size)
+            assertTrue(vm.state.value.ready)
+            gate.complete(Unit)
+            done()
+        }
+
+    @Test
+    fun theCalendarOfThePreviousMonthIsNotShownUnderTheNewOne() =
+        runTest(main.dispatcher) {
+            setup()
+            val vm = progress()
+            advanceUntilIdle()
+            assertEquals(
+                "2026-10",
+                vm.state.value.calendar
+                    ?.month,
+            )
+            graph.clock.now = java.time.Instant.parse("2026-11-01T12:00:00Z")
+            graph.trainingsApi.calendar = { Reply.NetworkDown }
+            graph.foreground.events.tryEmit(Unit)
+            advanceUntilIdle()
+            assertEquals(java.time.YearMonth.of(2026, 11), vm.state.value.currentMonth)
+            assertNull(vm.state.value.calendar)
+            assertFalse(vm.state.value.ready)
+            assertEquals(TrainingProblem.Offline, vm.state.value.problem)
+            done()
+        }
+
+    @Test
+    fun theReturnToFullHistoryKeepsLoadedPages() =
+        runTest(main.dispatcher) {
+            setup()
+            val second =
+                TrainingHistory(
+                    items = ProgressFixtures.history.take(1).map { it.copy(id = "33333333-0000-4000-8000-000000000001") },
+                    next = null,
+                )
+            graph.trainingsApi.history = { _, cursor -> if (cursor == null) Reply.Ok(ProgressFixtures.historyPage) else Reply.Ok(second) }
+            val vm = history()
+            advanceUntilIdle()
+            vm.loadMore()
+            advanceUntilIdle()
+            assertEquals(
+                7,
+                vm.state.value.items
+                    ?.size,
+            )
+            vm.left()
+            vm.shown()
+            advanceUntilIdle()
+            assertEquals(
+                7,
+                vm.state.value.items
+                    ?.size,
+            )
+            assertEquals(2, vm.state.value.pages)
+            assertEquals(listOf(null, "cursor-2", null, "cursor-2"), graph.trainingsApi.historyCalls.map { it.third })
+            done()
+        }
+
+    @Test
+    fun aFailedPageIsLoadedWhenTheNetworkReturns() =
+        runTest(main.dispatcher) {
+            setup()
+            val second =
+                TrainingHistory(
+                    items = ProgressFixtures.history.take(1).map { it.copy(id = "33333333-0000-4000-8000-000000000001") },
+                    next = null,
+                )
+            var down = true
+            graph.trainingsApi.history = { _, cursor ->
+                when {
+                    cursor == null -> Reply.Ok(ProgressFixtures.historyPage)
+                    down -> Reply.NetworkDown
+                    else -> Reply.Ok(second)
+                }
+            }
+            val vm = history()
+            advanceUntilIdle()
+            vm.loadMore()
+            advanceUntilIdle()
+            assertEquals(TrainingProblem.Offline, vm.state.value.moreProblem)
+            down = false
+            graph.network.isOnline.value = false
+            advanceUntilIdle()
+            graph.network.isOnline.value = true
+            advanceUntilIdle()
+            assertEquals(
+                7,
+                vm.state.value.items
+                    ?.size,
+            )
+            assertNull(vm.state.value.moreProblem)
             done()
         }
 }

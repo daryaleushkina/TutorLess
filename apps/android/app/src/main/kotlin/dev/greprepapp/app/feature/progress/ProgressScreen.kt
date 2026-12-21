@@ -68,6 +68,7 @@ fun ProgressTab(
         viewModel.shown()
         onDispose { viewModel.left() }
     }
+    OnMidnight(state.today, state.zone) { viewModel.load(restart = true) }
     ProgressContent(state, navigation, onRetry = viewModel::retry, onMonth = viewModel::showMonth, onRetryMonth = viewModel::retryMonth)
 }
 

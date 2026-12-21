@@ -7,9 +7,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.greprepapp.api.models.Exam
 import dev.greprepapp.api.models.Section
 import dev.greprepapp.api.models.TrainingHistoryItem
+import dev.greprepapp.app.core.AppForeground
 import dev.greprepapp.app.core.NetworkStatus
 import dev.greprepapp.app.feature.shell.ShellRepository
 import dev.greprepapp.app.feature.training.TrainingProblem
+import dev.greprepapp.app.feature.training.TrainingRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +30,9 @@ import javax.inject.Inject
  * «Вся история» (G7): все тренировки активного экзамена по дням, новые сверху, с фильтром по разделу. Старые
  * догружаются кнопкой «Показать ещё» по 20 (решение Даши 05.12.2026, для Android — 18.12.2026): лента без конца прятала
  * бы конец списка, а кнопка оставляет его видимым и управляемым. Раздел фильтра живёт в SavedStateHandle.
+ *
+ * Обновление (возврат на экран, ответы дошли до сервера, приложение из фона) перезапрашивает все уже загруженные
+ * страницы по порядку, как TanStack Query у веба: догруженное не пропадает, тренировка, из которой вернулись, на месте.
  */
 @HiltViewModel
 class HistoryViewModel
@@ -38,6 +43,8 @@ class HistoryViewModel
         private val clock: Clock,
         private val savedState: SavedStateHandle,
         private val network: NetworkStatus,
+        trainings: TrainingRepository,
+        foreground: AppForeground,
     ) : ViewModel() {
         data class UiState(
             val exam: Exam? = null,
@@ -46,8 +53,10 @@ class HistoryViewModel
             val filters: List<Section> = emptyList(),
             /** Загруженные страницы; null — первой ещё нет. */
             val items: List<TrainingHistoryItem>? = null,
+            /** Сколько страниц загружено: столько же перезапрашивает обновление. */
+            val pages: Int = 0,
             val next: String? = null,
-            /** Список показан от прежнего фильтра, пока грузится новый: кнопки «ещё» нет, экран занят. */
+            /** Список показан от прежнего фильтра, пока грузится новый: строки не открываются, экран занят. */
             val placeholder: Boolean = false,
             val loading: Boolean = true,
             val problem: TrainingProblem? = null,
@@ -87,9 +96,16 @@ class HistoryViewModel
             viewModelScope.launch {
                 network.isOnline.filter { it }.collect {
                     val s = mutableState.value
-                    if (s.problem == TrainingProblem.Offline) load()
+                    when {
+                        s.problem == TrainingProblem.Offline -> load()
+
+                        // Обещание «более ранние загрузятся, когда она появится» — догрузка сама.
+                        s.moreProblem == TrainingProblem.Offline -> loadMore()
+                    }
                 }
             }
+            viewModelScope.launch { trainings.serverChanges.collect { load() } }
+            viewModelScope.launch { foreground.events.collect { load() } }
         }
 
         private fun filters(section: Section?): List<Section> {
@@ -103,10 +119,14 @@ class HistoryViewModel
             return ProgressRules.historyFilters(sections, section)
         }
 
-        /** Первая страница выбранного раздела заново: при входе, возврате на экран, смене фильтра и повторе. */
+        /**
+         * Загруженный диапазон выбранного раздела заново — столько страниц, сколько уже было (не меньше одной): при входе,
+         * возврате на экран, смене фильтра и повторе. Список заменяется, когда пришли все; отказ оставляет прежний.
+         */
         fun load() {
             val exam = mutableState.value.exam ?: return
             val section = mutableState.value.section
+            val pages = mutableState.value.pages.coerceAtLeast(1)
             loading?.cancel()
             val zone = ZoneId.systemDefault()
             mutableState.update {
@@ -114,31 +134,47 @@ class HistoryViewModel
             }
             loading =
                 viewModelScope.launch {
-                    val result = repository.history(exam, section, PAGE, cursor = null)
-                    mutableState.update {
-                        when (result) {
+                    val items = mutableListOf<TrainingHistoryItem>()
+                    var cursor: String? = null
+                    var loaded = 0
+                    var problem: TrainingProblem? = null
+                    while (loaded < pages) {
+                        when (val result = repository.history(exam, section, PAGE, cursor)) {
                             is ProgressResult.Ok -> {
-                                it.copy(
-                                    items = result.value.items,
-                                    next = result.value.next,
-                                    placeholder = false,
-                                    loading = false,
-                                    problem = null,
-                                    retrying = false,
-                                )
+                                items += result.value.items
+                                cursor = result.value.next
+                                loaded++
                             }
 
-                            // Список прежнего фильтра под новой кнопкой обманывал бы: без него — «Нет сети» или отказ.
                             is ProgressResult.Failed -> {
-                                it.copy(
-                                    items = if (it.placeholder) null else it.items,
-                                    next = if (it.placeholder) null else it.next,
-                                    placeholder = false,
-                                    loading = false,
-                                    problem = result.problem,
-                                    retrying = false,
-                                )
+                                problem = result.problem
+                                break
                             }
+                        }
+                        if (cursor == null) break
+                    }
+                    mutableState.update {
+                        if (problem == null) {
+                            it.copy(
+                                items = items,
+                                pages = loaded,
+                                next = cursor,
+                                placeholder = false,
+                                loading = false,
+                                problem = null,
+                                retrying = false,
+                            )
+                        } else {
+                            // Список прежнего фильтра под новой кнопкой обманывал бы: без него — «Нет сети» или отказ.
+                            it.copy(
+                                items = if (it.placeholder) null else it.items,
+                                next = if (it.placeholder) null else it.next,
+                                pages = if (it.placeholder) 0 else it.pages,
+                                placeholder = false,
+                                loading = false,
+                                problem = problem,
+                                retrying = false,
+                            )
                         }
                     }
                 }
@@ -152,7 +188,8 @@ class HistoryViewModel
 
         /**
          * Фильтр «Все · Verbal · Quant». Прежний список остаётся под «занято», пока грузится новый (как keepPreviousData у
-         * веба); без сети новый не придёт — тогда строк прежнего фильтра нет, а есть «Нет сети».
+         * веба); без сети новый не придёт — тогда строк прежнего фильтра нет, а есть «Нет сети». Новый фильтр — с первой
+         * страницы.
          */
         fun select(section: Section?) {
             val s = mutableState.value
@@ -165,6 +202,7 @@ class HistoryViewModel
                     filters = filters(section),
                     items = if (online) it.items else null,
                     placeholder = online && it.items != null,
+                    pages = 0,
                     next = null,
                     problem = null,
                 )
@@ -187,6 +225,7 @@ class HistoryViewModel
                             is ProgressResult.Ok -> {
                                 it.copy(
                                     items = it.items.orEmpty() + result.value.items,
+                                    pages = it.pages + 1,
                                     next = result.value.next,
                                     loadingMore = false,
                                 )
@@ -198,6 +237,12 @@ class HistoryViewModel
                         }
                     }
                 }
+        }
+
+        /** Местная полночь при открытом экране: «Сегодня» и «Вчера» — уже про другие дни; сеть не нужна. */
+        fun dayChanged() {
+            val zone = ZoneId.systemDefault()
+            mutableState.update { it.copy(today = LocalDate.now(clock.withZone(zone)), zone = zone) }
         }
 
         fun shown() {
